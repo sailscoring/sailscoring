@@ -1,5 +1,5 @@
 {
-  "id": "e2550485-5a13-427b-8b16-b71240888cb5",
+  "id": "aabf1e95-6a33-4f89-adf2-ac52d6f35c19",
   "prevId": "f5f0b47a-e71a-44f0-8256-1c18d201897c",
   "version": "7",
   "dialect": "postgresql",
@@ -7470,12 +7470,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -7504,21 +7498,6 @@
           "columns": [
             {
               "expression": "submission_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "voice_recordings_expires_idx": {
-          "name": "voice_recordings_expires_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
