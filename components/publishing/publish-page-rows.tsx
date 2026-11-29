@@ -1,0 +1,845 @@
+'use client';
+
+import { Pencil, StickyNote } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { PageNoteEditor } from '@/components/page-note-editor';
+import { defaultPageSlug } from '@/lib/publishing';
+import {
+  describePageNoteKey,
+  pageNoteFor,
+  pageNoteKey,
+  type NotePageRef,
+} from '@/lib/page-note';
+import type { FtpPublishOutcome } from '@/lib/types';
+import { describeHeldRaces, formatNameList, sanitizeSlug } from './publish-format';
+import type { Publication } from './use-publication';
+
+/** The note affordance on a page's row: filled once the page carries one,
+ *  and titled with the note itself, so a note written three days ago is
+ *  seen before it goes out again rather than after. */
+function noteButton(pub: Publication, page: NotePageRef) {
+  const { canNote, series, openNote, setOpenNote } = pub;
+  if (!canNote) return null;
+  const key = pageNoteKey(page);
+  const note = pageNoteFor(series.pageNotes, page);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-7 w-7 shrink-0 p-0"
+      aria-label={`Note on ${page.fleetName}`}
+      title={note || 'Add a note to this page'}
+      data-testid={`page-note-button-${key}`}
+      onClick={() => setOpenNote(openNote === key ? null : key)}
+    >
+      <StickyNote
+        className={`h-4 w-4 ${note ? 'fill-amber-200 text-amber-700 dark:fill-amber-900 dark:text-amber-400' : 'text-muted-foreground'}`}
+      />
+    </Button>
+  );
+}
+
+/** The editor, opened beneath the row it belongs to — rather than in a
+ *  window over the dialog, which would put a second modal between the
+ *  scorer and the page list they are working down. */
+function noteEditor(pub: Publication, page: NotePageRef, label: string) {
+  const { canNote, openNote, series, saveNote, setOpenNote } = pub;
+  const key = pageNoteKey(page);
+  if (!canNote || openNote !== key) return null;
+  const entry = (series.pageNotes ?? []).find((n) => n.page === key);
+  return (
+    <PageNoteEditor
+      value={pageNoteFor(series.pageNotes, page)}
+      label={label}
+      {...(entry ? { updatedAt: entry.updatedAt } : {})}
+      onSave={(text) => saveNote(page, text)}
+      onCancel={() => setOpenNote(null)}
+    />
+  );
+}
+
+/** "Change URL" on a live page's row. Offered only where the dialog can
+ *  re-path the page once it unfreezes — so not on a sub-series page, whose
+ *  path the server derives per block, and not on a championship's several
+ *  results pages, whose standings page carries a link to its race results
+ *  baked into the rendered HTML. */
+function changeUrlButton(
+  pub: Publication,
+  label: string,
+  url: string,
+  reseed: (segment: string) => void,
+) {
+  const { isPublishing, isUnpublishing, isRetracting, handleChangeUrl } = pub;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-7 w-7 shrink-0 p-0"
+      aria-label={`Change URL for ${label}`}
+      title="Change this page's URL — it goes offline until you publish again"
+      disabled={isPublishing || isUnpublishing || isRetracting}
+      onClick={() => handleChangeUrl(label, url, reseed)}
+    >
+      <Pencil className="h-4 w-4 text-muted-foreground" />
+    </Button>
+  );
+}
+
+/** When the publication last went out, and how many edits it is behind. */
+export function PublishedStatusLine({ pub }: { pub: Publication }) {
+  const {
+    pendingEdits,
+    published,
+  } = pub;
+  if (!published) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Last published {new Date(published.publishedAt).toLocaleString()}
+      {pendingEdits > 0 && (
+        <span className="text-amber-600 dark:text-amber-400">
+          {' · '}
+          {pendingEdits} edit{pendingEdits === 1 ? '' : 's'} since — re-publish to update
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** Where a first publish lands (ADR-011): the season, and the event folder
+ *  within it. */
+export function PublicationLocationFields({ pub }: { pub: Publication }) {
+  const {
+    folder,
+    season,
+    setError,
+    setFolder,
+    setSeason,
+    status,
+  } = pub;
+  return (
+    <div className="flex gap-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="publish-season">Season</Label>
+        <select
+          id="publish-season"
+          value={season}
+          onChange={(e) => { setSeason(e.target.value); setError(null); }}
+          className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+        >
+          {(status?.seasons ?? []).map((s) => (
+            <option key={s.label} value={s.label}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex-1 space-y-1.5">
+        <Label htmlFor="publish-folder">Folder</Label>
+        <Input
+          id="publish-folder"
+          value={folder}
+          onChange={(e) => { setFolder(sanitizeSlug(e.target.value)); setError(null); }}
+          placeholder="e.g. spring-regatta"
+          autoFocus
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The page rows: one per page the series publishes, with its tick, URL,
+ *  note and Change URL; the fleets folded into combined pages; and the live
+ *  pages a publish no longer rebuilds, each with Take down. */
+export function PublishPageRows({ pub }: { pub: Publication }) {
+  const {
+    allSelected,
+    captionByName,
+    defaultSubPath,
+    effectiveSlug,
+    extraPageNames,
+    folder,
+    folderPrefix,
+    frozenPage,
+    handleTakeDown,
+    has,
+    hasBlocks,
+    isPublished,
+    isPublishing,
+    isRetracting,
+    isUnpublishing,
+    leftovers,
+    lonePageLabel,
+    lonePageRef,
+    loneSelected,
+    multiFleet,
+    pages,
+    pagesPrefix,
+    published,
+    publishedResultPages,
+    raceResults,
+    resolvedGroups,
+    rows,
+    segmentFor,
+    selected,
+    setError,
+    setLoneSelected,
+    setSelected,
+    setSinglePath,
+    setSubPaths,
+    singlePath,
+    singlePreview,
+    slug,
+    subPaths,
+    suppressedRows,
+    toggle,
+    toggleAll,
+    unscoredByPage,
+    urlPrefix,
+    workspaceSlug,
+  } = pub;
+  return (
+    <>
+      {multiFleet ? (
+        <>
+          <p className="text-xs text-muted-foreground truncate" title={`${pagesPrefix}/`}>
+            Pages live under{' '}
+            {isPublished ? (
+              // The folder (or slug) index only exists once something's
+              // published, so link it only then.
+              <a
+                href={pagesPrefix}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono hover:underline"
+              >
+                /p/{workspaceSlug}/{slug}/
+                {folderPrefix ? `${folderPrefix}/` : ''}
+              </a>
+            ) : (
+              <span className="font-mono">
+                /p/{workspaceSlug}/{effectiveSlug || '…'}/
+                {folderPrefix ? `${folderPrefix}/` : ''}
+              </span>
+            )}
+          </p>
+          <div className="space-y-1">
+            <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground pb-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleAll}
+                className="h-4 w-4 shrink-0"
+              />
+              <span className="flex-1">{resolvedGroups.length > 0 ? 'Page' : 'Fleet'}</span>
+              <span>URL</span>
+            </label>
+            <div className="space-y-1 max-h-[50dvh] overflow-y-auto">
+              {rows.map((row) => {
+                const checked = selected.has(row.name);
+                const segment = segmentFor(row);
+                const url = `${urlPrefix}/${segment}`;
+                // Dim only an unpublished fleet that's unticked (truly not
+                // going public). A published fleet stays live even when
+                // unticked — unticking just skips updating it — so it
+                // shouldn't read as removed.
+                const dim = !checked && !row.frozen;
+                return (
+                  <div key={row.name} className="space-y-1">
+                  <div
+                    // Wraps on a phone: the URL keeps a usable width
+                    // and the buttons drop beneath it.
+                    className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 ${dim ? 'opacity-50' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggle(row.name)}
+                      className="h-4 w-4 shrink-0"
+                      aria-label={`Publish ${row.name}`}
+                    />
+                    <span
+                      className="w-24 sm:w-36 shrink-0 truncate text-sm"
+                      title={row.name}
+                    >
+                      {row.name}
+                    </span>
+                    {row.caption && (
+                      <span
+                        className="min-w-0 max-w-44 truncate text-xs text-muted-foreground"
+                        title={row.caption}
+                      >
+                        {row.caption}
+                      </span>
+                    )}
+                    {hasBlocks ? (
+                      <span className="flex-1 basis-40 min-w-0 truncate text-xs text-muted-foreground">
+                        one page per sub-series
+                      </span>
+                    ) : row.frozen ? (
+                      <a
+                        href={row.publishedUrl ?? url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={row.publishedUrl ?? url}
+                        aria-label={row.publishedUrl ?? url}
+                        className="flex-1 basis-40 min-w-0 truncate text-xs font-mono hover:underline"
+                      >
+                        {segment}
+                      </a>
+                    ) : (
+                      <Input
+                        value={segment}
+                        onChange={(e) => {
+                          const v = sanitizeSlug(e.target.value);
+                          setSubPaths((p) => ({ ...p, [row.name]: v }));
+                          setError(null);
+                        }}
+                        disabled={!checked}
+                        placeholder={defaultSubPath(row.name)}
+                        aria-label={`URL for ${row.name}`}
+                        className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
+                      />
+                    )}
+                    <div className="flex shrink-0 items-center gap-2">
+                      {noteButton(pub, { fleetName: row.name })}
+                      {row.frozen &&
+                        !hasBlocks &&
+                        changeUrlButton(pub, row.name, row.publishedUrl ?? url, (segment) => {
+                          setSubPaths((p) => ({ ...p, [row.name]: segment }));
+                          setSelected((sel) => new Set(sel).add(row.name));
+                        })}
+                      {row.frozen && !hasBlocks && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="shrink-0"
+                          onClick={() => navigator.clipboard.writeText(row.publishedUrl ?? url)}
+                        >
+                          Copy
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  {unscoredByPage.has(row.name) && (
+                    <p className="pl-6 text-xs text-destructive">
+                      {formatNameList(unscoredByPage.get(row.name)!.map((u) => u.raceLabel))}
+                      {unscoredByPage.get(row.name)!.length === 1 ? ' is' : ' are'} not scored
+                      yet — waiting for the course. This page is held until you enter it, or
+                      publish without the race.
+                    </p>
+                  )}
+                  {noteEditor(pub, { fleetName: row.name }, row.name)}
+                  </div>
+                );
+              })}
+              {/* Fleets while individual pages are off: visible so
+                  nothing reads as vanished, but not selectable — they
+                  publish through the combined pages (or, uncovered,
+                  not at all). */}
+              {suppressedRows.map((row) => {
+                const note = row.groupNames.length > 0
+                  ? `→ in ${row.groupNames.join(', ')}`
+                  : 'not on any combined page — not published';
+                return (
+                  <div
+                    key={`suppressed-${row.name}`}
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 opacity-50"
+                    data-testid={`suppressed-fleet-${row.name}`}
+                  >
+                    <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span
+                      className="w-24 sm:w-36 shrink-0 truncate text-sm"
+                      title={row.name}
+                    >
+                      {row.name}
+                    </span>
+                    <span
+                      className="flex-1 basis-40 min-w-0 truncate text-xs text-muted-foreground"
+                      title={note}
+                    >
+                      {note}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      ) : isPublished ? (
+        // A publication can carry pages the dialog cannot enumerate
+        // before publishing, so the published view lists every live
+        // results page, not just the first. The prize sheet and the
+        // other extra pages keep their own rows below.
+        <div className="space-y-1.5">
+          {(publishedResultPages ?? (singlePreview ? [singlePreview] : [])).map((p) => (
+            <div key={p.url} className="space-y-1">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
+              {/* Re-publishing is per page here as much as anywhere: a
+                  live page left unticked stays up untouched rather than
+                  being rebuilt. Only the lone default page can be
+                  singled out — the others reach the server by name, and
+                  this branch is where the dialog does not reliably know
+                  them. */}
+              <input
+                type="checkbox"
+                checked={publishedResultPages ? true : loneSelected}
+                disabled={!!publishedResultPages}
+                onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+                className="h-4 w-4 shrink-0"
+                aria-label={`Publish ${publishedResultPages ? p.fleetName : lonePageLabel}`}
+                title={publishedResultPages ? undefined : 'Untick to leave this page as it is'}
+              />
+              {publishedResultPages && (
+                <span className="w-24 sm:w-36 shrink-0 truncate text-sm" title={p.fleetName}>
+                  {p.fleetName}
+                </span>
+              )}
+              <div className="flex-1 basis-40 min-w-0 overflow-hidden">
+                {/* direction: rtl makes the ellipsis clip the (shared) start of
+                    the URL and keep the distinguishing end visible; text-align:
+                    left keeps it left-aligned when it fits. The URL is a single
+                    LTR run so its character order is unaffected. */}
+                <a
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={p.url}
+                  className="text-xs font-mono truncate block hover:underline"
+                  style={{ direction: 'rtl', textAlign: 'left' }}
+                >
+                  {p.url}
+                </a>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {noteButton(pub, publishedResultPages ? { fleetName: p.fleetName } : lonePageRef)}
+                {!publishedResultPages &&
+                  !hasBlocks &&
+                  changeUrlButton(pub, lonePageLabel, p.url, (segment) => {
+                    setSinglePath(segment);
+                    setLoneSelected(true);
+                  })}
+                <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigator.clipboard.writeText(p.url)}>
+                  Copy
+                </Button>
+              </div>
+            </div>
+            {noteEditor(pub, 
+              publishedResultPages ? { fleetName: p.fleetName } : lonePageRef,
+              publishedResultPages ? p.fleetName : lonePageLabel,
+            )}
+            </div>
+          ))}
+          {/* The results page has never gone out — the publication is an
+              entry list, or a prize sheet, alone. Offer it here, unticked
+              and with an editable URL, exactly as a not-yet-live extra
+              page is offered below; otherwise there is no way to publish
+              it later. */}
+          {!publishedResultPages && !singlePreview && (
+            <div className="space-y-1">
+            <div className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 ${loneSelected ? '' : 'opacity-50'}`}>
+              <input
+                type="checkbox"
+                checked={loneSelected}
+                onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+                className="h-4 w-4 shrink-0"
+                aria-label={`Publish ${lonePageLabel}`}
+              />
+              <span className="w-24 sm:w-36 shrink-0 truncate text-sm">{lonePageLabel}</span>
+              <Input
+                value={singlePath}
+                onChange={(e) => { setSinglePath(sanitizeSlug(e.target.value)); setError(null); }}
+                placeholder={defaultPageSlug(raceResults)}
+                aria-label="Page URL"
+                className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
+              />
+              {noteButton(pub, lonePageRef)}
+            </div>
+            {noteEditor(pub, lonePageRef, lonePageLabel)}
+            </div>
+          )}
+        </div>
+      ) : hasBlocks ? (
+        <p className="text-xs text-muted-foreground truncate" title={`${urlPrefix}/`}>
+          Each sub-series publishes its own page under{' '}
+          <span className="font-mono">/p/{workspaceSlug}/{effectiveSlug || '…'}/</span>
+        </p>
+      ) : (
+        // First publish of a single-fleet series: the standings page,
+        // laid out symmetrically with its optional prizes sibling below
+        // — a (fixed) checkbox, the page name, its editable segment.
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground truncate" title={`${urlPrefix}/${folder || '…'}/`}>
+            Pages live under{' '}
+            <span className="font-mono">
+              /p/{workspaceSlug}/{effectiveSlug || '…'}/{folder || '…'}/
+            </span>
+          </p>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
+            <input
+              type="checkbox"
+              checked={loneSelected}
+              onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+              className="h-4 w-4 shrink-0"
+              aria-label={`Publish ${lonePageLabel}`}
+            />
+            <span className="w-24 sm:w-36 shrink-0 truncate text-sm">{lonePageLabel}</span>
+            <Input
+              value={singlePath}
+              onChange={(e) => {
+                setSinglePath(sanitizeSlug(e.target.value));
+                setError(null);
+              }}
+              placeholder={defaultPageSlug(raceResults)}
+              aria-label="Page URL"
+              className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
+            />
+            {noteButton(pub, lonePageRef)}
+          </div>
+          {noteEditor(pub, lonePageRef, lonePageLabel)}
+        </div>
+      )}
+
+      {/* A single-fleet series' other pages — an axis-sectioned page,
+          the prize sheet — each an optional row below the lone results
+          page (multi-fleet series list them as ordinary rows above). */}
+      {extraPageNames.map((name) => {
+        const frozen = frozenPage(name);
+        const url =
+          (published?.pages ?? []).find((p) => p.fleetName === name)?.url ??
+          `${urlPrefix}/${subPaths[name] || defaultSubPath(name)}`;
+        const checked = selected.has(name);
+        const caption = captionByName.get(name);
+        return (
+          <div key={name} className="space-y-1">
+          <div
+            className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 ${!checked && !frozen ? 'opacity-50' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => toggle(name)}
+              className="h-4 w-4 shrink-0"
+              aria-label={`Publish ${name}`}
+            />
+            <span className="w-24 sm:w-36 shrink-0 truncate text-sm" title={name}>
+              {name}
+            </span>
+            {caption && (
+              <span
+                className="min-w-0 max-w-44 truncate text-xs text-muted-foreground"
+                title={caption}
+              >
+                {caption}
+              </span>
+            )}
+            {frozen ? (
+              // Same treatment as the published standings link: the full
+              // URL, rtl-truncated so the distinguishing tail stays
+              // visible when it clips.
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                title={url}
+                className="flex-1 basis-40 min-w-0 truncate text-xs font-mono hover:underline"
+                style={{ direction: 'rtl', textAlign: 'left' }}
+              >
+                {url}
+              </a>
+            ) : (
+              <Input
+                value={subPaths[name] ?? ''}
+                onChange={(e) => {
+                  const v = sanitizeSlug(e.target.value);
+                  setSubPaths((p) => ({ ...p, [name]: v }));
+                  setError(null);
+                }}
+                disabled={!checked}
+                placeholder={defaultSubPath(name)}
+                aria-label={`URL for ${name}`}
+                className="flex-1 min-w-0 h-7 text-xs font-mono"
+              />
+            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {noteButton(pub, { fleetName: name })}
+              {frozen &&
+                !hasBlocks &&
+                changeUrlButton(pub, name, url, (segment) => {
+                  setSubPaths((p) => ({ ...p, [name]: segment }));
+                  setSelected((sel) => new Set(sel).add(name));
+                })}
+              {frozen && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => navigator.clipboard.writeText(url)}
+                >
+                  Copy
+                </Button>
+              )}
+            </div>
+          </div>
+          {noteEditor(pub, { fleetName: name }, name)}
+          </div>
+        );
+      })}
+
+      {/* Live pages the series no longer builds — a deleted extra page,
+          a renamed fleet. A publish carries them unchanged, so they
+          would stay up for good; each can be taken down here. */}
+      {leftovers.length > 0 && (
+        <div className="space-y-1.5 border-t pt-2" data-testid="leftover-pages">
+          <p className="text-sm font-medium">No longer part of this series</p>
+          <p className="text-xs text-muted-foreground">
+            {leftovers.length === 1 ? 'This page is' : 'These pages are'} still live,
+            but publishing no longer updates {leftovers.length === 1 ? 'it' : 'them'}.
+          </p>
+          {leftovers.map((p) => {
+            const label = p.subSeriesName ? `${p.subSeriesName} · ${p.fleetName}` : p.fleetName;
+            return (
+              <div
+                key={p.url}
+                className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1"
+              >
+                <span className="w-24 sm:w-36 shrink-0 truncate text-sm" title={label}>
+                  {label}
+                </span>
+                <a
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={p.url}
+                  className="flex-1 basis-40 min-w-0 truncate text-xs font-mono hover:underline"
+                  style={{ direction: 'rtl', textAlign: 'left' }}
+                >
+                  {p.url}
+                </a>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  aria-label={`Take down ${label}`}
+                  disabled={isPublishing || isUnpublishing || isRetracting}
+                  onClick={() => handleTakeDown(label, p.url)}
+                >
+                  Take down
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+    </>
+  );
+}
+
+/** The note that goes on every page of the publication, and any note left
+ *  behind by a page the series no longer builds. */
+export function SeriesNoteRows({ pub }: { pub: Publication }) {
+  const {
+    SERIES_NOTE,
+    canNote,
+    openNote,
+    orphanNotes,
+    saveNote,
+    setOpenNote,
+    updateNotes,
+    series,
+  } = pub;
+  return (
+    <>
+      {/* The note that goes on every page of the publication, and any
+          note left behind by a page the series no longer builds. */}
+      {canNote && (
+        <div className="space-y-1 border-t pt-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
+            <span className="w-24 sm:w-36 shrink-0 truncate text-sm text-muted-foreground">
+              Every page
+            </span>
+            <span
+              className="flex-1 basis-40 min-w-0 truncate text-xs text-muted-foreground"
+              title={series.seriesNote || undefined}
+            >
+              {series.seriesNote?.trim()
+                ? series.seriesNote
+                : 'No note on every page.'}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 p-0"
+              aria-label="Note on every page"
+              title={series.seriesNote || 'Add a note to every page'}
+              data-testid="page-note-button-every-page"
+              onClick={() => setOpenNote(openNote === SERIES_NOTE ? null : SERIES_NOTE)}
+            >
+              <StickyNote
+                className={`h-4 w-4 ${series.seriesNote?.trim() ? 'fill-amber-200 text-amber-700 dark:fill-amber-900 dark:text-amber-400' : 'text-muted-foreground'}`}
+              />
+            </Button>
+          </div>
+          {openNote === SERIES_NOTE && (
+            <PageNoteEditor
+              value={series.seriesNote ?? ''}
+              label="every page"
+              placeholder="Something every page of this publication should say"
+              onSave={(text) => saveNote(null, text)}
+              onCancel={() => setOpenNote(null)}
+            />
+          )}
+          {orphanNotes.map((note) => (
+            <div key={note.page} className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 opacity-60">
+              <span className="w-24 sm:w-36 shrink-0 truncate text-xs text-muted-foreground">
+                {describePageNoteKey(note.page)}
+              </span>
+              <span className="flex-1 basis-40 min-w-0 truncate text-xs text-muted-foreground" title={note.text}>
+                no such page any more — {note.text}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 shrink-0 px-2 text-xs"
+                onClick={() =>
+                  updateNotes.mutate({
+                    id: series.id,
+                    notes: (s) => ({
+                      pageNotes: (s.pageNotes ?? []).filter((n) => n.page !== note.page),
+                    }),
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+    </>
+  );
+}
+
+/** The races holding the pages ticked, and the one decision that gets past
+ *  them. */
+export function HeldRacesNotice({ pub }: { pub: Publication }) {
+  const {
+    allowUnscored,
+    heldNow,
+    heldSelected,
+    pages,
+    races,
+    setAllowUnscored,
+    setError,
+    series,
+  } = pub;
+  return (
+    <>
+      {/* The refusal, before the button rather than after it: which
+          race is unscored, and the one decision that gets past it.
+          Publishing without the race is not publishing a blank column —
+          the race is already out of the standings, and every page says
+          what it is waiting for. */}
+      {heldSelected && (
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 space-y-2">
+          <p className="text-sm text-destructive">
+            {describeHeldRaces(heldNow, series.orcScoringOptions).join(' ')} Enter the course,
+            or change the race&apos;s scoring option, or publish the races that are scored.
+          </p>
+          <label className="flex items-start gap-2 text-sm text-destructive">
+            <input
+              type="checkbox"
+              checked={allowUnscored}
+              onChange={(e) => { setAllowUnscored(e.target.checked); setError(null); }}
+              className="h-4 w-4 mt-0.5 shrink-0"
+            />
+            <span>
+              Publish without{' '}
+              {formatNameList([...new Set(heldNow.map((u) => u.raceLabel))])}. The pages say
+              the race is waiting for its course.
+            </span>
+          </label>
+        </div>
+      )}
+
+    </>
+  );
+}
+
+/** Which pages also go to the club's own site, and how the last publish
+ *  fared there. */
+export function FtpPublishNote({ pub }: { pub: Publication }) {
+  const {
+    ftpHostLabel,
+    ftpOutcome,
+    ftpPageNames,
+    ftpServerMissing,
+    has,
+    outcomeLabel,
+  } = pub;
+  return (
+    <>
+      {ftpPageNames.length > 0 && !ftpOutcome && (
+        <p
+          className={`text-xs ${ftpServerMissing ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`}
+          data-testid="ftp-publish-hint"
+        >
+          {ftpServerMissing
+            ? `${formatNameList(ftpPageNames)} ${ftpPageNames.length === 1 ? 'has' : 'have'} a path on your website, but no FTP server is chosen — pick one on the Your website tab.`
+            : `Publishing ${formatNameList(ftpPageNames)} also uploads ${ftpPageNames.length === 1 ? 'it' : 'them'} to ${ftpHostLabel}.`}
+        </p>
+      )}
+      {ftpOutcome && <FtpOutcomeNote outcome={ftpOutcome} label={outcomeLabel} />}
+
+    </>
+  );
+}
+
+/**
+ * How a publish fared on the club's own site. The publication itself stands
+ * whatever this says — so a failure reads as what's missing from the club's
+ * site, and publishing again is the retry.
+ */
+export function FtpOutcomeNote({
+  outcome,
+  label,
+}: {
+  outcome: FtpPublishOutcome;
+  label: (p: { fleetName: string; subSeriesName?: string }) => string;
+}) {
+  const names = (ps: { fleetName: string; subSeriesName?: string }[]) => formatNameList(ps.map(label));
+  const missing = [...(outcome.failed ? [outcome.failed] : []), ...outcome.notAttempted];
+  return (
+    <div className="space-y-1 text-sm" data-testid="ftp-outcome">
+      {outcome.uploaded.length > 0 && (
+        <p className="text-green-600 dark:text-green-400">
+          Uploaded {names(outcome.uploaded)} to {outcome.host}.
+        </p>
+      )}
+      {outcome.host === null && missing.length > 0 && (
+        <p className="text-destructive">
+          Not uploaded to your website: no FTP server is chosen for this series. Pick one on
+          the Your website tab, then publish again.
+        </p>
+      )}
+      {outcome.failed && (
+        <p className="text-destructive">
+          Couldn&apos;t upload {label(outcome.failed)} to {outcome.host}: {outcome.failed.error}.{' '}
+          {missing.length === 1
+            ? 'It is published here but not on your website.'
+            : `${names(missing)} are published here but not on your website.`}{' '}
+          Publish again to retry.
+        </p>
+      )}
+      {outcome.unmapped.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          No path on your website for {names(outcome.unmapped)}, so{' '}
+          {outcome.unmapped.length === 1 ? 'it stays' : 'they stay'} here only.
+        </p>
+      )}
+    </div>
+  );
+}
