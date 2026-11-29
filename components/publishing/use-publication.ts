@@ -881,11 +881,15 @@ export function usePublication({
   }
 
   /**
-   * Take down a live page the series no longer builds. Publishing would never
-   * update it again, so unlike Change URL nothing brings it back: the page is
-   * gone from the publication and from every page's navigation.
+   * Take down one live page, leaving the rest of the publication up.
+   *
+   * A page the series no longer builds (no `reseed`) is gone for good:
+   * publishing never updates it again, so nothing brings it back. A page the
+   * series still builds becomes a page not yet published — unticked, so the
+   * next publish leaves it down, with its old URL seeded in case it is ticked
+   * again — which is `reseed`'s job.
    */
-  async function handleTakeDown(label: string, url: string) {
+  async function handleTakeDown(label: string, url: string, reseed?: (segment: string) => void) {
     if (!published) return;
     const onlyPage = `“${label}” is the only published page, so taking it down means taking the whole publication down. Use Unpublish.`;
     if (published.pages.length === 1) {
@@ -894,8 +898,9 @@ export function usePublication({
     }
     const ok = await confirm({
       title: `Take “${label}” down?`,
-      description:
-        'The page goes offline now and is removed from the links on the other pages. Publishing will not bring it back.',
+      description: reseed
+        ? 'The page goes offline now and is removed from the links on the other pages. It stays down until you tick it and publish again.'
+        : 'The page goes offline now and is removed from the links on the other pages. Publishing will not bring it back.',
       confirmLabel: 'Take the page down',
       destructive: true,
     });
@@ -915,6 +920,7 @@ export function usePublication({
             }
           : s,
       );
+      reseed?.(lastSegment(url));
       refreshStates();
       setPhase('idle');
     } catch (e) {
