@@ -35,6 +35,7 @@ import { useConfirm } from '@/components/confirm-dialog';
 import { useFeatures } from '@/components/features-provider';
 import { configuredFtpPaths, resolveFtpServerId } from '@/lib/ftp-publish';
 import { useFtpServers } from '@/hooks/use-ftp-servers';
+import { useFtpPaths } from './use-ftp-paths';
 import type {
   Fleet,
   FtpPublishOutcome,
@@ -628,6 +629,9 @@ export function usePublication({
   // The server they go to, by name where the viewer can see the list; else
   // the one the series last uploaded to.
   const { data: ftpServers } = useFtpServers({ enabled: canFtp && ftpPageNames.length > 0 });
+  // Where each page goes on the club's site, set on the Publishing tab's
+  // rows by those who can see the server.
+  const ftp = useFtpPaths(series, pages, context === 'tab' && canFtp && has('ftp-upload'));
   const ftpServer = ftpServers?.find((s) => s.id === resolveFtpServerId(ftpServers, series));
   const ftpHostLabel = ftpServer?.host || series.ftpHost || 'your website';
   const ftpServerMissing = ftpServers !== undefined && !ftpServer;
@@ -1053,6 +1057,8 @@ export function usePublication({
     canPublish,
     onPreview,
     canEditPages,
+    canFtp,
+    ftp,
     openEditor,
     setOpenEditor,
     publishBlocked,

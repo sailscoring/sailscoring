@@ -13,6 +13,7 @@ import {
   HeldRacesNotice,
   PublicationLocationFields,
   PublishPageRows,
+  YourWebsiteCard,
 } from './publish-page-rows';
 import { OnEveryPageCard } from './on-every-page';
 import { usePublication, type Publication } from './use-publication';
@@ -89,6 +90,8 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
           canManageWorkspace={can('manage-workspace')}
         />
       ))}
+
+      <YourWebsiteCard pub={pub} />
 
       <OnEveryPageCard pub={pub} editable={settingsEditable} />
 
