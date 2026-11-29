@@ -1,31 +1,43 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
 import { useFeatures } from '@/components/features-provider';
 import { useFinishesBySeries } from '@/hooks/use-finishes';
+import { useFleetsBySeries } from '@/hooks/use-fleets';
 import { useUpdateSeries } from '@/hooks/use-series';
+import { useSplitFleetState } from '@/hooks/use-split-fleets';
 import { hasTrackData } from '@/lib/track-data';
 import { scoringColumnShown } from '@/lib/results-columns';
-import type { Series } from '@/lib/types';
+import { SeriesNoteRows } from './publish-page-rows';
+import type { Publication } from './use-publication';
 
-export function PublishingCard({
-  seriesId,
-  series,
-  anyProgressiveFleet,
-  // A split-fleet championship publishes tiered standings from its own
-  // renderer, which the publish-detail choice has no say over (#347).
-  splitFleets,
-}: {
-  seriesId: string;
-  series: Series;
-  anyProgressiveFleet: boolean;
-  splitFleets?: boolean;
-}) {
+/**
+ * What goes on every page of the publication: the note on every page, how
+ * much a page carries (publish detail, the data file, track data, rating
+ * calculations), and links to the settings that shape every page but stay
+ * on Settings because they shape more than the pages — logos and websites,
+ * sponsors, results columns.
+ *
+ * `editable` is `manage-series` on a series that is neither archived nor
+ * final; without it the settings read as their summary.
+ */
+export function OnEveryPageCard({ pub, editable }: { pub: Publication; editable: boolean }) {
+  const { series } = pub;
+  const seriesId = series.id;
   const updateSeries = useUpdateSeries();
   const { has } = useFeatures();
   const [expanded, setExpanded] = useState(false);
+  const { data: fleets } = useFleetsBySeries(seriesId);
+  const anyProgressiveFleet = (fleets ?? []).some(
+    (f) => f.scoringSystem === 'nhc' || f.scoringSystem === 'echo',
+  );
+  // A split-fleet championship publishes tiered standings from its own
+  // renderer, which the publish-detail choice has no say over (#347).
+  const { data: sfState } = useSplitFleetState(seriesId, { enabled: has('split-fleets') });
+  const splitFleets = !!sfState?.config;
 
   const includeJson = series.includeJsonExport ?? true;
   // A series that sets its own results columns decides these two there:
@@ -61,16 +73,17 @@ export function PublishingCard({
   const summary = summaryParts.join(' · ');
 
   return (
-    <div className="bg-card border rounded-lg p-5 space-y-4" data-testid="publishing-card">
+    <section className="bg-card border rounded-lg p-5 space-y-4" data-testid="on-every-page">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">Publishing</h2>
-        {!expanded && (
+        <h2 className="text-sm font-medium">On every page</h2>
+        {!expanded && editable && (
           <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
             Edit ▸
           </Button>
         )}
       </div>
-      {!expanded ? (
+      <SeriesNoteRows pub={pub} />
+      {!expanded || !editable ? (
         <p className="text-sm text-muted-foreground">{summary}</p>
       ) : (
         <div className="space-y-4">
@@ -227,6 +240,21 @@ export function PublishingCard({
           </Button>
         </div>
       )}
-    </div>
+      <p className="text-xs text-muted-foreground">
+        Also on every page, and set on Settings:{' '}
+        <Link href={`/series/${seriesId}/settings#basic`} className="underline">
+          logos and websites
+        </Link>
+        ,{' '}
+        <Link href={`/series/${seriesId}/settings#sponsors`} className="underline">
+          sponsors
+        </Link>{' '}
+        and the{' '}
+        <Link href={`/series/${seriesId}/settings#competitor-fields`} className="underline">
+          results columns
+        </Link>
+        .
+      </p>
+    </section>
   );
 }
