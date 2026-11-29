@@ -253,6 +253,7 @@ const SECTION_FOR_ROUTE: Record<string, string> = {
   '/series/:id/competitors': 'adding-competitors',
   '/series/:id/history': 'history',
   '/series/:id/prizes': 'prizes',
+  '/series/:id/publishing': 'publishing-results',
   '/series/:id/races': 'adding-races',
   '/series/:id/races/:raceId': 'entering-results',
   '/series/:id/settings': 'discard-rules',

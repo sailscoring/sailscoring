@@ -39,7 +39,7 @@ function Row({
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium truncate">
           {item.seriesId !== null ? (
-            <Link href={`/series/${item.seriesId}`} className="hover:underline">
+            <Link href={`/series/${item.seriesId}/publishing`} className="hover:underline">
               {item.title}
             </Link>
           ) : (

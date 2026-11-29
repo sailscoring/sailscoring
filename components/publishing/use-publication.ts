@@ -87,6 +87,14 @@ export interface UsePublicationInput {
    *  refused by the server, so they are marked before Publish is pressed
    *  rather than letting the refusal be the first news of it. */
   unscored?: UnscoredRaceNote[];
+  /** Where the publication is shown. The Publishing tab labels each row with
+   *  its state and offers Preview; the dialog does neither. */
+  context?: 'dialog' | 'tab';
+  /** Whether the viewer may publish (`score`). Without it the rows are read
+   *  only: the pages, their states, their URLs and Preview. */
+  canPublish?: boolean;
+  /** Open Preview on one page — the lone default page when `isDefault`. */
+  onPreview?: (page: { fleetName: string; isDefault?: boolean }) => void;
 }
 
 /**
@@ -103,7 +111,16 @@ export interface UsePublicationInput {
  * This lets a clean fleet name ("Puppeteers HPH") point at a disambiguated
  * URL segment ("tuesday-puppeteers-hph") when several series share one slug.
  */
-export function usePublication({ series, fleets, open, canFtp, unscored = [] }: UsePublicationInput) {
+export function usePublication({
+  series,
+  fleets,
+  open,
+  canFtp,
+  unscored = [],
+  context = 'dialog',
+  canPublish = true,
+  onPreview,
+}: UsePublicationInput) {
   const updateNotes = useUpdateSeriesNotes();
   const confirm = useConfirm();
   const { has } = useFeatures();
@@ -989,6 +1006,9 @@ export function usePublication({ series, fleets, open, canFtp, unscored = [] }: 
 
   return {
     series,
+    context,
+    canPublish,
+    onPreview,
     publishBlocked,
     fleets,
     SERIES_NOTE,

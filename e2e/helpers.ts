@@ -1326,3 +1326,21 @@ export async function setFleetOrcOption(
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
 }
+
+/**
+ * Make a series' first publish from its Publishing tab — the season the
+ * series dates to and, unless given, the folder seeded from its name — and
+ * wait until it is published. Leaves the page on the Publishing tab.
+ */
+export async function publishFirstTime(
+  page: Page,
+  opts: { folder?: string; season?: string } = {},
+): Promise<void> {
+  await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByLabel('Folder')).toBeVisible();
+  if (opts.season) await tab.getByLabel('Season').selectOption(opts.season);
+  if (opts.folder) await tab.getByLabel('Folder').fill(opts.folder);
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+}

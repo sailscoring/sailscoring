@@ -46,6 +46,10 @@ export interface PreviewDialogProps {
    *  for no permission — anyone may see what a page would look like — so the
    *  one editable thing on it carries its own gate. */
   canEditNotes?: boolean;
+  /** The page to open on — by name, or the lone default page when
+   *  `isDefault` — rather than the first. A row's Preview on the Publishing
+   *  tab passes its own page. */
+  initialPage?: { fleetName: string; isDefault?: boolean } | null;
 }
 
 /**
@@ -55,7 +59,7 @@ export interface PreviewDialogProps {
  * uploads nothing. The Download button serves the in-memory build (no rebuild);
  * Publish hands off to the PublishDialog.
  */
-export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEditNotes }: PreviewDialogProps) {
+export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEditNotes, initialPage }: PreviewDialogProps) {
   const { has } = useFeatures();
   const includePrizes = has('prizes');
   const includeEntryList = has('entry-list');
@@ -97,6 +101,12 @@ export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEdi
       .then((built) => {
         if (cancelled) return;
         setFiles(built);
+        if (built && initialPage) {
+          const at = built.findIndex((f) =>
+            initialPage.isDefault ? f.isDefault : f.fleetName === initialPage.fleetName,
+          );
+          if (at >= 0) setSelected(at);
+        }
         setPhase(built && built.length > 0 ? 'idle' : 'error');
       })
       .catch(() => {
@@ -105,6 +115,8 @@ export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEdi
     return () => {
       cancelled = true;
     };
+    // The page to open on is read when the dialog opens, not followed after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, buildFiles]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
