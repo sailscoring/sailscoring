@@ -37,8 +37,12 @@ export function useFtpPaths(series: Series, pages: PublishPage[], enabled: boole
   const [paths, setPaths] = useState<Record<string, string>>(() =>
     Object.fromEntries(pages.map((p) => [p.key, storedFtpPath(p, series)])),
   );
-  // Paths typed but not yet written.
+  // Paths typed but not yet written, and every path typed since this opened.
+  // Each write carries all of the latter: one write can go out before the
+  // series has caught up with the last, so a write of only the newest path
+  // would put the path before it back to what the series still held.
   const dirty = useRef(new Set<string>());
+  const typedHere = useRef(new Set<string>());
 
   /* eslint-disable react-hooks/set-state-in-effect */
   // Open on the server the series remembers, once the server list resolves.
@@ -74,7 +78,7 @@ export function useFtpPaths(series: Series, pages: PublishPage[], enabled: boole
     const { series: s, paths: typed, pages: shown } = latest.current;
     const next = { ...(s.ftpPaths ?? {}) };
     for (const page of shown) {
-      if (!dirty.current.has(page.key)) continue;
+      if (!typedHere.current.has(page.key)) continue;
       if (page.fleetId) delete next[page.fleetId];
       next[page.key] = (typed[page.key] ?? '').trim();
     }
@@ -94,6 +98,7 @@ export function useFtpPaths(series: Series, pages: PublishPage[], enabled: boole
 
   function setPath(key: string, value: string) {
     dirty.current.add(key);
+    typedHere.current.add(key);
     setPaths((prev) => ({ ...prev, [key]: value }));
   }
 
