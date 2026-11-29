@@ -138,6 +138,25 @@ function previewButton(pub: Publication, page: { fleetName: string; isDefault?: 
   );
 }
 
+/** Take down on a live row of the Publishing tab: the page comes down now,
+ *  and `reseed` turns its row back into a page not yet published. */
+function takeDownButton(pub: Publication, label: string, url: string, reseed: (segment: string) => void) {
+  const { context, canPublish, isPublishing, isUnpublishing, isRetracting, handleTakeDown } = pub;
+  if (context !== 'tab' || !canPublish) return null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="shrink-0"
+      aria-label={`Take down ${label}`}
+      disabled={isPublishing || isUnpublishing || isRetracting}
+      onClick={() => handleTakeDown(label, url, reseed)}
+    >
+      Take down
+    </Button>
+  );
+}
+
 /** When the publication last went out, and how many edits it is behind. */
 export function PublishedStatusLine({ pub }: { pub: Publication }) {
   const {
@@ -383,6 +402,16 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                           Copy
                         </Button>
                       )}
+                      {row.frozen &&
+                        !hasBlocks &&
+                        takeDownButton(pub, row.name, row.publishedUrl ?? url, (segment) => {
+                          setSubPaths((p) => ({ ...p, [row.name]: segment }));
+                          setSelected((sel) => {
+                            const next = new Set(sel);
+                            next.delete(row.name);
+                            return next;
+                          });
+                        })}
                     </div>
                   </div>
                   {unscoredByPage.has(row.name) && (
@@ -492,6 +521,12 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigator.clipboard.writeText(p.url)}>
                   Copy
                 </Button>
+                {!publishedResultPages &&
+                  !hasBlocks &&
+                  takeDownButton(pub, lonePageLabel, p.url, (segment) => {
+                    setSinglePath(segment);
+                    setLoneSelected(false);
+                  })}
               </div>
             </div>
             {noteEditor(pub, 
@@ -660,6 +695,16 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   Copy
                 </Button>
               )}
+              {frozen &&
+                !hasBlocks &&
+                takeDownButton(pub, name, url, (segment) => {
+                  setSubPaths((p) => ({ ...p, [name]: segment }));
+                  setSelected((sel) => {
+                    const next = new Set(sel);
+                    next.delete(name);
+                    return next;
+                  });
+                })}
             </div>
           </div>
           {noteEditor(pub, { fleetName: name }, name)}

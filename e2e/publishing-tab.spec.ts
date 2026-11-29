@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, publishFirstTime } from './helpers';
+import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, publishFirstTime } from './helpers';
 
 /**
  * The Publishing tab: a series' published pages in one place, each with
@@ -51,6 +51,33 @@ test('a first publish from the tab, then an edit marks only the pages that show 
 
   await tab.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
+});
+
+test('a live page taken down reads not published, and the next publish leaves it down unless it is ticked', async ({ page, signedInEmail }) => {
+  await enableFeatures(page, signedInEmail, ['entry-list']);
+  await createTwoFleetSeries(page, 'Tab Take Down 2026');
+  await publishFirstTime(page, { folder: 'take-down' });
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByTestId('page-state-Entries')).toHaveText('Up to date');
+
+  await tab.getByRole('button', { name: 'Take down Entries' }).click();
+  await page.getByRole('button', { name: 'Take the page down' }).click();
+  await expect(tab.getByTestId('page-state-Entries')).toHaveText('Not published');
+  await expect(tab.getByRole('checkbox', { name: 'Publish Entries' })).not.toBeChecked();
+  // Its old URL is back in the field, in case it is ticked again.
+  await expect(tab.getByLabel('URL for Entries', { exact: true })).toHaveValue('entries');
+
+  // Publishing leaves it down…
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+  await expect(tab.getByTestId('page-state-Entries')).toHaveText('Not published');
+  await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
+
+  // …until it is ticked.
+  await tab.getByRole('checkbox', { name: 'Publish Entries' }).check();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('page-state-Entries')).toHaveText('Up to date');
+  await expect(tab.getByRole('link', { name: /\/take-down\/entries$/ })).toBeVisible();
 });
 
 test("a row's Preview opens on that row's page", async ({ page }) => {
