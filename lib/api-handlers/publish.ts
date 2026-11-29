@@ -32,7 +32,7 @@ import { groupApplies, producesPage, resolvePublishingGroups } from '@/lib/publi
 import { CHAMPIONSHIP_PAGE, RACE_RESULTS_PAGE, SCORING_NOTES_PAGE } from '@/lib/publish-pages';
 import { isAuxiliaryPage } from '@/lib/published-index';
 import { readCourseBackground } from '@/lib/course-cards/backgrounds-server';
-import { buildFleetHtmlFiles } from '@/lib/results-export';
+import { buildFleetHtmlFiles, type FleetHtmlBuild, type FleetHtmlFile } from '@/lib/results-export';
 import type { FtpUploader } from '@/lib/scupper';
 import { publishToFtp } from './publish-ftp';
 import type { UnscorableRace } from '@/lib/results-export';
@@ -150,40 +150,30 @@ export interface PublishOptions {
   ftpSleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * Publish a series' current results (ADR-008 Phase 9/10). Renders each fleet to
- * static HTML, stores it under `/p/{workspaceSlug}/{slug}/{subPath}`, and
- * records it in `published_series`. Explicit, point-in-time: re-publishing
- * overwrites; editing the series afterwards does not.
- *
- * A slug is a *shared namespace*: several series can publish into the same
- * `(workspace, slug)` and the public read path unions their fleet pages (e.g.
- * "Lambay Races Cruisers" + "Lambay Races One Designs" → `/p/{ws}/2026-lambay-races`).
- *
- * - **First publish:** the slug is `deriveSeriesSlug(name)` unless the caller
- *   supplied one. If other series (or an orphaned snapshot) already publish at
- *   that slug, the caller must confirm with `join: true`; otherwise it's
- *   rejected with `slug-shared` (carrying the existing contributor names).
- * - **Re-publish:** the slug is frozen — any supplied slug is ignored. Unchanged
- *   content (same hash) is a no-op.
- *
- * Either way, each contributor's fleet sub-paths must stay unique within the
- * slug (so every fleet URL resolves to one publication); a clash is rejected
- * with `subpath-collision` naming the offending fleet.
- *
- * `input.fleets` selects which fleets to publish/update now (omit for all); it
- * is not "the publication is exactly this set" — a fleet left out is skipped, so
- * an already-published one keeps its current live page (Unpublish removes pages).
- * `input.subPaths` overrides a not-yet-published fleet's URL sub-path (a
- * published fleet's path is frozen like the slug); a bad override is rejected
- * with `invalid-subpath`.
- */
-export async function publishSeries(
+/** Pages are identified by (sub-series, fleet) — a series with blocks
+ *  publishes one page per block per fleet; a blockless one per fleet. */
+function pageKey(p: { fleetName: string; subSeriesName?: string }): string {
+  return `${p.subSeriesName ?? ''}\u0000${p.fleetName}`;
+}
+
+/** Where a publish lands, resolved before anything is built: the series, its
+ *  current publication, the publication's id and slug, the folder its pages'
+ *  breadcrumb climbs to, and the other publications sharing the slug. */
+interface PublicationTarget {
+  series: Series;
+  existing: PublishedSeries | null;
+  id: string;
+  slug: string;
+  breadcrumbFolder: string | null;
+  others: PublishedSeries[];
+}
+
+async function resolvePublicationTarget(
   workspace: WorkspaceContext,
   seriesId: string,
   input: PublishInput,
-  opts: PublishOptions = {},
-): Promise<PublishResult> {
+  opts: PublishOptions,
+): Promise<PublicationTarget> {
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   const series = await repos.series.get(seriesId);
   if (!series) throw new NotFoundError('series');
@@ -229,28 +219,41 @@ export async function publishSeries(
     await getPublishedGroupByWorkspaceSlug(workspace.workspaceId, slug)
   ).filter((p) => p.seriesId !== seriesId);
 
-  // First publish into an occupied slug needs explicit confirmation, so two
-  // unrelated events never merge by accident. Publishing into a *season*
-  // folder is the intended sharing (ADR-011) — a season-like slug, or one
-  // matching a workspace season, joins without ceremony.
-  if (!existing && others.length > 0 && !input.join) {
-    const seasonSegments = new Set(
-      (await getPublishedSeasonTree(workspace.workspaceId)).seasons.map(
-        (s) => s.segment,
-      ),
-    );
-    if (!seasonLikeSlug(slug) && !seasonSegments.has(slug)) {
-      throw new BadRequestError('slug already in use by other series', {
-        code: 'slug-shared',
-        sharedWith: await contributorNames(others),
-      });
-    }
-  }
 
-  // Pages are identified by (sub-series, fleet) — a series with blocks
-  // publishes one page per block per fleet; a blockless one per fleet.
-  const pageKey = (p: { fleetName: string; subSeriesName?: string }): string =>
-    `${p.subSeriesName ?? ''}\u0000${p.fleetName}`;
+  return { series, existing, id, slug, breadcrumbFolder, others };
+}
+
+/**
+ * Everything a publish yields before anything is stored: each page's path,
+ * the built pages (the Schedule page rendered again with links to the results
+ * pages it will sit beside), which of them this publish rebuilds and which
+ * live pages it carries or retracts. Uploads nothing, so the page-state
+ * request can ask exactly what a publish would build.
+ */
+interface PublicationPlan {
+  subPathFor: (file: { fleetName: string; isDefault: boolean; subSeriesName?: string; isPrizes?: boolean; isEntryList?: boolean; isSchedule?: boolean }) => string;
+  raceResults: boolean;
+  dataSubPath: string;
+  build: FleetHtmlBuild;
+  buildPages: (hrefs: { raceResultsHref?: string; scoringNotesHref?: string }) => Promise<FleetHtmlBuild | null>;
+  scoringNotesLive: boolean;
+  skipPrizes: boolean;
+  skipDefault: boolean;
+  tickedHas: (name: string) => boolean;
+  toBuild: FleetHtmlFile[];
+  retracted: PublishedSeriesPage[];
+  carried: PublishedSeriesPage[];
+  renderSchedule?: (hrefFor: (target: string) => string) => string;
+}
+
+async function planPublication(
+  workspace: WorkspaceContext,
+  target: PublicationTarget,
+  input: PublishInput,
+  opts: PublishOptions,
+): Promise<PublicationPlan> {
+  const { series, existing, slug, breadcrumbFolder, others } = target;
+  const seriesId = series.id;
 
   // Sub-paths are frozen per page: a fleet that was already published keeps its
   // existing path, so a publication's URLs never shift when another series later
@@ -446,6 +449,179 @@ export async function publishSeries(
   const toBuild = allFiles.filter(included);
   const carriedAll = (existing?.pages ?? []).filter((p) => !included(p));
 
+  // With individual fleet pages switched off (#255), the published output is
+  // exactly the combined pages. The build above emits no standalone fleet
+  // files; here, a *previously published* fleet page is retracted — removed
+  // from the publication and its blob deleted — rather than carried, which
+  // would leave it permanently stale with no per-page unpublish to remove
+  // it. The guard: a view's fleet pages only retract once a combined page is
+  // live in that view after this publish (built now, or carried from a
+  // previous one) — pages never come down before something replaces the
+  // view's output, e.g. when a freshly-defined group is still unticked. On a
+  // block series both sides carry the block: a (block, fleet) page retracts
+  // only when a (same block, group) page is live — groups apply within each
+  // block, never across them.
+  const fleetRows = await createRepos({ workspaceId: workspace.workspaceId }).fleets.listBySeries(seriesId);
+  let retracted: PublishedSeriesPage[] = [];
+  if (series.publishIndividualFleetPages === false) {
+    const liveKeys = new Set([...toBuild.map(pageKey), ...carriedAll.map(pageKey)]);
+    const groupNames = resolvePublishingGroups(series.publishingGroups, fleetRows)
+      .filter(({ group }) => groupApplies(group, fleetRows.length > 1))
+      .filter(producesPage)
+      .map((r) => r.group.name.trim());
+    const fleetNames = new Set(fleetRows.map((f) => f.name));
+    retracted = (existing?.pages ?? []).filter(
+      (p) =>
+        fleetNames.has(p.fleetName) &&
+        groupNames.some((g) =>
+          liveKeys.has(
+            pageKey({
+              fleetName: g,
+              ...(p.subSeriesName ? { subSeriesName: p.subSeriesName } : {}),
+            }),
+          ),
+        ),
+    );
+  }
+
+  // Pages for fleets we're not rebuilding carry over verbatim — same sub-path,
+  // same (content-addressed) blob. Retracted pages never carry.
+  const retractedUrls = new Set(retracted.map((p) => p.blobUrl));
+  const carried = carriedAll.filter((p) => !retractedUrls.has(p.blobUrl));
+
+  // The Schedule page links each sailed race to its results, which only now
+  // are known: the results pages live once this publish lands, built now or
+  // carried. It is rendered again here with the links, before the hash, so a
+  // schedule whose links changed is a changed page.
+  const scheduleFile = toBuild.find((f) => f.isSchedule && f.schedule);
+  // Kept for the club's site, whose copy links each race to the results'
+  // copy there instead.
+  let renderSchedule: ((hrefFor: (target: string) => string) => string) | undefined;
+  if (scheduleFile?.schedule) {
+    const liveResults = new Map<string, string>();
+    for (const p of carried) {
+      if (!isAuxiliaryPage(p) && !liveResults.has(p.fleetName)) liveResults.set(p.fleetName, p.subPath);
+    }
+    for (const f of toBuild) {
+      if (!isAuxiliaryPage(f) && !liveResults.has(f.fleetName)) liveResults.set(f.fleetName, subPathFor(f));
+    }
+    const schedulePath = subPathFor(scheduleFile);
+    const resultsPath = (fleetNames: string[]): string | undefined => {
+      const raceResults = liveResults.get(RACE_RESULTS_PAGE) ?? liveResults.get(CHAMPIONSHIP_PAGE);
+      if (raceResults) return raceResults;
+      const pagesOfRace = new Set(fleetNames.flatMap((n) => (liveResults.has(n) ? [liveResults.get(n)!] : [])));
+      if (pagesOfRace.size === 1) return [...pagesOfRace][0];
+      if (liveResults.size === 1) return [...liveResults.values()][0];
+      return undefined;
+    };
+    const base = `${appBase()}/p/${workspace.workspaceSlug}/${slug}`;
+    // A race whose fleets' results are on several pages links to the
+    // publication's own page, which lists them all.
+    const landing = `${base}${breadcrumbFolder ? `/${breadcrumbFolder}` : ''}`;
+    const schedule = scheduleFile.schedule;
+    renderSchedule = (hrefFor) =>
+      schedule.render(
+        schedule.rows.map((row) => {
+          if (!row.sailed) return row;
+          const target = resultsPath(row.starts.flatMap((st) => st.fleetNames));
+          return { ...row, resultsHref: target ? hrefFor(target) : landing };
+        }),
+      );
+    scheduleFile.html = renderSchedule((target) => relativeSubPath(schedulePath, target));
+    if (scheduleFile.view?.kind === 'schedule') {
+      scheduleFile.view = {
+        kind: 'schedule',
+        races: scheduleFile.view.races.map((race) => {
+          if (!race.sailed) return { ...race, results: null };
+          const target = resultsPath(race.starts.flatMap((st) => st.fleetNames));
+          return { ...race, results: target ? `${base}/${target}` : landing };
+        }),
+      };
+    }
+  }
+
+
+  return {
+    subPathFor,
+    raceResults,
+    dataSubPath,
+    build,
+    buildPages,
+    scoringNotesLive,
+    skipPrizes,
+    skipDefault,
+    tickedHas,
+    toBuild,
+    retracted,
+    carried,
+    ...(renderSchedule ? { renderSchedule } : {}),
+  };
+}
+
+/**
+ * Publish a series' current results (ADR-008 Phase 9/10). Renders each fleet to
+ * static HTML, stores it under `/p/{workspaceSlug}/{slug}/{subPath}`, and
+ * records it in `published_series`. Explicit, point-in-time: re-publishing
+ * overwrites; editing the series afterwards does not.
+ *
+ * A slug is a *shared namespace*: several series can publish into the same
+ * `(workspace, slug)` and the public read path unions their fleet pages (e.g.
+ * "Lambay Races Cruisers" + "Lambay Races One Designs" → `/p/{ws}/2026-lambay-races`).
+ *
+ * - **First publish:** the slug is `deriveSeriesSlug(name)` unless the caller
+ *   supplied one. If other series (or an orphaned snapshot) already publish at
+ *   that slug, the caller must confirm with `join: true`; otherwise it's
+ *   rejected with `slug-shared` (carrying the existing contributor names).
+ * - **Re-publish:** the slug is frozen — any supplied slug is ignored. Unchanged
+ *   content (same hash) is a no-op.
+ *
+ * Either way, each contributor's fleet sub-paths must stay unique within the
+ * slug (so every fleet URL resolves to one publication); a clash is rejected
+ * with `subpath-collision` naming the offending fleet.
+ *
+ * `input.fleets` selects which fleets to publish/update now (omit for all); it
+ * is not "the publication is exactly this set" — a fleet left out is skipped, so
+ * an already-published one keeps its current live page (Unpublish removes pages).
+ * `input.subPaths` overrides a not-yet-published fleet's URL sub-path (a
+ * published fleet's path is frozen like the slug); a bad override is rejected
+ * with `invalid-subpath`.
+ */
+export async function publishSeries(
+  workspace: WorkspaceContext,
+  seriesId: string,
+  input: PublishInput,
+  opts: PublishOptions = {},
+): Promise<PublishResult> {
+  const repos = createRepos({ workspaceId: workspace.workspaceId });
+  const target = await resolvePublicationTarget(workspace, seriesId, input, opts);
+  const { series, existing, id, slug, others } = target;
+
+  // First publish into an occupied slug needs explicit confirmation, so two
+  // unrelated events never merge by accident. Publishing into a *season*
+  // folder is the intended sharing (ADR-011) — a season-like slug, or one
+  // matching a workspace season, joins without ceremony.
+  if (!existing && others.length > 0 && !input.join) {
+    const seasonSegments = new Set(
+      (await getPublishedSeasonTree(workspace.workspaceId)).seasons.map(
+        (s) => s.segment,
+      ),
+    );
+    if (!seasonLikeSlug(slug) && !seasonSegments.has(slug)) {
+      throw new BadRequestError('slug already in use by other series', {
+        code: 'slug-shared',
+        sharedWith: await contributorNames(others),
+      });
+    }
+  }
+
+  const plan = await planPublication(workspace, target, input, opts);
+  const {
+    subPathFor, raceResults, dataSubPath, build, buildPages, scoringNotesLive,
+    skipPrizes, skipDefault, tickedHas, toBuild, retracted, carried, renderSchedule,
+  } = plan;
+  const allFiles = build.files;
+  const exportJson = build.exportJson ?? null;
+
   // A race whose fleet couldn't score it goes out as a column of blanks under
   // that fleet's rating system — the one outward-facing, irreversible step is
   // the wrong place to discover it. A fleet's own page is refused when that
@@ -498,101 +674,10 @@ export async function publishSeries(
     }
   }
 
-  // With individual fleet pages switched off (#255), the published output is
-  // exactly the combined pages. The build above emits no standalone fleet
-  // files; here, a *previously published* fleet page is retracted — removed
-  // from the publication and its blob deleted — rather than carried, which
-  // would leave it permanently stale with no per-page unpublish to remove
-  // it. The guard: a view's fleet pages only retract once a combined page is
-  // live in that view after this publish (built now, or carried from a
-  // previous one) — pages never come down before something replaces the
-  // view's output, e.g. when a freshly-defined group is still unticked. On a
-  // block series both sides carry the block: a (block, fleet) page retracts
-  // only when a (same block, group) page is live — groups apply within each
-  // block, never across them.
-  const fleetRows = await repos.fleets.listBySeries(seriesId);
-  let retracted: PublishedSeriesPage[] = [];
-  if (series.publishIndividualFleetPages === false) {
-    const liveKeys = new Set([...toBuild.map(pageKey), ...carriedAll.map(pageKey)]);
-    const groupNames = resolvePublishingGroups(series.publishingGroups, fleetRows)
-      .filter(({ group }) => groupApplies(group, fleetRows.length > 1))
-      .filter(producesPage)
-      .map((r) => r.group.name.trim());
-    const fleetNames = new Set(fleetRows.map((f) => f.name));
-    retracted = (existing?.pages ?? []).filter(
-      (p) =>
-        fleetNames.has(p.fleetName) &&
-        groupNames.some((g) =>
-          liveKeys.has(
-            pageKey({
-              fleetName: g,
-              ...(p.subSeriesName ? { subSeriesName: p.subSeriesName } : {}),
-            }),
-          ),
-        ),
-    );
-  }
-
-  // Pages for fleets we're not rebuilding carry over verbatim — same sub-path,
-  // same (content-addressed) blob. Retracted pages never carry.
-  const retractedUrls = new Set(retracted.map((p) => p.blobUrl));
-  const carried = carriedAll.filter((p) => !retractedUrls.has(p.blobUrl));
-
   if (toBuild.length === 0 && carried.length === 0) {
     throw new BadRequestError('no fleets selected to publish', {
       code: 'no-fleets-selected',
     });
-  }
-
-  // The Schedule page links each sailed race to its results, which only now
-  // are known: the results pages live once this publish lands, built now or
-  // carried. It is rendered again here with the links, before the hash, so a
-  // schedule whose links changed is a changed page.
-  const scheduleFile = toBuild.find((f) => f.isSchedule && f.schedule);
-  // Kept for the club's site, whose copy links each race to the results'
-  // copy there instead.
-  let renderSchedule: ((hrefFor: (target: string) => string) => string) | undefined;
-  if (scheduleFile?.schedule) {
-    const liveResults = new Map<string, string>();
-    for (const p of carried) {
-      if (!isAuxiliaryPage(p) && !liveResults.has(p.fleetName)) liveResults.set(p.fleetName, p.subPath);
-    }
-    for (const f of toBuild) {
-      if (!isAuxiliaryPage(f) && !liveResults.has(f.fleetName)) liveResults.set(f.fleetName, subPathFor(f));
-    }
-    const schedulePath = subPathFor(scheduleFile);
-    const resultsPath = (fleetNames: string[]): string | undefined => {
-      const raceResults = liveResults.get(RACE_RESULTS_PAGE) ?? liveResults.get(CHAMPIONSHIP_PAGE);
-      if (raceResults) return raceResults;
-      const pagesOfRace = new Set(fleetNames.flatMap((n) => (liveResults.has(n) ? [liveResults.get(n)!] : [])));
-      if (pagesOfRace.size === 1) return [...pagesOfRace][0];
-      if (liveResults.size === 1) return [...liveResults.values()][0];
-      return undefined;
-    };
-    const base = `${appBase()}/p/${workspace.workspaceSlug}/${slug}`;
-    // A race whose fleets' results are on several pages links to the
-    // publication's own page, which lists them all.
-    const landing = `${base}${breadcrumbFolder ? `/${breadcrumbFolder}` : ''}`;
-    const schedule = scheduleFile.schedule;
-    renderSchedule = (hrefFor) =>
-      schedule.render(
-        schedule.rows.map((row) => {
-          if (!row.sailed) return row;
-          const target = resultsPath(row.starts.flatMap((st) => st.fleetNames));
-          return { ...row, resultsHref: target ? hrefFor(target) : landing };
-        }),
-      );
-    scheduleFile.html = renderSchedule((target) => relativeSubPath(schedulePath, target));
-    if (scheduleFile.view?.kind === 'schedule') {
-      scheduleFile.view = {
-        kind: 'schedule',
-        races: scheduleFile.view.races.map((race) => {
-          if (!race.sailed) return { ...race, results: null };
-          const target = resultsPath(race.starts.flatMap((st) => st.fleetNames));
-          return { ...race, results: target ? `${base}/${target}` : landing };
-        }),
-      };
-    }
   }
 
   // The pages built now go to the club's own site too, where the series has
