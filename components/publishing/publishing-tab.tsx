@@ -38,7 +38,6 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
     fleets,
     open: true,
     canFtp: has('ftp-upload') && can('manage-workspace'),
-    unscored: publish?.unscored ?? [],
     context: 'tab',
     canPublish,
     onPreview: publish?.previewAvailable ? (page) => publish.openPreview(page) : undefined,

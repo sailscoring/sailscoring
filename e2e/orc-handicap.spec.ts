@@ -1021,6 +1021,18 @@ test('a race waiting on its course holds the publish until the scorer publishes 
     await expect(page.getByRole('button', { name: 'Add race' })).toBeVisible();
   }
 
+  // Publish opened from the race's own finish sheet says what is holding it
+  // too: the scorer who has just entered the finishes hears it there, not
+  // from the refusal.
+  await page.getByText('Race 2').click();
+  await expect(page.getByRole('button', { name: 'Edit name for Race 2' })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish…' }).click();
+  const fromSheet = page.getByRole('dialog', { name: 'Publish results' });
+  await expect(fromSheet.getByText(/Race 2 \(Class 2\) is not scored yet/)).toBeVisible();
+  await expect(fromSheet.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Races' }).click();
+
   // The standings show race 2 as a dash, not a DNC against boats that sailed,
   // and the totals are race 1's scores alone.
   await page.getByRole('link', { name: 'Standings' }).click();

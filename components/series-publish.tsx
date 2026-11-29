@@ -10,14 +10,9 @@
  * the ⋯ menu and is reachable from every tab, including a race's finish
  * sheet.
  *
- * The dialog itself already decides *what* goes out — entry list, standings,
- * per-race pages — from the series and its own page selection, so one mount
- * serves every tab. The one thing a tab knows better than the header is which
- * races the engine could not score: the standings page has already scored the
- * series to draw its tables, and hands those notes over by rendering a
- * {@link PublishUnscoredNotes} so the dialog can mark the pages holding them.
- * A tab that contributes nothing leaves the list empty, which is what the
- * Competitors and Split Fleets mounts always passed.
+ * The dialog itself decides *what* goes out — entry list, standings, per-race
+ * pages — from the series and its own page selection, and asks the server
+ * which races hold which pages, so one mount serves every tab.
  *
  * Preview follows Publish into the header for the same reason: checking what
  * is about to go out belongs wherever sending it does. It asks for no
@@ -25,10 +20,10 @@
  * like — so it has its own availability, wider than Publish's.
  */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 import { PreviewDialog } from '@/components/preview-dialog';
-import { PublishDialog, type UnscoredRaceNote } from '@/components/publish-dialog';
+import { PublishDialog } from '@/components/publish-dialog';
 import { Button } from '@/components/ui/button';
 import { useFeatures } from '@/components/features-provider';
 import { useFleetsBySeries } from '@/hooks/use-fleets';
@@ -50,13 +45,10 @@ interface SeriesPublishValue {
   previewAvailable: boolean;
   /** Open Preview — on a given page when one is named, else on the first. */
   openPreview: (page?: { fleetName: string; isDefault?: boolean }) => void;
-  setUnscored: (notes: UnscoredRaceNote[]) => void;
   /** The fleets the series' pages are built from: none for a split-fleet
    *  championship, which publishes its own pages rather than one per fleet.
    *  Undefined until they load. */
   fleets: Fleet[] | undefined;
-  /** The races the Standings tab found unscorable, for the Publishing tab. */
-  unscored: UnscoredRaceNote[];
 }
 
 const SeriesPublishContext = createContext<SeriesPublishValue | null>(null);
@@ -80,7 +72,6 @@ export function SeriesPublishProvider({
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState<{ fleetName: string; isDefault?: boolean } | null>(null);
-  const [unscored, setUnscored] = useState<UnscoredRaceNote[]>([]);
   const { data: fleets } = useFleetsBySeries(series.id, { enabled: available || previewAvailable });
   // The query starts with the series page, long before anyone reaches for
   // Publish, so this is all but always true by the time it is read.
@@ -128,11 +119,9 @@ export function SeriesPublishProvider({
         setPreviewPage(page ?? null);
         setPreviewOpen(true);
       },
-      setUnscored,
       fleets: fleets === undefined ? undefined : dialogFleets,
-      unscored,
     }),
-    [available, ready, previewAvailable, fleets, dialogFleets, unscored],
+    [available, ready, previewAvailable, fleets, dialogFleets],
   );
 
   return (
@@ -145,7 +134,6 @@ export function SeriesPublishProvider({
           open={open}
           onClose={() => setOpen(false)}
           canFtp={has('ftp-upload') && can('manage-workspace')}
-          unscored={unscored}
         />
       )}
       {previewAvailable && (
@@ -173,28 +161,6 @@ export function SeriesPublishProvider({
 /** The series-level Publish and Preview actions. Null outside a series. */
 export function useSeriesPublish(): SeriesPublishValue | null {
   return useContext(SeriesPublishContext);
-}
-
-/**
- * Hand the header's Publish dialog the races this tab knows the engine could
- * not score. Cleared when the tab stops rendering it, so a note never outlives
- * the page that computed it.
- *
- * A component rather than a hook because the page that has the answer only has
- * it well past its own early returns, where a hook cannot be called.
- */
-export function PublishUnscoredNotes({ notes }: { notes: UnscoredRaceNote[] }) {
-  const publish = useSeriesPublish();
-  const setUnscored = publish?.setUnscored;
-  // Keyed on the notes' content: the caller rebuilds the array on every
-  // render, and an identity check would write state in a loop.
-  const key = JSON.stringify(notes);
-  useEffect(() => {
-    if (!setUnscored) return;
-    setUnscored(JSON.parse(key) as UnscoredRaceNote[]);
-    return () => setUnscored([]);
-  }, [key, setUnscored]);
-  return null;
 }
 
 /** The Publish button as the series header renders it. */
