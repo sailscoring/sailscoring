@@ -1,9 +1,17 @@
 'use client';
 
+import Link from 'next/link';
 import { Pencil, StickyNote } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { PageNoteEditor } from '@/components/page-note-editor';
 import { defaultPageSlug } from '@/lib/publishing';
 import { pickableFleets } from '@/lib/split-fleets';
@@ -18,6 +26,7 @@ import type { FtpPublishOutcome, PublishedPageState, PublishingGroup } from '@/l
 import { describeHeldRaces, formatNameList, sanitizeSlug } from './publish-format';
 import type { Publication } from './use-publication';
 import { ExtraPageEditor, useExtraPages } from './extra-page-editor';
+import { storedFtpPath } from './use-ftp-paths';
 
 /** The note affordance on a page's row: filled once the page carries one,
  *  and titled with the note itself, so a note written three days ago is
@@ -192,6 +201,40 @@ function pageEditor(pub: Publication, name: string) {
   const group = groupOf(pub, name);
   if (!group || pub.openEditor !== group.id) return null;
   return <ExtraPageEditor series={pub.series} group={group} onClose={() => pub.setOpenEditor(null)} />;
+}
+
+/** A row's path on the club's own site, on the Publishing tab: a field for
+ *  those who can see the server (once the workspace has one), else a line
+ *  saying where the page also goes. `name` is null for the lone default
+ *  page. */
+function websitePath(pub: Publication, name: string | null, label: string) {
+  const { context, has, canFtp, ftp, series, defaultPage, pageByName } = pub;
+  if (context !== 'tab' || !has('ftp-upload')) return null;
+  const page = name === null ? defaultPage : pageByName.get(name);
+  if (!page) return null;
+  if (!canFtp) {
+    const path = storedFtpPath(page, series).trim();
+    if (!path) return null;
+    return (
+      <p className="pl-6 text-xs text-muted-foreground">
+        Also goes to your website, at <span className="font-mono">{path}</span>
+      </p>
+    );
+  }
+  if (!ftp.servers || ftp.servers.length === 0) return null;
+  return (
+    <div className="pl-6 flex items-center gap-2">
+      <span className="shrink-0 text-xs text-muted-foreground">Your website</span>
+      <Input
+        value={ftp.paths[page.key] ?? ''}
+        onChange={(e) => ftp.setPath(page.key, e.target.value)}
+        onBlur={ftp.flush}
+        placeholder="Not uploaded"
+        aria-label={`${label} path`}
+        className="flex-1 min-w-0 h-7 text-base sm:text-xs font-mono"
+      />
+    </div>
+  );
 }
 
 /** When the publication last went out, and how many edits it is behind. */
@@ -460,6 +503,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                       publish without the race.
                     </p>
                   )}
+                  {websitePath(pub, row.name, row.name)}
                   {noteEditor(pub, { fleetName: row.name }, row.name)}
                   {pageEditor(pub, row.name)}
                   </div>
@@ -568,6 +612,11 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   })}
               </div>
             </div>
+            {websitePath(
+              pub,
+              publishedResultPages ? p.fleetName : null,
+              publishedResultPages ? p.fleetName : lonePageLabel,
+            )}
             {noteEditor(pub, 
               publishedResultPages ? { fleetName: p.fleetName } : lonePageRef,
               publishedResultPages ? p.fleetName : lonePageLabel,
@@ -603,6 +652,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               {previewButton(pub, { fleetName: lonePageLabel, isDefault: true }, lonePageLabel)}
               {noteButton(pub, lonePageRef)}
             </div>
+            {websitePath(pub, null, lonePageLabel)}
             {noteEditor(pub, lonePageRef, lonePageLabel)}
             </div>
           )}
@@ -648,6 +698,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
             {previewButton(pub, { fleetName: lonePageLabel, isDefault: true }, lonePageLabel)}
             {noteButton(pub, lonePageRef)}
           </div>
+          {websitePath(pub, null, lonePageLabel)}
           {noteEditor(pub, lonePageRef, lonePageLabel)}
         </div>
       )}
@@ -747,6 +798,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 })}
             </div>
           </div>
+          {websitePath(pub, name, name)}
           {noteEditor(pub, { fleetName: name }, name)}
           {pageEditor(pub, name)}
           </div>
@@ -1040,13 +1092,61 @@ export function FtpPublishNote({ pub }: { pub: Publication }) {
           data-testid="ftp-publish-hint"
         >
           {ftpServerMissing
-            ? `${formatNameList(ftpPageNames)} ${ftpPageNames.length === 1 ? 'has' : 'have'} a path on your website, but no FTP server is chosen — pick one on the Your website tab.`
+            ? `${formatNameList(ftpPageNames)} ${ftpPageNames.length === 1 ? 'has' : 'have'} a path on your website, but no FTP server is chosen — pick one under Your website on the Publishing tab.`
             : `Publishing ${formatNameList(ftpPageNames)} also uploads ${ftpPageNames.length === 1 ? 'it' : 'them'} to ${ftpHostLabel}.`}
         </p>
       )}
       {ftpOutcome && <FtpOutcomeNote outcome={ftpOutcome} label={outcomeLabel} />}
 
     </>
+  );
+}
+
+/**
+ * The Publishing tab's Your website section: which of the workspace's FTP
+ * servers the series' pages go to. Each page's path is on its row; a page
+ * with no path stays off the club's site. Shown to those who can see the
+ * servers (`ftp-upload`, and owners and admins, since the rows carry
+ * credentials).
+ */
+export function YourWebsiteCard({ pub }: { pub: Publication }) {
+  const { has, canFtp, ftp, hasBlocks } = pub;
+  if (!has('ftp-upload') || !canFtp) return null;
+  return (
+    <section className="bg-card border rounded-lg p-5 space-y-3" data-testid="your-website">
+      <h2 className="text-sm font-medium">Your website</h2>
+      {ftp.servers !== undefined && ftp.servers.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No FTP servers configured.{' '}
+          <Link href="/workspace" className="underline">
+            Add one in Workspace Settings.
+          </Link>
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-muted-foreground">
+            Publishing a page also uploads it to your website, at the path on its row. A page
+            with no path stays off your website.
+            {hasBlocks && ' Each block’s page goes to the path with the block’s name added (results.html → results-winter.html).'}
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="ftp-server">Server</Label>
+            <Select value={ftp.serverId} onValueChange={ftp.pickServer}>
+              <SelectTrigger id="ftp-server" className="w-full">
+                <SelectValue placeholder="Select a server…" />
+              </SelectTrigger>
+              <SelectContent>
+                {ftp.servers?.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.ftps ? 'ftps' : 'ftp'}://{s.host}:{s.port}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1073,8 +1173,8 @@ export function FtpOutcomeNote({
       )}
       {outcome.host === null && missing.length > 0 && (
         <p className="text-destructive">
-          Not uploaded to your website: no FTP server is chosen for this series. Pick one on
-          the Your website tab, then publish again.
+          Not uploaded to your website: no FTP server is chosen for this series. Pick one
+          under Your website on the Publishing tab, then publish again.
         </p>
       )}
       {outcome.failed && (
