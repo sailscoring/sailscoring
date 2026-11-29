@@ -27,6 +27,11 @@ test.describe('connecting an app', () => {
     const email = await signInFreshUser(page, 'oauth-connect');
     await enableFeatures(page, email, ['connected-apps']);
     const clientId = await registerOAuthClient('app');
+    // Leave the home page before signing out. It keeps running until the next
+    // document commits, and a fetch it sends once the cookies are gone is
+    // answered 401, which sends it to `/sign-in?callbackURL=%2F`: a sign-in
+    // page without the app's request.
+    await page.goto('about:blank');
     await page.context().clearCookies();
 
     // The app's redirect lands nowhere real; answer it here.
@@ -45,11 +50,17 @@ test.describe('connecting an app', () => {
     await page.goto(`/api/auth/oauth2/authorize?${query}`);
 
     // Signed out: the sign-in page, and the magic link carries on to the app's request.
-    await expect(page).toHaveURL(/\/sign-in\?/);
+    await expect(page).toHaveURL(/\/sign-in\?.*\bclient_id=/);
     const firstLink = await readLatestMagicLink(email);
     await page.getByLabel('Email').fill(email);
     await page.getByRole('button', { name: 'Send sign-in link' }).click();
-    await page.goto(await readLatestMagicLink(email, firstLink));
+    const sentFrom = page.url();
+    const link = await readLatestMagicLink(email, firstLink);
+    expect(
+      new URL(link).searchParams.get('callbackURL'),
+      `the sign-in link should return to the app's request; it was sent from ${sentFrom}`,
+    ).toMatch(/^\/api\/auth\/oauth2\/authorize\?/);
+    await page.goto(link);
 
     await expect(page.getByTestId('oauth-workspace')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Connect Course plotter' })).toBeVisible();
