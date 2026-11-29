@@ -34,7 +34,7 @@ import { useFeatures } from '@/components/features-provider';
 import { useFleetsBySeries } from '@/hooks/use-fleets';
 import { useShortcuts } from '@/hooks/use-keyboard-shortcut';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
-import type { Series } from '@/lib/types';
+import type { Fleet, Series } from '@/lib/types';
 
 interface SeriesPublishValue {
   /** Whether this series can be published at all — permission, and a regime
@@ -48,8 +48,15 @@ interface SeriesPublishValue {
   /** Whether this series has pages to preview — false for a spectator view
    *  and an as-published archive, which leaves the header button off. */
   previewAvailable: boolean;
-  openPreview: () => void;
+  /** Open Preview — on a given page when one is named, else on the first. */
+  openPreview: (page?: { fleetName: string; isDefault?: boolean }) => void;
   setUnscored: (notes: UnscoredRaceNote[]) => void;
+  /** The fleets the series' pages are built from: none for a split-fleet
+   *  championship, which publishes its own pages rather than one per fleet.
+   *  Undefined until they load. */
+  fleets: Fleet[] | undefined;
+  /** The races the Standings tab found unscorable, for the Publishing tab. */
+  unscored: UnscoredRaceNote[];
 }
 
 const SeriesPublishContext = createContext<SeriesPublishValue | null>(null);
@@ -72,8 +79,9 @@ export function SeriesPublishProvider({
   const { can } = useWorkspacePermissions();
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPage, setPreviewPage] = useState<{ fleetName: string; isDefault?: boolean } | null>(null);
   const [unscored, setUnscored] = useState<UnscoredRaceNote[]>([]);
-  const { data: fleets } = useFleetsBySeries(series.id, { enabled: available });
+  const { data: fleets } = useFleetsBySeries(series.id, { enabled: available || previewAvailable });
   // The query starts with the series page, long before anyone reaches for
   // Publish, so this is all but always true by the time it is read.
   const ready = fleets !== undefined;
@@ -103,7 +111,10 @@ export function SeriesPublishProvider({
       description: 'Preview results',
       section: 'Series',
       when: () => previewAvailable,
-      handler: () => setPreviewOpen(true),
+      handler: () => {
+        setPreviewPage(null);
+        setPreviewOpen(true);
+      },
     },
   ]);
 
@@ -113,10 +124,15 @@ export function SeriesPublishProvider({
       ready,
       open: () => setOpen(true),
       previewAvailable,
-      openPreview: () => setPreviewOpen(true),
+      openPreview: (page) => {
+        setPreviewPage(page ?? null);
+        setPreviewOpen(true);
+      },
       setUnscored,
+      fleets: fleets === undefined ? undefined : dialogFleets,
+      unscored,
     }),
-    [available, ready, previewAvailable],
+    [available, ready, previewAvailable, fleets, dialogFleets, unscored],
   );
 
   return (
@@ -147,6 +163,7 @@ export function SeriesPublishProvider({
               : undefined
           }
           canEditNotes={can('score')}
+          initialPage={previewPage}
         />
       )}
     </SeriesPublishContext.Provider>

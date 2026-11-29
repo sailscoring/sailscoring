@@ -12,7 +12,7 @@ import {
   pageNoteKey,
   type NotePageRef,
 } from '@/lib/page-note';
-import type { FtpPublishOutcome } from '@/lib/types';
+import type { FtpPublishOutcome, PublishedPageState } from '@/lib/types';
 import { describeHeldRaces, formatNameList, sanitizeSlug } from './publish-format';
 import type { Publication } from './use-publication';
 
@@ -20,8 +20,8 @@ import type { Publication } from './use-publication';
  *  and titled with the note itself, so a note written three days ago is
  *  seen before it goes out again rather than after. */
 function noteButton(pub: Publication, page: NotePageRef) {
-  const { canNote, series, openNote, setOpenNote } = pub;
-  if (!canNote) return null;
+  const { canNote, canPublish, series, openNote, setOpenNote } = pub;
+  if (!canNote || !canPublish) return null;
   const key = pageNoteKey(page);
   const note = pageNoteFor(series.pageNotes, page);
   return (
@@ -45,7 +45,8 @@ function noteButton(pub: Publication, page: NotePageRef) {
  *  window over the dialog, which would put a second modal between the
  *  scorer and the page list they are working down. */
 function noteEditor(pub: Publication, page: NotePageRef, label: string) {
-  const { canNote, openNote, series, saveNote, setOpenNote } = pub;
+  const { canNote, canPublish, openNote, series, saveNote, setOpenNote } = pub;
+  if (!canPublish) return null;
   const key = pageNoteKey(page);
   if (!canNote || openNote !== key) return null;
   const entry = (series.pageNotes ?? []).find((n) => n.page === key);
@@ -71,7 +72,8 @@ function changeUrlButton(
   url: string,
   reseed: (segment: string) => void,
 ) {
-  const { isPublishing, isUnpublishing, isRetracting, handleChangeUrl } = pub;
+  const { isPublishing, isUnpublishing, isRetracting, handleChangeUrl, canPublish } = pub;
+  if (!canPublish) return null;
   return (
     <Button
       size="sm"
@@ -83,6 +85,55 @@ function changeUrlButton(
       onClick={() => handleChangeUrl(label, url, reseed)}
     >
       <Pencil className="h-4 w-4 text-muted-foreground" />
+    </Button>
+  );
+}
+
+const STATE_LABEL: Record<PublishedPageState, string> = {
+  changed: 'Changed',
+  'up-to-date': 'Up to date',
+  'not-published': 'Not published',
+  unknown: 'Published',
+  leftover: 'No longer part of this series',
+  retracting: 'Comes down at the next publish',
+};
+
+const STATE_TITLE: Partial<Record<PublishedPageState, string>> = {
+  changed: 'Publishing would change this page',
+  'up-to-date': 'Publishing would put up the same page',
+  unknown: 'Published before Sail Scoring kept track of changes, so it can’t say whether this page has changed',
+};
+
+/** A row's state, on the Publishing tab: `name` is the page's name, or null
+ *  for the lone default page. */
+function stateLabel(pub: Publication, name: string | null) {
+  if (pub.context !== 'tab') return null;
+  const state = pub.stateOf(name);
+  if (!state) return null;
+  return (
+    <span
+      className={`shrink-0 text-xs ${state === 'changed' ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}`}
+      title={STATE_TITLE[state]}
+      data-testid={`page-state-${name ?? 'default'}`}
+    >
+      {STATE_LABEL[state]}
+    </span>
+  );
+}
+
+/** Preview on a row of the Publishing tab, opening on that row's page. */
+function previewButton(pub: Publication, page: { fleetName: string; isDefault?: boolean }, label: string) {
+  if (pub.context !== 'tab' || !pub.onPreview) return null;
+  const onPreview = pub.onPreview;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="shrink-0"
+      aria-label={`Preview ${label}`}
+      onClick={() => onPreview(page)}
+    >
+      Preview
     </Button>
   );
 }
@@ -117,6 +168,7 @@ export function PublicationLocationFields({ pub }: { pub: Publication }) {
     setFolder,
     setSeason,
     status,
+    context,
   } = pub;
   return (
     <div className="flex gap-2">
@@ -142,7 +194,9 @@ export function PublicationLocationFields({ pub }: { pub: Publication }) {
           value={folder}
           onChange={(e) => { setFolder(sanitizeSlug(e.target.value)); setError(null); }}
           placeholder="e.g. spring-regatta"
-          autoFocus
+          // Not on the tab, where a focused field would swallow the
+          // keyboard shortcuts the moment the page opened.
+          autoFocus={context === 'dialog'}
         />
       </div>
     </div>
@@ -154,6 +208,7 @@ export function PublicationLocationFields({ pub }: { pub: Publication }) {
  *  pages a publish no longer rebuilds, each with Take down. */
 export function PublishPageRows({ pub }: { pub: Publication }) {
   const {
+    canPublish,
     allSelected,
     captionByName,
     defaultSubPath,
@@ -198,11 +253,14 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
     unscoredByPage,
     urlPrefix,
     workspaceSlug,
+    context,
   } = pub;
   return (
     <>
       {multiFleet ? (
         <>
+          {/* The tab's status line already links the folder once published. */}
+          {!(context === 'tab' && isPublished) && (
           <p className="text-xs text-muted-foreground truncate" title={`${pagesPrefix}/`}>
             Pages live under{' '}
             {isPublished ? (
@@ -224,10 +282,12 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               </span>
             )}
           </p>
+          )}
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground pb-1 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={!canPublish}
                 checked={allSelected}
                 onChange={toggleAll}
                 className="h-4 w-4 shrink-0"
@@ -254,6 +314,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   >
                     <input
                       type="checkbox"
+                      disabled={!canPublish}
                       checked={checked}
                       onChange={() => toggle(row.name)}
                       className="h-4 w-4 shrink-0"
@@ -265,6 +326,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                     >
                       {row.name}
                     </span>
+                    {stateLabel(pub, row.name)}
                     {row.caption && (
                       <span
                         className="min-w-0 max-w-44 truncate text-xs text-muted-foreground"
@@ -296,13 +358,14 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                           setSubPaths((p) => ({ ...p, [row.name]: v }));
                           setError(null);
                         }}
-                        disabled={!checked}
+                        disabled={!canPublish || !checked}
                         placeholder={defaultSubPath(row.name)}
                         aria-label={`URL for ${row.name}`}
                         className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
                       />
                     )}
                     <div className="flex shrink-0 items-center gap-2">
+                      {previewButton(pub, { fleetName: row.name }, row.name)}
                       {noteButton(pub, { fleetName: row.name })}
                       {row.frozen &&
                         !hasBlocks &&
@@ -385,7 +448,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               <input
                 type="checkbox"
                 checked={publishedResultPages ? true : loneSelected}
-                disabled={!!publishedResultPages}
+                disabled={!canPublish || !!publishedResultPages}
                 onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
                 className="h-4 w-4 shrink-0"
                 aria-label={`Publish ${publishedResultPages ? p.fleetName : lonePageLabel}`}
@@ -396,6 +459,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   {p.fleetName}
                 </span>
               )}
+              {stateLabel(pub, publishedResultPages ? p.fleetName : null)}
               <div className="flex-1 basis-40 min-w-0 overflow-hidden">
                 {/* direction: rtl makes the ellipsis clip the (shared) start of
                     the URL and keep the distinguishing end visible; text-align:
@@ -413,6 +477,11 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 </a>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {previewButton(
+                  pub,
+                  publishedResultPages ? { fleetName: p.fleetName } : { fleetName: lonePageLabel, isDefault: true },
+                  publishedResultPages ? p.fleetName : lonePageLabel,
+                )}
                 {noteButton(pub, publishedResultPages ? { fleetName: p.fleetName } : lonePageRef)}
                 {!publishedResultPages &&
                   !hasBlocks &&
@@ -441,19 +510,23 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
             <div className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1 ${loneSelected ? '' : 'opacity-50'}`}>
               <input
                 type="checkbox"
+                disabled={!canPublish}
                 checked={loneSelected}
                 onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
                 className="h-4 w-4 shrink-0"
                 aria-label={`Publish ${lonePageLabel}`}
               />
               <span className="w-24 sm:w-36 shrink-0 truncate text-sm">{lonePageLabel}</span>
+              {stateLabel(pub, null)}
               <Input
+                disabled={!canPublish}
                 value={singlePath}
                 onChange={(e) => { setSinglePath(sanitizeSlug(e.target.value)); setError(null); }}
                 placeholder={defaultPageSlug(raceResults)}
                 aria-label="Page URL"
                 className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
               />
+              {previewButton(pub, { fleetName: lonePageLabel, isDefault: true }, lonePageLabel)}
               {noteButton(pub, lonePageRef)}
             </div>
             {noteEditor(pub, lonePageRef, lonePageLabel)}
@@ -479,13 +552,16 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
             <input
               type="checkbox"
+              disabled={!canPublish}
               checked={loneSelected}
               onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
               className="h-4 w-4 shrink-0"
               aria-label={`Publish ${lonePageLabel}`}
             />
             <span className="w-24 sm:w-36 shrink-0 truncate text-sm">{lonePageLabel}</span>
+            {stateLabel(pub, null)}
             <Input
+              disabled={!canPublish}
               value={singlePath}
               onChange={(e) => {
                 setSinglePath(sanitizeSlug(e.target.value));
@@ -495,6 +571,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               aria-label="Page URL"
               className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
             />
+            {previewButton(pub, { fleetName: lonePageLabel, isDefault: true }, lonePageLabel)}
             {noteButton(pub, lonePageRef)}
           </div>
           {noteEditor(pub, lonePageRef, lonePageLabel)}
@@ -518,6 +595,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
           >
             <input
               type="checkbox"
+              disabled={!canPublish}
               checked={checked}
               onChange={() => toggle(name)}
               className="h-4 w-4 shrink-0"
@@ -526,6 +604,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
             <span className="w-24 sm:w-36 shrink-0 truncate text-sm" title={name}>
               {name}
             </span>
+            {stateLabel(pub, name)}
             {caption && (
               <span
                 className="min-w-0 max-w-44 truncate text-xs text-muted-foreground"
@@ -556,13 +635,14 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   setSubPaths((p) => ({ ...p, [name]: v }));
                   setError(null);
                 }}
-                disabled={!checked}
+                disabled={!canPublish || !checked}
                 placeholder={defaultSubPath(name)}
                 aria-label={`URL for ${name}`}
                 className="flex-1 min-w-0 h-7 text-xs font-mono"
               />
             )}
             <div className="flex shrink-0 items-center gap-2">
+              {previewButton(pub, { fleetName: name }, name)}
               {noteButton(pub, { fleetName: name })}
               {frozen &&
                 !hasBlocks &&
@@ -617,7 +697,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 >
                   {p.url}
                 </a>
-                <Button
+                {canPublish && <Button
                   size="sm"
                   variant="outline"
                   className="shrink-0"
@@ -626,7 +706,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   onClick={() => handleTakeDown(label, p.url)}
                 >
                   Take down
-                </Button>
+                </Button>}
               </div>
             );
           })}

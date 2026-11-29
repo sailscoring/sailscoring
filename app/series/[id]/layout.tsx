@@ -42,6 +42,12 @@ const baseTabs = [
 
 const prizesTab = { label: 'Prizes', chord: 'p', href: (id: string) => `/series/${id}/prizes` };
 
+const publishingTab = {
+  label: 'Publishing',
+  chord: 'u',
+  href: (id: string) => `/series/${id}/publishing`,
+};
+
 const splitFleetsTab = {
   label: 'Split Fleets',
   chord: 'q',
@@ -102,9 +108,13 @@ export default function SeriesLayout({
   // data views. An as-published archive (ADR-010) keeps Competitors and
   // Standings (the stored tables); races, prizes, settings, and history have
   // nothing behind them in this regime.
-  const gatedTabs = showPrizes
-    ? [...baseTabs.slice(0, 3), prizesTab, ...baseTabs.slice(3)]
-    : [...baseTabs];
+  // Publishing follows them: it publishes what Standings and Prizes show.
+  const gatedTabs = [
+    ...baseTabs.slice(0, 3),
+    ...(showPrizes ? [prizesTab] : []),
+    publishingTab,
+    ...baseTabs.slice(3),
+  ];
   if (showSplitFleets && isSplitFleetSeries) {
     gatedTabs.unshift(splitFleetsTab);
   }
