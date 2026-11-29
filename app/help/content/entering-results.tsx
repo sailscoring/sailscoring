@@ -581,7 +581,7 @@ export default function EnteringResults() {
           measured. None of it touches scoring, and none of it is published
           until you switch on{' '}
           <strong className="text-foreground">Publish RaceSense track data</strong> in the
-          series’ Publishing settings — the boat’s finish and elapsed times included,
+          series’ Publishing tab, under On every page — the boat’s finish and elapsed times included,
           because a time the device measured is its record too. (Times you recorded
           yourself are not, and publish either way.) Switch it on and the per-race tables
           carry the figures, with

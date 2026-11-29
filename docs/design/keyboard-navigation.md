@@ -41,6 +41,7 @@ The keyboard model must support this flow without switching to the mouse at any 
 | `g` `c` | Go to Competitors tab |
 | `g` `r` | Go to Races tab |
 | `g` `s` | Go to Standings tab |
+| `g` `u` | Go to Publishing tab |
 | `g` `t` | Go to Settings tab |
 | `Ctrl+S` / `Cmd+S` | Save series to file (from any series page) |
 
