@@ -199,11 +199,14 @@ export interface FleetHtmlBuild {
 
 /** One fleet's race that went unscored, named the way a scorer reads it. */
 export interface UnscorableRace {
+  fleetId: string;
   fleetName: string;
   raceNumber: number;
   raceName?: string;
   /** The ORC scoring option the race resolved to. */
   option?: string;
+  /** The gun time of the start the fleet sailed in, naming the start to open. */
+  startTime?: string;
 }
 
 /**
@@ -983,11 +986,14 @@ export async function buildFleetHtmlFiles(
   const unscorable: UnscorableRace[] = fleetResults.flatMap(({ fleet, raceGaps }) =>
     raceGaps.filter((gap) => gap.reason === 'orc_course_missing').map((gap) => {
       const race = raceByIdForGaps.get(gap.raceId);
+      const start = allRaceStarts.find((st) => st.raceId === gap.raceId && st.fleetIds.includes(fleet.id));
       return {
+        fleetId: fleet.id,
         fleetName: fleet.name,
         raceNumber: race?.raceNumber ?? 0,
         ...(race?.name ? { raceName: race.name } : {}),
         ...(gap.option ? { option: gap.option } : {}),
+        ...(start?.startTime ? { startTime: start.startTime } : {}),
       };
     }),
   );

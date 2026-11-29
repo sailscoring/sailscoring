@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ValidationApiError } from '@/lib/api-client';
 import {
-  getLeftoverPages,
+  getPageStates,
   getPublication,
   publishSeries,
   retractPublishedPage,
@@ -57,6 +57,7 @@ import type {
   FtpPublishOutcome,
   OrcScoringOptionCatalog,
   PublicationStatus,
+  PublishPageStatus,
   PublishResult,
   Series,
 } from '@/lib/types';
@@ -108,6 +109,17 @@ function lastSegment(url: string): string {
  *  segments, every other page one. */
 function subPathOf(url: string): string {
   return new URL(url).pathname.split('/').filter(Boolean).slice(3).join('/');
+}
+
+/** The live pages a publish no longer rebuilds, from the page states. */
+function leftoverPagesOf(pages: PublishPageStatus[]): PublishResult['pages'] {
+  return pages
+    .filter((p) => (p.state === 'leftover' || p.state === 'retracting') && p.url)
+    .map((p) => ({
+      fleetName: p.fleetName,
+      ...(p.subSeriesName ? { subSeriesName: p.subSeriesName } : {}),
+      url: p.url!,
+    }));
 }
 
 /** Join names as `A`, `A and B`, or `A, B and C` for prose. */
@@ -319,9 +331,9 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
         if (cancelled) return;
         const pub = s.published;
         if (pub) {
-          getLeftoverPages(series.id)
+          getPageStates(series.id)
             .then((pages) => {
-              if (!cancelled) setLeftovers(pages);
+              if (!cancelled) setLeftovers(leftoverPagesOf(pages));
             })
             // Best-effort: without the list the dialog is what it was before.
             .catch(() => {});
@@ -838,7 +850,7 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
       setFtpOutcome(ftp ?? null);
       setPhase('idle');
       // A publish that rebuilds a leftover page's slot drops it, so ask again.
-      getLeftoverPages(series.id).then(setLeftovers).catch(() => {});
+      getPageStates(series.id).then((pages) => setLeftovers(leftoverPagesOf(pages))).catch(() => {});
     } catch (e) {
       setPhase('idle');
       if (e instanceof ValidationApiError) {

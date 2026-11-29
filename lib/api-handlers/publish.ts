@@ -45,9 +45,12 @@ import type {
   PublicationStatus,
   PublishResult,
   PublishedListItem,
+  PublishedPageState,
   PublishedSeries,
   PublishedSeriesPage,
+  PublishPageStatus,
   Series,
+  UnscoredRaceNote,
 } from '@/lib/types';
 import type { PublishInput } from '@/lib/validation/publish';
 
@@ -174,6 +177,9 @@ async function resolvePublicationTarget(
   seriesId: string,
   input: PublishInput,
   opts: PublishOptions,
+  // Off for a question about the pages rather than a publish: before the
+  // first publish the Season and Folder decide the slug, not the name.
+  { validateSlug = true }: { validateSlug?: boolean } = {},
 ): Promise<PublicationTarget> {
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   const series = await repos.series.get(seriesId);
@@ -199,7 +205,7 @@ async function resolvePublicationTarget(
     // First publish: derive or accept a slug.
     const requested = input.slug?.trim();
     slug = requested ? requested : deriveSeriesSlug(series.name);
-    if (!isValidSlugSegment(slug)) {
+    if (validateSlug && !isValidSlugSegment(slug)) {
       throw new BadRequestError('invalid slug', { code: 'invalid-slug' });
     }
     id = crypto.randomUUID();
@@ -1004,44 +1010,91 @@ export async function getPublication(
 }
 
 /**
- * The live pages of a series' publication that a publish no longer rebuilds —
- * an extra page since deleted, a fleet since renamed or removed, a prize sheet
- * whose prizes have gone. A publish carries every live page it doesn't build,
- * so these stay up, unchanged, until the scorer takes them down one by one
- * with `retractPage`; this is how the dialog finds them to offer that.
+ * Every page of a series and where it stands: each page a publish would build
+ * now, with whether publishing would change it, and each live page it would
+ * not, which publishing leaves up unchanged (or, for fleet pages while
+ * individual fleet pages are off, takes down). The Publishing tab and the
+ * Publish dialog list the pages from it.
  *
- * Answered by building the series' pages, not by comparing its configuration:
- * only the build knows every page it produces (the fleetless "Unknown" page
- * appears from the competitor rows, and a configured page can render nothing),
- * and "a publish would not update this page" is exactly the question. Pages
- * are matched on the same (block, page) key the publish merge uses. Nothing
- * is uploaded, and a series whose build produces nothing at all — which a
- * publish refuses outright — reports no leftovers rather than every page.
+ * Answered by planning a publish of every page (`planPublication`) and
+ * hashing what it builds, not by comparing the series' configuration: only
+ * the build knows every page it produces (the fleetless "Unknown" page
+ * appears from the competitor rows, and a configured page can render
+ * nothing), and whether a page differs from its live copy is a question about
+ * its HTML. Pages are matched on the same (block, page) key the publish merge
+ * uses. Nothing is uploaded.
+ *
+ * Each page also lists the races holding it, matched the way a publish
+ * matches them, so the dialog can say so whichever tab it was opened from.
  */
-export async function listLeftoverPages(
+export async function getPageStates(
   workspace: WorkspaceContext,
   seriesId: string,
-): Promise<PublishResult['pages']> {
-  const repos = createRepos({ workspaceId: workspace.workspaceId });
-  const series = await repos.series.get(seriesId);
-  if (!series) throw new NotFoundError('series');
-  const existing = await getPublishedBySeries(seriesId);
-  if (!existing) return [];
-
-  // Only which pages are built matters here, so the build is given just what
-  // decides that: the workspace features that add a page. Links and paths
-  // change what a page says, never whether it exists.
-  const build = await buildFleetHtmlFiles(exportReposFor(workspace.workspaceId), seriesId, undefined, {
-    includePrizes: workspace.features.includes('prizes'),
-    includeEntryList: workspace.features.includes('entry-list'),
-    includeSchedule: workspace.features.includes('schedule-page'),
+): Promise<PublishPageStatus[]> {
+  const target = await resolvePublicationTarget(workspace, seriesId, {}, {}, { validateSlug: false });
+  const { existing, slug } = target;
+  const plan = await planPublication(workspace, target, {}, {});
+  const base = `${appBase()}/p/${workspace.workspaceSlug}/${slug}`;
+  const live = new Map((existing?.pages ?? []).map((p) => [pageKey(p), p]));
+  const unscorable = plan.build.unscorable ?? [];
+  const held = (f: FleetHtmlFile): UnscoredRaceNote[] => {
+    if (f.isEntryList || f.isAuxiliary) return [];
+    return unscorable
+      .filter((u) => f.isPrizes || f.isNamedPage || (f.memberFleetNames ?? [f.fleetName]).includes(u.fleetName))
+      .map((u) => ({
+        fleetId: u.fleetId,
+        fleetName: u.fleetName,
+        raceLabel: `Race ${u.raceNumber}${u.raceName ? ` (${u.raceName})` : ''}`,
+        ...(u.option ? { option: u.option } : {}),
+        ...(u.startTime ? { startTime: u.startTime } : {}),
+      }));
+  };
+  const flags = (p: Partial<PublishedSeriesPage>) => ({
+    ...(p.subSeriesName ? { subSeriesName: p.subSeriesName } : {}),
+    ...(p.isDefault ? { isDefault: true } : {}),
+    ...(p.isPrizes ? { isPrizes: true } : {}),
+    ...(p.isEntryList ? { isEntryList: true } : {}),
+    ...(p.isSchedule ? { isSchedule: true } : {}),
+    ...(p.isAuxiliary ? { isAuxiliary: true } : {}),
+    ...(p.isNamedPage ? { isNamedPage: true } : {}),
   });
-  if (!build || build.files.length === 0) return [];
-  const built = new Set(build.files.map(publishedPageKey));
-  // `toResult` lists the pages in the row's order, so index i is page i.
-  return toResult(workspace.workspaceSlug, existing).pages.filter(
-    (_, i) => !built.has(publishedPageKey(existing.pages[i])),
-  );
+
+  const pages: PublishPageStatus[] = [];
+  const built = new Set<string>();
+  for (const file of plan.build.files) {
+    const key = pageKey(file);
+    built.add(key);
+    const page = live.get(key);
+    let state: PublishedPageState;
+    if (!page) state = 'not-published';
+    else if (!page.contentHash) state = 'unknown';
+    else {
+      state =
+        (await pageContentHash(file.html, plan.generatedAt)) === page.contentHash
+          ? 'up-to-date'
+          : 'changed';
+    }
+    pages.push({
+      fleetName: file.fleetName,
+      ...flags(file),
+      url: page ? `${base}/${page.subPath}` : existing ? `${base}/${plan.subPathFor(file)}` : null,
+      state,
+      held: held(file),
+    });
+  }
+  const retracting = new Set(plan.retracted.map(pageKey));
+  for (const page of existing?.pages ?? []) {
+    const key = pageKey(page);
+    if (built.has(key)) continue;
+    pages.push({
+      fleetName: page.fleetName,
+      ...flags(page),
+      url: `${base}/${page.subPath}`,
+      state: retracting.has(key) ? 'retracting' : 'leftover',
+      held: [],
+    });
+  }
+  return pages;
 }
 
 /**

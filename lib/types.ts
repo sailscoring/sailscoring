@@ -1819,6 +1819,57 @@ export interface PublishResult {
   ftp?: FtpPublishOutcome;
 }
 
+/**
+ * Where a page stands against what a publish would put up now.
+ *
+ * - `changed` — live, and publishing would change it.
+ * - `up-to-date` — live, and publishing would put up the same page.
+ * - `not-published` — the series builds it, and it is not live.
+ * - `unknown` — live, but published before pages carried a hash.
+ * - `leftover` — live, and the series no longer builds it, so publishing
+ *   never updates it.
+ * - `retracting` — a live fleet page that the next publish takes down,
+ *   individual fleet pages being off.
+ */
+export type PublishedPageState =
+  | 'changed'
+  | 'up-to-date'
+  | 'not-published'
+  | 'unknown'
+  | 'leftover'
+  | 'retracting';
+
+/** A race a fleet cannot score yet, as a page holding it needs to say: the
+ *  fleet, the race's label, the ORC option it resolved to, and the gun time
+ *  of the start the fleet sailed in, naming the start to open. */
+export interface UnscoredRaceNote {
+  fleetId: string;
+  fleetName: string;
+  raceLabel: string;
+  option?: string;
+  startTime?: string;
+}
+
+/** One page of a series, as the page-state request reports it. */
+export interface PublishPageStatus {
+  fleetName: string;
+  subSeriesName?: string;
+  isDefault?: boolean;
+  isPrizes?: boolean;
+  isEntryList?: boolean;
+  isSchedule?: boolean;
+  isAuxiliary?: boolean;
+  isNamedPage?: boolean;
+  /** The live page's URL; for a page not yet live in a published series,
+   *  where a publish would put it. Null before the first publish, when the
+   *  Season and Folder have yet to say where pages go. */
+  url: string | null;
+  state: PublishedPageState;
+  /** The races holding the page: a publish of it is refused until they are
+   *  scored, or the scorer says to publish without them. */
+  held: UnscoredRaceNote[];
+}
+
 /** A page of a publish, as the FTP outcome reports it: which page, and the
  *  remote path it was bound for. */
 export interface FtpPageOutcome {
