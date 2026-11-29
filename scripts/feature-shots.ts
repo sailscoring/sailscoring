@@ -60,7 +60,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, access, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
@@ -311,27 +311,48 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // Inventory: One-click publish — the dialog, not the act. Escapes without
-    // publishing.
+    // Inventory: One-click publish — the Publishing tab of a published
+    // multi-fleet series, one page changed since it was published. In local
+    // mode this makes the first publish the later shots rely on, and the
+    // change, undone afterwards; in production it only looks.
+    slug: 'publishing-tab',
+    group: 'Publishing',
+    async capture({ page, seriesId, shot }) {
+      const id = await seriesId();
+      if (LOCAL) await publishSeriesOnce(page, id);
+      const frame = async () => {
+        const tab = await openPublishingTab(page, id);
+        await tab.getByTestId(/^page-state-/).first().waitFor();
+        await settle(page);
+        await shot('publishing-tab.png');
+      };
+      if (LOCAL) await withOneFleetChanged(page, id, frame);
+      else await frame();
+    },
+  },
+  {
+    // Inventory: One-click publish — the race-day dialog over a published
+    // series, the one changed page ticked. Escapes without publishing.
     slug: 'publish-dialog',
     group: 'Publishing',
     async capture({ page, seriesId, shot }) {
-      await page.goto(`${BASE}/series/${await seriesId()}/standings`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor();
-      await settle(page);
-      await shot('publish-dialog.png');
-      if (LOCAL) {
-        // Disposable local data: actually publish, so the publication-tree
-        // shot below has public pages to show. NEVER in production mode.
-        await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-        await dialog.locator('a[href*="/p/"]').first().waitFor({ timeout: 30_000 });
+      const id = await seriesId();
+      if (LOCAL) await publishSeriesOnce(page, id);
+      const frame = async () => {
+        await page.goto(`${BASE}/series/${id}/standings`);
         await settle(page);
-      }
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+        await page.getByRole('button', { name: 'Publish…', exact: true }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.waitFor();
+        // The ticks follow the page states, which arrive after the dialog.
+        await dialog.getByTestId(/^page-state-/).first().waitFor();
+        await settle(page);
+        await shot('publish-dialog.png');
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+      };
+      if (LOCAL) await withOneFleetChanged(page, id, frame);
+      else await frame();
     },
   },
   {
@@ -1008,18 +1029,15 @@ const SHOTS: Shot[] = [
         await server.waitFor();
       }
 
-      await page.goto(`${BASE}/series/${await seriesId()}/standings`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor();
-      await dialog.getByRole('tab', { name: 'Your website (FTP)' }).click();
-      await dialog.getByRole('combobox').click();
+      // A published series, as a club setting up its website would have.
+      if (LOCAL) await publishSeriesOnce(page, await seriesId());
+      const tab = await openPublishingTab(page, await seriesId());
+      await tab.getByTestId('your-website').getByRole('combobox').click();
       await page.getByRole('option', { name: new RegExp(host.replace('.', '\\.')) }).click();
 
-      // A path per page, named the way a club site would name them — the
-      // page's own label, which is what the row is offering to send.
-      const paths = dialog.locator('input[aria-label$=" path"]');
+      // A path on each page's row, named the way a club site would name them —
+      // the page's own label, which is what the row is offering to send.
+      const paths = tab.locator('input[aria-label$=" path"]');
       await paths.first().waitFor({ timeout: 10_000 });
       const rows = await paths.all();
       for (const input of rows) {
@@ -1031,14 +1049,13 @@ const SHOTS: Shot[] = [
       // the list, not of a field being edited.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await settle(page);
-      await shot('ftp-upload.png');
+      // The whole tab: the paths on the page rows, and the server below them.
+      await shot('ftp-upload.png', { fullPage: true });
 
       // Leave the series as it was found: no page bound for the club site.
       for (const input of rows) await input.fill('');
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await settle(page);
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' }).catch(() => {});
     },
   },
   {
@@ -1819,26 +1836,10 @@ const SHOTS: Shot[] = [
     group: 'Publishing',
     async capture({ page, anon, seriesId, shot }) {
       await ensureFeature(page, 'combined-pages');
-      await page.goto(`${BASE}/series/${await seriesId()}/settings`);
-      await settle(page);
-      const card = page.getByTestId('combined-pages-card');
-      await card.getByRole('button', { name: 'Edit ▸' }).click();
+      const card = await openPublishingTab(page, await seriesId());
       await card.getByRole('button', { name: '+ Add page' }).click();
       await card.getByRole('button', { name: 'Done' }).click();
-      await page.goto(`${BASE}/series/${await seriesId()}/standings`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor();
-      // The series is already live at this point in a run, so the dialog is
-      // in re-publish mode and the new Overall row starts unticked.
-      const overall = dialog.getByRole('checkbox', { name: /Overall/ });
-      if (!(await overall.isChecked())) await overall.check();
-      await dialog.getByRole('button', { name: /^(Publish|Re-publish)$/ }).click();
-      const overallLink = dialog.getByRole('link', { name: /\/overall$/ });
-      await overallLink.waitFor({ timeout: 30_000 });
-      const href = await overallLink.getAttribute('href');
-      await page.keyboard.press('Escape');
+      const href = await publishPageOnTab(page, card, 'Overall', /\/overall$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
       await settle(pub);
@@ -1857,10 +1858,7 @@ const SHOTS: Shot[] = [
       await ensureFeature(page, 'combined-pages');
       const id = await seriesId();
 
-      await page.goto(`${BASE}/series/${id}/settings`);
-      await settle(page);
-      const card = page.getByTestId('combined-pages-card');
-      await card.getByRole('button', { name: 'Edit ▸' }).click();
+      const card = await openPublishingTab(page, id);
       await card.getByRole('button', { name: '+ Add page' }).click();
       const row = card.getByTestId('combined-page-row').last();
       await row.getByRole('textbox').first().fill('Overall');
@@ -1875,19 +1873,7 @@ const SHOTS: Shot[] = [
       }
       await settle(page);
       await card.getByRole('button', { name: 'Done' }).click();
-
-      await page.goto(`${BASE}/series/${id}/standings`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor();
-      const overall = dialog.getByRole('checkbox', { name: /Publish Overall/ });
-      if (!(await overall.isChecked())) await overall.check();
-      await dialog.getByRole('button', { name: /^(Publish|Re-publish)$/ }).click();
-      const link = dialog.getByRole('link', { name: /\/overall$/ });
-      await link.waitFor({ timeout: 30_000 });
-      const href = await link.getAttribute('href');
-      await page.keyboard.press('Escape');
+      const href = await publishPageOnTab(page, card, 'Overall', /\/overall$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
       await settle(pub);
@@ -1974,10 +1960,7 @@ const SHOTS: Shot[] = [
       };
       for (const [value, sails] of tiers) await setDivision(value, sails);
 
-      await page.goto(`${BASE}/series/${id}/settings`);
-      await settle(page);
-      const card = page.getByTestId('combined-pages-card');
-      await card.getByRole('button', { name: 'Edit ▸' }).click();
+      const card = await openPublishingTab(page, id);
       await card.getByRole('button', { name: '+ Add page' }).click();
       const row = card.getByTestId('combined-page-row').last();
       await row.getByRole('textbox').first().fill('By division');
@@ -1997,19 +1980,7 @@ const SHOTS: Shot[] = [
       }
       await settle(page);
       await card.getByRole('button', { name: 'Done' }).click();
-
-      await page.goto(`${BASE}/series/${id}/standings`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.waitFor();
-      const byDivision = dialog.getByRole('checkbox', { name: /By division/ });
-      if (!(await byDivision.isChecked())) await byDivision.check();
-      await dialog.getByRole('button', { name: /^(Publish|Re-publish)$/ }).click();
-      const link = dialog.getByRole('link', { name: /\/by-division$/ });
-      await link.waitFor({ timeout: 30_000 });
-      const href = await link.getAttribute('href');
-      await page.keyboard.press('Escape');
+      const href = await publishPageOnTab(page, card, 'By division', /\/by-division$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
       await settle(pub);
@@ -3156,67 +3127,92 @@ async function withSamplePrizes(page: Page, id: string, body: () => Promise<void
   }
 }
 
-async function publishEntriesPage(page: Page, seriesId: string, suffix = '/entries'): Promise<string> {
-  await page.goto(`${BASE}/series/${seriesId}/standings`);
+/** The series' Publishing tab, once it has loaded the publication. */
+async function openPublishingTab(page: Page, seriesId: string): Promise<Locator> {
+  await page.goto(`${BASE}/series/${seriesId}/publishing`);
+  const tab = page.getByTestId('publishing-tab');
+  await tab.getByTestId('publication-status').waitFor({ timeout: 30_000 });
   await settle(page);
-  await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.waitFor();
-  await dialog.getByRole('button', { name: /^(Re-)?[Pp]ublish$/ }).click();
-  const href = await dialog
-    .locator(`a[href$="${suffix}"]`)
-    .first()
-    .getAttribute('href', { timeout: 30_000 });
-  if (!href) throw new Error(`no ${suffix} page link after publishing`);
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+  return tab;
+}
+
+/** LOCAL-mode prep only: tick one page on the Publishing tab, publish, and
+ *  return the URL the page went to. */
+async function publishPageOnTab(page: Page, tab: Locator, name: string, url: RegExp): Promise<string> {
+  if (!LOCAL) throw new Error('publishPageOnTab is local-mode prep only');
+  const box = tab.getByRole('checkbox', { name: `Publish ${name}`, exact: true });
+  if (!(await box.isChecked())) await box.check();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const link = tab.getByRole('link', { name: url });
+  await link.waitFor({ timeout: 30_000 });
+  const href = await link.getAttribute('href');
+  if (!href) throw new Error(`no ${url} link after publishing`);
   return href;
 }
 
-/** LOCAL-mode prep only: publish a series by name from its Standings tab.
+async function publishEntriesPage(page: Page, seriesId: string, suffix = '/entries'): Promise<string> {
+  const tab = await openPublishingTab(page, seriesId);
+  const name = suffix === '/schedule' ? 'Schedule' : 'Entries';
+  return publishPageOnTab(page, tab, name, new RegExp(`${suffix.replace('/', '\\/')}$`));
+}
+
+/** The id of a series in the workspace, by name. */
+async function seriesIdByName(page: Page, name: string): Promise<string> {
+  await page.goto(`${BASE}/`);
+  await settle(page);
+  await page.getByRole('link', { name }).first().click();
+  await page.waitForURL(/\/series\/[^/]+/);
+  return new URL(page.url()).pathname.split('/')[2];
+}
+
+/** LOCAL-mode prep only: publish a series by name from its Publishing tab.
  *  Mutates data, so it must never be called in production mode. */
 async function publishSeries(page: Page, name: string) {
   if (!LOCAL) throw new Error('publishSeries is local-mode prep only');
-  await page.goto(`${BASE}/`);
-  await settle(page);
-  await page.getByRole('link', { name }).first().click();
-  await page.waitForURL(/\/series\/[^/]+/);
-  const seriesId = new URL(page.url()).pathname.split('/')[2];
-  await page.goto(`${BASE}/series/${seriesId}/standings`);
-  await settle(page);
-  await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.waitFor();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  await dialog.locator('a[href*="/p/"]').first().waitFor({ timeout: 30_000 });
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+  const tab = await openPublishingTab(page, await seriesIdByName(page, name));
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByTestId('publication-status').filter({ hasText: 'Published to' }).waitFor({ timeout: 30_000 });
 }
 
-/** LOCAL-mode prep only: publish a series by name unless an earlier shot in
- *  the run already has — then its dialog offers Re-publish, and is left
- *  alone. */
-async function publishSeriesOnce(page: Page, name: string) {
+/** LOCAL-mode prep only: publish a series — by id, or by name — unless an
+ *  earlier shot in the run already has, in which case it is left alone. */
+async function publishSeriesOnce(page: Page, idOrName: string) {
   if (!LOCAL) throw new Error('publishSeriesOnce is local-mode prep only');
-  await page.goto(`${BASE}/`);
-  await settle(page);
-  await page.getByRole('link', { name }).first().click();
-  await page.waitForURL(/\/series\/[^/]+/);
-  const seriesId = new URL(page.url()).pathname.split('/')[2];
-  await page.goto(`${BASE}/series/${seriesId}/standings`);
-  await settle(page);
-  await page.getByRole('button', { name: 'Publish…', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.waitFor();
-  const publish = dialog.getByRole('button', { name: 'Publish', exact: true });
-  const republish = dialog.getByRole('button', { name: 'Re-publish', exact: true });
-  await publish.or(republish).first().waitFor();
-  if (await publish.isVisible()) {
-    await publish.click();
-    await dialog.locator('a[href*="/p/"]').first().waitFor({ timeout: 30_000 });
+  const id = /^[0-9a-f-]{36}$/.test(idOrName) ? idOrName : await seriesIdByName(page, idOrName);
+  const tab = await openPublishingTab(page, id);
+  const status = tab.getByTestId('publication-status');
+  if ((await status.innerText()).includes('Not published yet')) {
+    await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+    await status.filter({ hasText: 'Published to' }).waitFor({ timeout: 30_000 });
   }
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+}
+
+/** LOCAL-mode prep only: give one boat of the series' first fleet another
+ *  helm for the length of `body`, so that fleet's page reads as changed
+ *  since it was published and the others don't. Put back afterwards. */
+async function withOneFleetChanged(page: Page, seriesId: string, body: () => Promise<void>) {
+  if (!LOCAL) throw new Error('withOneFleetChanged is local-mode prep only');
+  const competitorsUrl = `${BASE}/api/v1/series/${seriesId}/competitors`;
+  const fleets = (await (await page.request.get(`${BASE}/api/v1/series/${seriesId}/fleets`)).json()) as {
+    id: string;
+    displayOrder: number;
+  }[];
+  const first = [...fleets].sort((a, b) => a.displayOrder - b.displayOrder)[0];
+  type Row = { id: string; fleetIds: string[]; names: string[] };
+  const all = (await (await page.request.get(competitorsUrl)).json()) as Row[];
+  const boat = all.find((c) => first && c.fleetIds.includes(first.id) && c.names.length > 0);
+  if (!boat) throw new Error('withOneFleetChanged: no boat in the first fleet');
+  const put = async (names: string[]) => {
+    const current = (await (await page.request.get(`${competitorsUrl}/${boat.id}`)).json()) as Row;
+    const res = await page.request.put(`${competitorsUrl}/${boat.id}`, { data: { ...current, names } });
+    if (!res.ok()) throw new Error(`withOneFleetChanged: PUT competitor ${res.status()}`);
+  };
+  await put(['Aoife Brennan', ...boat.names.slice(1)]);
+  try {
+    await body();
+  } finally {
+    await put(boat.names);
+  }
 }
 
 /** Local sign-in: the same magic-link flow the e2e suite drives, via the
