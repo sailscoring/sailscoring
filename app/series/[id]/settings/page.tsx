@@ -12,7 +12,6 @@ import { ScoringCard } from '@/components/series-settings/scoring-card';
 import { FleetsCard } from '@/components/series-settings/fleets-card';
 import { ScoringModeCard } from '@/components/series-settings/scoring-mode-card';
 import { CompetitorFieldsCard } from '@/components/series-settings/competitor-fields-card';
-import { PublishingCard } from '@/components/series-settings/publishing-card';
 import { CombinedPagesCard } from '@/components/series-settings/combined-pages-card';
 import { ProtestTimeLimitCard } from '@/components/series-settings/protest-time-limit-card';
 import { RaceManagementCard } from '@/components/series-settings/race-management-card';
@@ -50,7 +49,6 @@ export default function SettingsPage({
   if (isLoading || series === undefined) return <SeriesTabFallback status="loading" />;
   if (series === null) return <SeriesTabFallback status="missing" />;
 
-  const anyProgressiveFleet = fleets.some((f) => f.scoringSystem === 'nhc' || f.scoringSystem === 'echo');
   // The venue position only does anything for constructed-course legs, which
   // only an ORC fleet scores; one already set stays in sight regardless.
   const offerVenuePosition = fleets.some((f) => f.scoringSystem === 'orc') || series.venuePosition != null;
@@ -114,25 +112,30 @@ export default function SettingsPage({
 
   return (
     <div className="space-y-6 max-w-lg">
-      <BasicsCard
-        value={series}
-        includeName
-        validateName={async (name) => {
-          const trimmed = name.trim();
-          if (!trimmed) return 'Series name is required.';
-          const existing = await listSeriesNames({ excludeId: seriesId });
-          return isDuplicateSeriesName(trimmed, existing)
-            ? 'A series with this name already exists.'
-            : null;
-        }}
-        onChange={async (patch) => {
-          await updateSeries.mutateAsync({
-            id: seriesId,
-            patch: { ...patch, lastModifiedAt: Date.now() },
-          });
-        }}
-      />
-      <SponsorsCard seriesId={seriesId} series={series} />
+      {/* The ids are what the Publishing tab links to. */}
+      <div id="basic" className="scroll-mt-4">
+        <BasicsCard
+          value={series}
+          includeName
+          validateName={async (name) => {
+            const trimmed = name.trim();
+            if (!trimmed) return 'Series name is required.';
+            const existing = await listSeriesNames({ excludeId: seriesId });
+            return isDuplicateSeriesName(trimmed, existing)
+              ? 'A series with this name already exists.'
+              : null;
+          }}
+          onChange={async (patch) => {
+            await updateSeries.mutateAsync({
+              id: seriesId,
+              patch: { ...patch, lastModifiedAt: Date.now() },
+            });
+          }}
+        />
+      </div>
+      <div id="sponsors" className="scroll-mt-4">
+        <SponsorsCard seriesId={seriesId} series={series} />
+      </div>
       <ScoringModeCard seriesId={seriesId} series={series} />
       {/* A split-fleet series carries its whole format — fleets, carry,
           discards, non-finisher scores — in the Format section of its Split
@@ -167,13 +170,9 @@ export default function SettingsPage({
       {has('race-management-metadata') && (
         <RaceManagementCard seriesId={seriesId} series={series} />
       )}
-      <CompetitorFieldsCard seriesId={seriesId} series={series} />
-      <PublishingCard
-        seriesId={seriesId}
-        series={series}
-        anyProgressiveFleet={anyProgressiveFleet}
-        splitFleets={!!sfConfig}
-      />
+      <div id="competitor-fields" className="scroll-mt-4">
+        <CompetitorFieldsCard seriesId={seriesId} series={series} />
+      </div>
       {/* Combined pages are gated (#155): only the authoring UI hides when
           the feature is off — existing group config keeps publishing. */}
       {has('combined-pages') && <CombinedPagesCard seriesId={seriesId} series={series} />}

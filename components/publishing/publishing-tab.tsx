@@ -10,8 +10,8 @@ import {
   HeldRacesNotice,
   PublicationLocationFields,
   PublishPageRows,
-  SeriesNoteRows,
 } from './publish-page-rows';
+import { OnEveryPageCard } from './on-every-page';
 import { usePublication, type Publication } from './use-publication';
 
 /**
@@ -58,13 +58,19 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
             <PublicationStatus pub={pub} />
             {!isPublished && canPublish && <PublicationLocationFields pub={pub} />}
             <PublishPageRows pub={pub} />
-            <SeriesNoteRows pub={pub} />
             <HeldRacesNotice pub={pub} />
             <FtpPublishNote pub={pub} />
             {error && <p className="text-sm text-destructive">{error}</p>}
           </>
         )}
       </section>
+
+      <OnEveryPageCard
+        pub={pub}
+        editable={
+          can('manage-series') && !series.archived && series.resultsStatus !== 'final'
+        }
+      />
 
       {isPublished && canPublish && (
         <section className="bg-card border rounded-lg p-5 space-y-2">

@@ -197,9 +197,9 @@ test('publish the track data the import recorded, behind the series opt-in', asy
   await expect(frame.getByRole('columnheader', { name: 'Elapsed' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  // The opt-in lives on the Publishing card, shown only under the feature.
-  await page.getByRole('link', { name: 'Settings' }).click();
-  const publishing = page.getByTestId('publishing-card');
+  // The opt-in lives on the Publishing tab, shown only under the feature.
+  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
+  const publishing = page.getByTestId('on-every-page');
   await publishing.getByRole('button', { name: 'Edit ▸' }).click();
   // The control auto-saves: the click round-trips through the series PATCH
   // before the checked state lands, so poll rather than check().
@@ -267,8 +267,8 @@ test('the scorer can see what the device recorded, without publishing it', async
   await expect(strip).toBeHidden();
 
   // ── The publish toggle knows how much data it is about ───────────────────
-  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
-  const publishing = page.getByTestId('publishing-card');
+  await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
+  const publishing = page.getByTestId('on-every-page');
   await publishing.getByRole('button', { name: 'Edit ▸' }).click();
   await expect(page.getByTestId('track-data-coverage')).toHaveText('2 races carry track data.');
 });

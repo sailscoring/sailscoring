@@ -338,8 +338,8 @@ test('a single-race event previews the race result alone (#347)', async ({ page 
   await page.keyboard.press('Escape');
 
   // Switch the series to race results only.
-  await page.getByRole('link', { name: 'Settings' }).click();
-  const publishing = page.getByTestId('publishing-card');
+  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
+  const publishing = page.getByTestId('on-every-page');
   await expect(publishing.getByRole('button', { name: 'Edit ▸' })).toBeVisible();
   await publishing.getByRole('button', { name: 'Edit ▸' }).click();
   // The control auto-saves: the click round-trips through the series PATCH

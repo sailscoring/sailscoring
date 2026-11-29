@@ -102,7 +102,8 @@ test('a signed-out reader opens published results and browses every tab', async 
   await expect(setup).toContainText('Scratch (position-based)');
   await expect(setup).toContainText('No discards');
   await expect(setup).toContainText('RRS A5.2');
-  await expect(view.getByTestId('publishing-card')).toHaveCount(0);
+  // Nothing of a spectator view is published from here: no Publishing tab.
+  await expect(view.getByRole('link', { name: 'Publishing', exact: true })).toHaveCount(0);
 
   await anon.close();
 });

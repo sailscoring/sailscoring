@@ -774,13 +774,14 @@ export function SeriesNoteRows({ pub }: { pub: Publication }) {
     setOpenNote,
     updateNotes,
     series,
+    context,
   } = pub;
   return (
     <>
       {/* The note that goes on every page of the publication, and any
           note left behind by a page the series no longer builds. */}
       {canNote && (
-        <div className="space-y-1 border-t pt-2">
+        <div className={context === 'tab' ? 'space-y-1' : 'space-y-1 border-t pt-2'}>
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
             <span className="w-24 sm:w-36 shrink-0 truncate text-sm text-muted-foreground">
               Every page
