@@ -63,6 +63,7 @@ import type {
   Series,
   SubSeries,
   TcfRecord,
+  PublishPageStatus,
   PublishResult,
   PublishedListItem,
   PublicationStatus,
@@ -936,11 +937,11 @@ export function getPublication(seriesId: string): Promise<PublicationStatus> {
   return apiFetch<PublicationStatus>(`/api/v1/series/${seriesId}/publish`);
 }
 
-/** The live pages of this series' publication that a publish no longer
- *  rebuilds — left behind by a deleted extra page or fleet — for the publish
- *  dialog to offer to take down. */
-export function getLeftoverPages(seriesId: string): Promise<PublishResult['pages']> {
-  return apiFetch<PublishResult['pages']>(`/api/v1/series/${seriesId}/publish/leftover-pages`);
+/** Every page of this series and whether publishing would change it,
+ *  including live pages a publish no longer rebuilds — what the Publishing
+ *  tab and the Publish dialog list. */
+export function getPageStates(seriesId: string): Promise<PublishPageStatus[]> {
+  return apiFetch<PublishPageStatus[]>(`/api/v1/series/${seriesId}/publish/pages`);
 }
 
 /** Unpublish this series' live publication (the publish dialog's convenience

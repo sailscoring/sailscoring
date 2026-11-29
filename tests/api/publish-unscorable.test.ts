@@ -24,7 +24,7 @@ import * as fleets from '@/lib/api-handlers/fleets';
 import * as races from '@/lib/api-handlers/races';
 import * as raceStarts from '@/lib/api-handlers/race-starts';
 import * as finishes from '@/lib/api-handlers/finishes';
-import { publishSeries } from '@/lib/api-handlers/publish';
+import { getPageStates, publishSeries } from '@/lib/api-handlers/publish';
 import { createRepos } from '@/lib/postgres-repository';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -181,6 +181,23 @@ describe.skipIf(skip)('publish handler — a race the fleet cannot score (#554)'
 
     const result = await publishSeries(ctx, seriesId, { fleets: ['Class 1 HPH results'] });
     expect(result.pages.map((p) => p.fleetName)).toEqual(['Class 1 HPH results']);
+  });
+
+  test('the page states name the race holding each page, with its start', async () => {
+    // What the dialog marks, from whichever tab it is opened: the ORC page is
+    // held by its own race, the HPH page by nothing.
+    const states = await getPageStates(ctx, seriesId);
+    const held = Object.fromEntries(states.map((p) => [p.fleetName, p.held]));
+    expect(held['Class 1 ORC results']).toEqual([
+      {
+        fleetId: orcFleetId,
+        fleetName: 'Class 1 ORC',
+        raceLabel: 'Race 1',
+        option: 'APHD',
+        startTime: '14:00:00',
+      },
+    ]);
+    expect(held['Class 1 HPH results']).toEqual([]);
   });
 
   test('allowUnscorable publishes the held page anyway', async () => {

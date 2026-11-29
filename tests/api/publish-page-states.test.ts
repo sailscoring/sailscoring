@@ -1,10 +1,11 @@
 // @vitest-environment node
 
 /**
- * The live pages a publish no longer rebuilds. A publish carries every live
- * page it doesn't build, so a page whose extra page was deleted, or whose
- * fleet was renamed, stays up unchanged; `listLeftoverPages` is how the
- * publish dialog finds them to offer taking them down.
+ * Where each page of a series stands against what a publish would put up
+ * now (`getPageStates`): changed, up to date, not published, unknown (from
+ * before pages carried a hash), left over (live, but no longer built — a
+ * deleted extra page, a renamed fleet), or coming down at the next publish
+ * (fleet pages while individual fleet pages are off).
  *
  * Skipped when DATABASE_URL is unset.
  */
@@ -20,10 +21,10 @@ import * as fleets from '@/lib/api-handlers/fleets';
 import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
-import { listLeftoverPages, publishSeries, retractPage } from '@/lib/api-handlers/publish';
-import { getPublishedBySeries } from '@/lib/published-repository';
+import { getPageStates, publishSeries, retractPage } from '@/lib/api-handlers/publish';
+import { getPublishedBySeries, savePublished } from '@/lib/published-repository';
 import { createRepos } from '@/lib/postgres-repository';
-import type { PublishingGroup } from '@/lib/types';
+import type { Finish, PublishingGroup } from '@/lib/types';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -32,13 +33,14 @@ function uuid() {
   return crypto.randomUUID();
 }
 
-describe.skipIf(skip)('publish handler — leftover pages', () => {
+describe.skipIf(skip)('publish handler — page states', () => {
   let sql!: Sql;
   let db!: PostgresJsDatabase<typeof schema>;
   let workspaceId: string;
   let ctx: WorkspaceContext;
   let seriesId: string;
   let whitesailsId: string;
+  let cruiserFinish: Finish;
 
   beforeAll(async () => {
     sql = postgres(DATABASE_URL!, { max: 1, prepare: false });
@@ -88,13 +90,15 @@ describe.skipIf(skip)('publish handler — leftover pages', () => {
     });
     for (const [i, compId] of compIds.entries()) {
       const finishId = uuid();
-      await finishes.putFinish(ctx, raceId, finishId, {
+      const finish = {
         id: finishId, raceId, competitorId: compId, sortOrder: i + 1,
         tiedWithPrevious: false, resultCode: null, startPresent: null,
         penaltyCode: null, penaltyOverride: null, redressMethod: null,
         redressExcludeRaceIds: null, redressIncludeRaceIds: null,
         redressIncludeAllLater: false, redressPoints: null,
-      });
+      };
+      if (i === 0) cruiserFinish = finish;
+      await finishes.putFinish(ctx, raceId, finishId, finish);
     }
   });
 
@@ -111,39 +115,68 @@ describe.skipIf(skip)('publish handler — leftover pages', () => {
     await repos.series.save({ ...current, publishingGroups: groups });
   }
 
-  test('a series never published has none', async () => {
-    expect(await listLeftoverPages(ctx, seriesId)).toEqual([]);
+  const stateOf = async () =>
+    Object.fromEntries((await getPageStates(ctx, seriesId)).map((p) => [p.fleetName, p.state]));
+
+  test('a series never published has every page not published, with no URL yet', async () => {
+    const states = await getPageStates(ctx, seriesId);
+    expect(states.map((p) => [p.fleetName, p.state, p.url])).toEqual([
+      ['Cruisers', 'not-published', null],
+      ['Whitesails', 'not-published', null],
+    ]);
   });
 
-  test('a publication the series still builds in full has none', async () => {
+  test('a publication of every page reads up to date, at its URLs', async () => {
     await publishSeries(ctx, seriesId, {});
-    expect(await listLeftoverPages(ctx, seriesId)).toEqual([]);
+    const states = await getPageStates(ctx, seriesId);
+    expect(states.map((p) => p.state)).toEqual(['up-to-date', 'up-to-date']);
+    expect(states[0].url?.endsWith('/cruisers')).toBe(true);
+    expect(states.every((p) => p.held.length === 0)).toBe(true);
   });
 
   test('a publish stores a content hash on each page, and a page it carries keeps its own', async () => {
     const before = (await getPublishedBySeries(seriesId))!.pages;
     for (const p of before) expect(p.contentHash).toMatch(/^[0-9a-f]{64}$/);
     const whitesails = before.find((p) => p.fleetName === 'Whitesails')!;
-    // An edit, then a publish of Cruisers alone: Whitesails is carried.
-    const repos = createRepos({ workspaceId });
-    const current = (await repos.series.get(seriesId))!;
-    await repos.series.save({
-      ...current,
-      venue: `${current.venue} `,
-    });
     await publishSeries(ctx, seriesId, { fleets: ['Cruisers'] });
     const after = (await getPublishedBySeries(seriesId))!.pages;
     expect(after.find((p) => p.fleetName === 'Whitesails')!.contentHash).toBe(whitesails.contentHash);
-    expect(after.find((p) => p.fleetName === 'Cruisers')!.contentHash).toMatch(/^[0-9a-f]{64}$/);
-    await repos.series.save(current);
   });
 
-  test('a deleted extra page is left over until it is taken down', async () => {
+  test("an edit to one fleet's race marks its page changed and leaves the other up to date", async () => {
+    await finishes.putFinish(ctx, cruiserFinish.raceId, cruiserFinish.id, { ...cruiserFinish, resultCode: 'DNF' });
+    expect(await stateOf()).toEqual({ Cruisers: 'changed', Whitesails: 'up-to-date' });
+    await publishSeries(ctx, seriesId, { fleets: ['Cruisers'] });
+    expect(await stateOf()).toEqual({ Cruisers: 'up-to-date', Whitesails: 'up-to-date' });
+  });
+
+  test('a page published before pages carried a hash is unknown', async () => {
+    const live = (await getPublishedBySeries(seriesId))!;
+    await savePublished({
+      ...live,
+      pages: live.pages.map((p) => {
+        if (p.fleetName !== 'Whitesails') return p;
+        const { contentHash: _hash, ...rest } = p;
+        return rest;
+      }),
+    });
+    expect((await stateOf()).Whitesails).toBe('unknown');
+    await publishSeries(ctx, seriesId, { fleets: ['Whitesails'] });
+    expect((await stateOf()).Whitesails).toBe('up-to-date');
+  });
+
+  test('a new extra page is not published, at the URL a publish would give it', async () => {
     await setGroups([{
       id: uuid(), name: 'Overall', fleetMode: 'all', fleetIds: [], detail: 'standings',
     }]);
+    const overall = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Overall')!;
+    expect(overall.state).toBe('not-published');
+    expect(overall.url?.endsWith('/overall')).toBe(true);
+  });
+
+  test('a deleted extra page is left over until it is taken down', async () => {
     await publishSeries(ctx, seriesId, {});
-    expect(await listLeftoverPages(ctx, seriesId)).toEqual([]);
+    expect((await stateOf()).Overall).toBe('up-to-date');
 
     await setGroups([]);
     // Publishing again the way the dialog does, naming the pages it ticks,
@@ -153,12 +186,30 @@ describe.skipIf(skip)('publish handler — leftover pages', () => {
     expect(live.pages.map((p) => p.fleetName)).toContain('Overall');
 
     // …and it is reported as left over, with the URL it is served at.
-    const leftovers = await listLeftoverPages(ctx, seriesId);
-    expect(leftovers.map((p) => p.fleetName)).toEqual(['Overall']);
-    expect(leftovers[0].url.endsWith('/overall')).toBe(true);
+    const leftover = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Overall')!;
+    expect(leftover.state).toBe('leftover');
+    expect(leftover.url?.endsWith('/overall')).toBe(true);
 
     await retractPage(ctx, seriesId, 'overall');
-    expect(await listLeftoverPages(ctx, seriesId)).toEqual([]);
+    expect((await stateOf()).Overall).toBeUndefined();
+  });
+
+  test('fleet pages come down at the next publish once a combined page replaces them', async () => {
+    const group = { id: uuid(), name: 'Overall', fleetMode: 'all' as const, fleetIds: [], detail: 'standings' as const };
+    const repos = createRepos({ workspaceId });
+    const current = (await repos.series.get(seriesId))!;
+    await repos.series.save({ ...current, publishingGroups: [group], publishIndividualFleetPages: false });
+    expect(await stateOf()).toEqual({
+      Overall: 'not-published',
+      Cruisers: 'retracting',
+      Whitesails: 'retracting',
+    });
+    await publishSeries(ctx, seriesId, {});
+    expect(await stateOf()).toEqual({ Overall: 'up-to-date' });
+    // Back to fleet pages; a publish of everything drops the combined page.
+    await repos.series.save({ ...current, publishingGroups: [] });
+    await publishSeries(ctx, seriesId, {});
+    expect(await stateOf()).toEqual({ Cruisers: 'up-to-date', Whitesails: 'up-to-date' });
   });
 
   test("a renamed fleet's old page is left over; its new one is not", async () => {
@@ -167,12 +218,13 @@ describe.skipIf(skip)('publish handler — leftover pages', () => {
       scoringSystem: 'scratch' as const,
     });
     await publishSeries(ctx, seriesId, { fleets: ['Cruisers', 'White Sails'] });
-    const leftovers = await listLeftoverPages(ctx, seriesId);
-    expect(leftovers.map((p) => p.fleetName)).toEqual(['Whitesails']);
+    const states = await stateOf();
+    expect(states.Whitesails).toBe('leftover');
+    expect(states['White Sails']).toBe('up-to-date');
   });
 
   test('another workspace cannot ask', async () => {
     const other: WorkspaceContext = { ...ctx, workspaceId: 'org_somebody_else' };
-    await expect(listLeftoverPages(other, seriesId)).rejects.toThrow(/not-found/);
+    await expect(getPageStates(other, seriesId)).rejects.toThrow(/not-found/);
   });
 });
