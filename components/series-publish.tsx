@@ -29,6 +29,8 @@ import { useFeatures } from '@/components/features-provider';
 import { useFleetsBySeries } from '@/hooks/use-fleets';
 import { useShortcuts } from '@/hooks/use-keyboard-shortcut';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
+import { usePublicationStatus } from '@/hooks/use-published';
+import { useRouter } from 'next/navigation';
 import type { Fleet, Series } from '@/lib/types';
 
 interface SeriesPublishValue {
@@ -70,12 +72,22 @@ export function SeriesPublishProvider({
   const { has } = useFeatures();
   const { can } = useWorkspacePermissions();
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  // Whether the series is published yet: a first publish is made on the
+  // Publishing tab, so Publish… goes there until there is one. Kept current
+  // by the tab and the dialog as they publish and unpublish.
+  const { data: status } = usePublicationStatus(available ? series.id : null);
+  const openPublish = useCallback(() => {
+    if (status && !status.published) router.push(`/series/${series.id}/publishing`);
+    else setOpen(true);
+  }, [status, router, series.id]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState<{ fleetName: string; isDefault?: boolean } | null>(null);
   const { data: fleets } = useFleetsBySeries(series.id, { enabled: available || previewAvailable });
-  // The query starts with the series page, long before anyone reaches for
+  // The queries start with the series page, long before anyone reaches for
   // Publish, so this is all but always true by the time it is read.
-  const ready = fleets !== undefined;
+  const ready = fleets !== undefined && status !== undefined;
+
   // A split-fleet championship publishes its own pages — the championship
   // standings, the per-race results, the assignments — rather than one page
   // per fleet, so the dialog runs in single-default-page mode. Memoised
@@ -95,7 +107,7 @@ export function SeriesPublishProvider({
       description: 'Publish',
       section: 'Series',
       when: () => available && ready,
-      handler: () => setOpen(true),
+      handler: openPublish,
     },
     {
       key: 'x',
@@ -113,7 +125,7 @@ export function SeriesPublishProvider({
     () => ({
       available,
       ready,
-      open: () => setOpen(true),
+      open: openPublish,
       previewAvailable,
       openPreview: (page) => {
         setPreviewPage(page ?? null);
@@ -121,7 +133,7 @@ export function SeriesPublishProvider({
       },
       fleets: fleets === undefined ? undefined : dialogFleets,
     }),
-    [available, ready, previewAvailable, fleets, dialogFleets],
+    [available, ready, previewAvailable, fleets, dialogFleets, openPublish],
   );
 
   return (
@@ -146,7 +158,7 @@ export function SeriesPublishProvider({
             available && ready
               ? () => {
                   setPreviewOpen(false);
-                  setOpen(true);
+                  openPublish();
                 }
               : undefined
           }

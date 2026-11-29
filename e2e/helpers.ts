@@ -1327,6 +1327,14 @@ export async function setFleetOrcOption(
   await expect(dialog).toBeHidden();
 }
 
+/** Open the series' Publishing tab, once it has loaded the publication. */
+export async function openPublishingTab(page: Page): Promise<Locator> {
+  await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByTestId('publication-status')).toBeVisible();
+  return tab;
+}
+
 /**
  * Make a series' first publish from its Publishing tab — the season the
  * series dates to and, unless given, the folder seeded from its name — and
@@ -1336,8 +1344,7 @@ export async function publishFirstTime(
   page: Page,
   opts: { folder?: string; season?: string } = {},
 ): Promise<void> {
-  await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
-  const tab = page.getByTestId('publishing-tab');
+  const tab = await openPublishingTab(page);
   await expect(tab.getByLabel('Folder')).toBeVisible();
   if (opts.season) await tab.getByLabel('Season').selectOption(opts.season);
   if (opts.folder) await tab.getByLabel('Folder').fill(opts.folder);

@@ -178,7 +178,10 @@ test('Publishing tab · Your website: settings only, with no way to publish to F
   await expect(tab.getByLabel('Standings path')).toBeVisible();
   await expect(tab.getByRole('button', { name: 'Upload' })).toHaveCount(0);
 
-  // The Publish dialog has no website tab of its own any more.
+  // Once published, the Publish dialog has no website tab of its own any
+  // more.
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
   const dialog = await openPublish(page);
   await expect(dialog.getByRole('tab', { name: 'Your website (FTP)' })).toHaveCount(0);
 });

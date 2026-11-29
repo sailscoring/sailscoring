@@ -8,10 +8,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import Link from 'next/link';
 import {
   FtpPublishNote,
   HeldRacesNotice,
-  PublicationLocationFields,
   PublishedStatusLine,
   PublishPageRows,
   SeriesNoteRows,
@@ -32,15 +32,18 @@ export interface PublishDialogProps {
 }
 
 /**
- * In-app results publishing (ADR-008 Phase 9/10, the bilge replacement — #153):
- * the publication's state and actions (`usePublication`) in a dialog.
+ * The race-day publish (ADR-008 Phase 9/10, the bilge replacement — #153),
+ * from the series header on every tab: the pages with their states, the
+ * changed ones ticked; their notes; the races holding a page; which pages go
+ * to the club's website; and Publish. Everything else about the publication —
+ * where it goes, URLs, extra pages, taking pages down, Unpublish — is on the
+ * Publishing tab, where a series' first publish is made too; the dialog says
+ * so when it is opened on a series not yet published.
  */
 export function PublishDialog({ series, fleets, open, onClose, canFtp }: PublishDialogProps) {
-  const pub = usePublication({ series, fleets, open, canFtp });
-  const {
-    isLoading, isPublished, error,
-    handleUnpublish, handlePublish, isPublishing, isUnpublishing, isRetracting, publishBlocked,
-  } = pub;
+  const pub = usePublication({ series, fleets, open, canFtp, onLeave: onClose });
+  const { isLoading, isPublished, isPublishing, error, handlePublish, publishBlocked } = pub;
+  const tabHref = `/series/${series.id}/publishing`;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -51,9 +54,18 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp }: Publish
 
         {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : !isPublished ? (
+          <p className="text-sm text-muted-foreground" data-testid="publish-first-on-tab">
+            These results aren&apos;t published yet. The first publish — where the pages go,
+            and which pages — is made on the{' '}
+            <Link href={tabHref} className="underline" onClick={onClose}>
+              Publishing tab
+            </Link>
+            .
+          </p>
         ) : (
           <div className="space-y-3 min-w-0">
-            {isPublished ? <PublishedStatusLine pub={pub} /> : <PublicationLocationFields pub={pub} />}
+            <PublishedStatusLine pub={pub} />
             <PublishPageRows pub={pub} />
             <SeriesNoteRows pub={pub} />
             <HeldRacesNotice pub={pub} />
@@ -62,22 +74,22 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp }: Publish
           </div>
         )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Close
+        <DialogFooter className="sm:justify-between">
+          <Button variant="link" className="px-0" asChild>
+            <Link href={tabHref} onClick={onClose}>
+              Publishing tab
+            </Link>
           </Button>
-          {isPublished && (
-            <Button
-              variant="destructive"
-              onClick={handleUnpublish}
-              disabled={isPublishing || isUnpublishing || isRetracting}
-            >
-              {isUnpublishing ? 'Unpublishing…' : 'Unpublish'}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button variant="outline" onClick={onClose}>
+              Close
             </Button>
-          )}
-          <Button onClick={() => handlePublish()} disabled={publishBlocked}>
-            {isPublishing ? 'Publishing…' : isPublished ? 'Re-publish' : 'Publish'}
-          </Button>
+            {isPublished && (
+              <Button onClick={() => handlePublish()} disabled={publishBlocked}>
+                {isPublishing ? 'Publishing…' : 'Publish'}
+              </Button>
+            )}
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

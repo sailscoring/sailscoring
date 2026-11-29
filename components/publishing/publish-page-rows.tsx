@@ -84,8 +84,8 @@ function changeUrlButton(
   url: string,
   reseed: (segment: string) => void,
 ) {
-  const { isPublishing, isUnpublishing, isRetracting, handleChangeUrl, canPublish } = pub;
-  if (!canPublish) return null;
+  const { isPublishing, isUnpublishing, isRetracting, handleChangeUrl, canPublish, context } = pub;
+  if (!canPublish || context !== 'tab') return null;
   return (
     <Button
       size="sm"
@@ -116,10 +116,9 @@ const STATE_TITLE: Partial<Record<PublishedPageState, string>> = {
   unknown: 'Published before Sail Scoring kept track of changes, so it can’t say whether this page has changed',
 };
 
-/** A row's state, on the Publishing tab: `name` is the page's name, or null
- *  for the lone default page. */
+/** A row's state: `name` is the page's name, or null for the lone default
+ *  page. */
 function stateLabel(pub: Publication, name: string | null) {
-  if (pub.context !== 'tab') return null;
   const state = pub.stateOf(name);
   if (!state) return null;
   return (
@@ -237,22 +236,14 @@ function websitePath(pub: Publication, name: string | null, label: string) {
   );
 }
 
-/** When the publication last went out, and how many edits it is behind. */
+/** When the publication last went out. Which pages have changed since is on
+ *  each page's row. */
 export function PublishedStatusLine({ pub }: { pub: Publication }) {
-  const {
-    pendingEdits,
-    published,
-  } = pub;
+  const { published } = pub;
   if (!published) return null;
   return (
     <p className="text-xs text-muted-foreground">
       Last published {new Date(published.publishedAt).toLocaleString()}
-      {pendingEdits > 0 && (
-        <span className="text-amber-600 dark:text-amber-400">
-          {' · '}
-          {pendingEdits} edit{pendingEdits === 1 ? '' : 's'} since — re-publish to update
-        </span>
-      )}
     </p>
   );
 }
@@ -267,7 +258,6 @@ export function PublicationLocationFields({ pub }: { pub: Publication }) {
     setFolder,
     setSeason,
     status,
-    context,
   } = pub;
   return (
     <div className="flex gap-2">
@@ -293,9 +283,6 @@ export function PublicationLocationFields({ pub }: { pub: Publication }) {
           value={folder}
           onChange={(e) => { setFolder(sanitizeSlug(e.target.value)); setError(null); }}
           placeholder="e.g. spring-regatta"
-          // Not on the tab, where a focused field would swallow the
-          // keyboard shortcuts the moment the page opened.
-          autoFocus={context === 'dialog'}
         />
       </div>
     </div>
@@ -353,6 +340,9 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
     urlPrefix,
     workspaceSlug,
     context,
+    tickLone,
+    series,
+    onLeave,
   } = pub;
   return (
     <>
@@ -449,6 +439,10 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                       >
                         {segment}
                       </a>
+                    ) : context === 'dialog' ? (
+                      <span className="flex-1 basis-40 min-w-0 truncate text-xs font-mono text-muted-foreground">
+                        {segment || defaultSubPath(row.name)}
+                      </span>
                     ) : (
                       <Input
                         value={segment}
@@ -473,7 +467,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                           setSubPaths((p) => ({ ...p, [row.name]: segment }));
                           setSelected((sel) => new Set(sel).add(row.name));
                         })}
-                      {row.frozen && !hasBlocks && (
+                      {row.frozen && !hasBlocks && context === 'tab' && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -561,7 +555,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 type="checkbox"
                 checked={publishedResultPages ? true : loneSelected}
                 disabled={!canPublish || !!publishedResultPages}
-                onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+                onChange={(e) => { tickLone(e.target.checked); setError(null); }}
                 className="h-4 w-4 shrink-0"
                 aria-label={`Publish ${publishedResultPages ? p.fleetName : lonePageLabel}`}
                 title={publishedResultPages ? undefined : 'Untick to leave this page as it is'}
@@ -601,9 +595,11 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                     setSinglePath(segment);
                     setLoneSelected(true);
                   })}
-                <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigator.clipboard.writeText(p.url)}>
-                  Copy
-                </Button>
+                {context === 'tab' && (
+                  <Button size="sm" variant="outline" className="shrink-0" onClick={() => navigator.clipboard.writeText(p.url)}>
+                    Copy
+                  </Button>
+                )}
                 {!publishedResultPages &&
                   !hasBlocks &&
                   takeDownButton(pub, lonePageLabel, p.url, (segment) => {
@@ -635,12 +631,17 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 type="checkbox"
                 disabled={!canPublish}
                 checked={loneSelected}
-                onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+                onChange={(e) => { tickLone(e.target.checked); setError(null); }}
                 className="h-4 w-4 shrink-0"
                 aria-label={`Publish ${lonePageLabel}`}
               />
               <span className="w-24 sm:w-36 shrink-0 truncate text-sm">{lonePageLabel}</span>
               {stateLabel(pub, null)}
+              {context === 'dialog' ? (
+                <span className="flex-1 basis-40 min-w-0 truncate text-xs font-mono text-muted-foreground">
+                  {singlePath || defaultPageSlug(raceResults)}
+                </span>
+              ) : (
               <Input
                 disabled={!canPublish}
                 value={singlePath}
@@ -649,6 +650,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 aria-label="Page URL"
                 className="flex-1 basis-40 min-w-0 h-7 text-xs font-mono"
               />
+              )}
               {previewButton(pub, { fleetName: lonePageLabel, isDefault: true }, lonePageLabel)}
               {noteButton(pub, lonePageRef)}
             </div>
@@ -678,7 +680,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               type="checkbox"
               disabled={!canPublish}
               checked={loneSelected}
-              onChange={(e) => { setLoneSelected(e.target.checked); setError(null); }}
+              onChange={(e) => { tickLone(e.target.checked); setError(null); }}
               className="h-4 w-4 shrink-0"
               aria-label={`Publish ${lonePageLabel}`}
             />
@@ -752,6 +754,10 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               >
                 {url}
               </a>
+            ) : context === 'dialog' ? (
+              <span className="flex-1 min-w-0 truncate text-xs font-mono text-muted-foreground">
+                {subPaths[name] || defaultSubPath(name)}
+              </span>
             ) : (
               <Input
                 value={subPaths[name] ?? ''}
@@ -776,7 +782,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                   setSubPaths((p) => ({ ...p, [name]: segment }));
                   setSelected((sel) => new Set(sel).add(name));
                 })}
-              {frozen && (
+              {frozen && context === 'tab' && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -808,7 +814,17 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
       {/* Live pages the series no longer builds — a deleted extra page,
           a renamed fleet. A publish carries them unchanged, so they
           would stay up for good; each can be taken down here. */}
-      {leftovers.length > 0 && (
+      {leftovers.length > 0 && context === 'dialog' && (
+        <p className="border-t pt-2 text-xs text-muted-foreground" data-testid="leftover-pages">
+          {leftovers.length === 1 ? 'A page' : `${leftovers.length} pages`} no longer part of this
+          series {leftovers.length === 1 ? 'is' : 'are'} still live.{' '}
+          <Link href={`/series/${series.id}/publishing`} className="underline" onClick={onLeave}>
+            Take {leftovers.length === 1 ? 'it' : 'them'} down on the Publishing tab
+          </Link>
+          .
+        </p>
+      )}
+      {leftovers.length > 0 && context === 'tab' && (
         <div className="space-y-1.5 border-t pt-2" data-testid="leftover-pages">
           <p className="text-sm font-medium">No longer part of this series</p>
           <p className="text-xs text-muted-foreground">

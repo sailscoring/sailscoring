@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createFleets, createSeriesQuick, setScoringMode, settleFinish } from './helpers';
+import { createFleets, createSeriesQuick, setScoringMode, settleFinish, publishFirstTime } from './helpers';
 
 /**
  * Times on a scratch fleet's published race table (issue #601).
@@ -75,10 +75,9 @@ test('a scratch fleet publishes the times recorded on the sheet', async ({ page 
 
   // ── Publish, and read the scratch fleet's own page ────────────────────────
   await page.getByRole('link', { name: 'Standings' }).click();
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const scratchLink = dialog.getByRole('link', { name: /\/p\/.*squib-scratch/ });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const scratchLink = tab.getByRole('link', { name: /\/p\/.*squib-scratch/ });
   await expect(scratchLink).toBeVisible();
   await page.goto(new URL((await scratchLink.getAttribute('href')) ?? '').pathname);
 

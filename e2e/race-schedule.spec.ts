@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures } from './helpers';
+import { createSeriesQuick, enableFeatures, openPublishingTab } from './helpers';
 
 /**
  * The published race schedule (ADR-014, Decision 4; #692). Its point is the
@@ -19,11 +19,10 @@ test('the race schedule publishes before any entry, as a page and through the AP
     await expect(page.getByText(`Race ${i + 1}`)).toBeVisible();
   }
 
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByLabel('URL for Schedule')).toHaveValue('schedule');
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.locator('a[href$="/schedule"]').first();
+  const tab = await openPublishingTab(page);
+  await expect(tab.getByLabel('URL for Schedule')).toHaveValue('schedule');
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const link = tab.locator('a[href$="/schedule"]').first();
   await expect(link).toBeVisible();
   const href = (await link.getAttribute('href'))!;
 

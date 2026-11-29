@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick } from './helpers';
+import { createSeriesQuick, publishFirstTime } from './helpers';
 
 /**
  * E2E for the published results API (ADR-015, #685): publish a series in the
@@ -19,10 +19,9 @@ test('a published series is readable through the results API, found from index.j
   await page.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/p\// });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const link = tab.getByRole('link', { name: /\/p\// });
   await expect(link).toBeVisible();
   const workspaceSlug = new URL((await link.getAttribute('href')) ?? '').pathname.split('/')[2];
 

@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures, openSeriesActionsMenu } from './helpers';
+import { createSeriesQuick, enableFeatures, openSeriesActionsMenu, publishFirstTime } from './helpers';
 
 /**
  * Results lifecycle (Provisional vs Final): record a manual last-finisher
@@ -183,10 +183,9 @@ test('results status: a published final series imports into a workspace', async 
   await finalise.getByRole('button', { name: 'Mark as final' }).click();
   await expect(finalise).not.toBeVisible();
 
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const publish = page.getByRole('dialog', { name: 'Publish results' });
-  await publish.getByRole('button', { name: 'Publish', exact: true }).click();
-  const published = publish.getByRole('link', { name: /\/p\// });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const published = tab.getByRole('link', { name: /\/p\// });
   await expect(published).toBeVisible();
   const path = new URL((await published.getAttribute('href')) ?? '').pathname;
   await page.keyboard.press('Escape');

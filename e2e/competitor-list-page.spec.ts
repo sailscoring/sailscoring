@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, setScoringMode } from './helpers';
+import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, setScoringMode, publishFirstTime, openPublishingTab } from './helpers';
 
 /**
  * The published competitor list (#423). The point of the page is the window it
@@ -41,25 +41,22 @@ test('the competitor list publishes before any race is sailed', async ({ page, s
     await expect(page.getByRole('cell', { name: c.sailNumber })).toBeVisible();
   }
 
-  // ── 3. Publish from the Competitors tab — the page the list is made of ───
+  // ── 3. Publish… from the Competitors tab — the page the list is made of —
+  //       goes to the Publishing tab, where a first publish is made ───────
   await page.getByRole('button', { name: 'Publish…' }).click();
-  await expect(page.getByRole('dialog', { name: 'Publish results' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Publish results' })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/publishing$/);
 
   // ── 4. Standings has nothing to show, but says the list can go up ────────
   await page.getByRole('link', { name: 'Standings' }).click();
   await expect(page.getByText(/publishing puts up each fleet’s entrants as placeholder standings/)).toBeVisible();
 
   // ── 5. Publish it ────────────────────────────────────────────────────────
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('URL for Entries')).toHaveValue('entries');
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  const tab = await openPublishingTab(page);
+  await expect(tab.getByLabel('URL for Entries')).toHaveValue('entries');
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
   // The entry list gets exactly one row, beside the placeholder standings.
-  const link = dialog.getByRole('link', { name: /\/entries$/ });
+  const link = tab.getByRole('link', { name: /\/entries$/ });
   await expect(link).toHaveCount(1);
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
@@ -113,23 +110,21 @@ test('the results page can be left unpublished while the entry list goes out', a
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 
   await page.getByRole('navigation').getByRole('link', { name: 'Standings' }).click();
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
+  const tab = await openPublishingTab(page);
 
   // Untick the results page; publish the entry list on its own.
-  const standings = dialog.getByRole('checkbox', { name: 'Publish Standings' });
+  const standings = tab.getByRole('checkbox', { name: 'Publish Standings' });
   await expect(standings).toBeChecked();
   await standings.uncheck();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
-  const link = dialog.getByRole('link', { name: /\/entries$/ });
+  const link = tab.getByRole('link', { name: /\/entries$/ });
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
   // The choice survives into the published view: the row is still tickable,
   // so the scorer can go on withholding the standings.
-  const liveStandings = dialog.getByRole('checkbox', { name: 'Publish Standings' });
+  const liveStandings = tab.getByRole('checkbox', { name: 'Publish Standings' });
   await expect(liveStandings).toBeVisible();
   await expect(liveStandings).toBeEnabled();
   await expect(liveStandings).not.toBeChecked();
@@ -142,8 +137,8 @@ test('the results page can be left unpublished while the entry list goes out', a
   // ...and it can be published later. A page held back is offered again,
   // unticked, rather than disappearing once a publication exists.
   await liveStandings.check();
-  await dialog.getByRole('button', { name: 'Re-publish' }).click();
-  const standingsLink = dialog.getByRole('link', { name: /\/standings$/ });
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const standingsLink = tab.getByRole('link', { name: /\/standings$/ });
   await expect(standingsLink).toBeVisible();
   // It lands beside the entry list, in the same event folder — not adrift at
   // the top of the season.
@@ -184,11 +179,9 @@ test('the competitor list carries a starters checklist, one table per start', as
   await addCompetitor(page, { sailNumber: 'IRL 88', name: 'Storm', fleet: 'Class 1 HPH' });
   await addCompetitor(page, { sailNumber: 'IRL 2001', name: 'Gecko', fleet: 'Class 2 HPH' });
 
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/entries$/ });
+  const tab = await openPublishingTab(page);
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const link = tab.getByRole('link', { name: /\/entries$/ });
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -283,11 +276,9 @@ test('the competitor list carries a sign in/out sheet, a heading per fleet', asy
   await addCompetitor(page, { sailNumber: '43', name: 'Conor Murphy', boatClass: 'ILCA 7', fleet: 'ILCA 7' });
   await addCompetitor(page, { sailNumber: '38', name: 'Alan Carr', boatClass: 'IDRA 14', fleet: 'PY Fleet' });
 
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/entries$/ });
+  const tab = await openPublishingTab(page);
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const link = tab.getByRole('link', { name: /\/entries$/ });
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -381,11 +372,9 @@ test('the competitor list tables a two-system class with its ratings', async ({ 
   // ── 3. Publish the entry list ────────────────────────────────────────────
   await page.getByRole('link', { name: 'Standings' }).click();
   await expect(page.getByText(/publishing puts up each fleet’s entrants as placeholder standings/)).toBeVisible();
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/entries$/ });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const link = tab.getByRole('link', { name: /\/entries$/ });
   await expect(link).toBeVisible();
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
 

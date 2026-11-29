@@ -3,8 +3,7 @@ import {
   addMemberByEmail,
   createOrgWorkspace,
   createSeriesQuick,
-  setActiveWorkspace,
-} from './helpers';
+  setActiveWorkspace, publishFirstTime } from './helpers';
 
 /**
  * The public directory of club workspaces at `/p` (#670): a club that has
@@ -38,10 +37,9 @@ test('a club that publishes appears in the directory until it opts out', async (
   await page.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
   await page.getByRole('link', { name: 'Standings' }).click();
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: /\/p\// })).toBeVisible();
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByRole('link', { name: /\/p\// })).toBeVisible();
 
   // Listed by default; give it a line under its name.
   await page.goto('/workspace');

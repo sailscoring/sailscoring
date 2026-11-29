@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures, keyboardReorder } from './helpers';
+import { createSeriesQuick, enableFeatures, keyboardReorder, openPublishingTab } from './helpers';
 
 /**
  * Prizes happy path (#240), modelled on a one-design event whose NoR awards
@@ -105,20 +105,18 @@ test('prizes: division podiums allocate live and publish as a prize sheet', asyn
 
   // ── 5. Publish: the prize sheet is one more page ─────────────────────────
   await page.getByRole('link', { name: 'Standings' }).click();
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
+  const tab = await openPublishingTab(page);
   // Single-fleet series: the lone results page plus the optional Prizes row,
   // ticked by default on first publish with its editable `prizes` sub-path.
-  await expect(dialog.getByRole('checkbox', { name: 'Publish Prizes' })).toBeChecked();
-  await expect(dialog.getByLabel('URL for Prizes')).toHaveValue('prizes');
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByRole('checkbox', { name: 'Publish Prizes' })).toBeChecked();
+  await expect(tab.getByLabel('URL for Prizes')).toHaveValue('prizes');
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
-  const link = dialog.getByRole('link', { name: /standings$/ });
+  const link = tab.getByRole('link', { name: /standings$/ });
   await expect(link).toBeVisible();
   // Once published, the frozen Prizes row shows its full URL, symmetric with
   // the standings line above it.
-  await expect(dialog.getByRole('link', { name: /\/prizes$/ })).toBeVisible();
+  await expect(tab.getByRole('link', { name: /\/prizes$/ })).toBeVisible();
   const standingsPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   const indexPath = standingsPath.replace(/\/standings$/, '');
 
