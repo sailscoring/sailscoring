@@ -1330,7 +1330,7 @@ ${[...boats.values()]
   const status = chrome.resultsFinal
     ? `Final results${chrome.finalisedAt ? `, declared ${formatDate(chrome.finalisedAt)}` : ''}`
     : chrome.generatedAt
-      ? `Provisional results as of ${formatTime(chrome.generatedAt)} on ${formatDate(chrome.generatedAt)}`
+      ? `Provisional results as of ${provisionalAsOf(chrome.generatedAt)}`
       : '';
   return `<div class="pgsheet">
 <div class="pgident">
@@ -2251,7 +2251,7 @@ ${renderSponsorsHtml(sponsors)}<div style="clear:both;"></div>
 <style>div.applicant-break {page-break-after:always;}</style>
 ${resultsFinal
   ? `<h3 class="seriestitle">Final results${finalisedAt ? ` — declared ${formatDate(finalisedAt)}` : ''}${notesLink}</h3>`
-  : generatedAt ? `<h3 class="seriestitle">Results are provisional as of ${formatTime(generatedAt)} on ${formatDate(generatedAt)}${notesLink}</h3>` : ''}
+  : generatedAt ? `<h3 class="seriestitle">Results are provisional as of ${provisionalAsOf(generatedAt)}${notesLink}</h3>` : ''}
 ${fleetName && !hidePageHeading ? `<h2>${esc(fleetName)}</h2>` : ''}
 ${renderPageNotes(seriesNote, pageNote)}${flagDefs}
 ${content}
@@ -3660,6 +3660,14 @@ function renderOpenGraphTags(title: string, description: string): string {
     `<meta name="twitter:description" content="${esc(description)}">`,
     ...(image ? [`<meta name="twitter:image" content="${esc(image)}">`] : []),
   ].join('\n');
+}
+
+/** When a provisional page says its results are as of — the time and date
+ *  every page's status line stamps. Exported so a published page's content
+ *  hash can blank exactly this text: a page that differs from its published
+ *  copy only in when it was built has not changed. */
+export function provisionalAsOf(d: Date): string {
+  return `${formatTime(d)} on ${formatDate(d)}`;
 }
 
 function formatTime(d: Date): string {

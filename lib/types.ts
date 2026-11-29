@@ -1746,6 +1746,10 @@ export interface PublishedSeriesPage {
   // path is `/p/{workspaceSlug}/{slug}/{subPath}`.
   subPath: string;
   blobUrl: string;     // storage locator (Vercel Blob URL, or `db:` key in dev)
+  // SHA-256 of the page's HTML with its "provisional as of" time blanked
+  // (`pageContentHash`), so whether publishing would change the page can be
+  // told without fetching it. Absent on pages published before it was kept.
+  contentHash?: string;
 }
 
 export interface PublishedSeries {
