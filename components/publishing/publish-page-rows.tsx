@@ -361,13 +361,11 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                 rel="noreferrer"
                 className="font-mono hover:underline"
               >
-                /p/{workspaceSlug}/{slug}/
-                {folderPrefix ? `${folderPrefix}/` : ''}
+                {`/p/${workspaceSlug}/${slug}/${folderPrefix ? `${folderPrefix}/` : ''}`}
               </a>
             ) : (
               <span className="font-mono">
-                /p/{workspaceSlug}/{effectiveSlug || '…'}/
-                {folderPrefix ? `${folderPrefix}/` : ''}
+                {`/p/${workspaceSlug}/${effectiveSlug || '…'}/${folderPrefix ? `${folderPrefix}/` : ''}`}
               </span>
             )}
           </p>
@@ -384,7 +382,8 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               <span className="flex-1">{resolvedGroups.length > 0 ? 'Page' : 'Fleet'}</span>
               <span>URL</span>
             </label>
-            <div className="space-y-1 max-h-[50dvh] overflow-y-auto">
+            {/* The dialog scrolls its rows inside itself; the tab is a page. */}
+            <div className={context === 'dialog' ? 'space-y-1 max-h-[50dvh] overflow-y-auto' : 'space-y-1'}>
               {rows.map((row) => {
                 const checked = selected.has(row.name);
                 const segment = segmentFor(row);
