@@ -84,10 +84,6 @@ export interface UsePublicationInput {
   /** Whether the scorer can see the club's FTP servers (feature-gated +
    *  manage-workspace), so the website note can name the one in use. */
   canFtp: boolean;
-  /** Races waiting for a course. Pages carrying the fleets these belong to are
-   *  refused by the server, so they are marked before Publish is pressed
-   *  rather than letting the refusal be the first news of it. */
-  unscored?: UnscoredRaceNote[];
   /** Where the publication is shown. The Publishing tab labels each row with
    *  its state and offers Preview; the dialog does neither. */
   context?: 'dialog' | 'tab';
@@ -120,7 +116,6 @@ export function usePublication({
   fleets,
   open,
   canFtp,
-  unscored = [],
   context = 'dialog',
   canPublish = true,
   onPreview,
@@ -355,37 +350,35 @@ export function usePublication({
     return captions;
   })();
 
-  /** The unscored races each page would carry, by page name. A fleet page
-   *  answers for its own fleet, a combined page for the fleets it carries, and
-   *  the prize sheet for every fleet — the same reach the server refuses on,
-   *  so what the dialog marks and what the server holds are the same set. */
-  const unscoredByPage = (() => {
+  /** The unscored races each page would carry, by page name — from the page
+  *  states, which match them to pages the way a publish does: a fleet page
+  *  answers for its own fleet, a combined page for the fleets it carries,
+  *  and the prize sheet for every fleet. A series with sub-series has a page
+  *  per block under one name, so their races are gathered once. */
+  const unscoredByPage = useMemo(() => {
     const byPage = new Map<string, UnscoredRaceNote[]>();
-    if (unscored.length === 0) return byPage;
-    const fleetsOfGroup = new Map(resolvedGroups.map((r) => [r.group.id, r.fleets.map((f) => f.id)]));
-    for (const page of pages) {
-      const ids =
-        page.kind === 'fleet' ? (page.fleetId ? [page.fleetId] : [])
-        : page.kind === 'combined' ? (fleetsOfGroup.get(page.groupId ?? '') ?? [])
-        : page.kind === 'prizes' ? fleets.map((f) => f.id)
-        : [];
-      if (ids.length === 0) continue;
-      const held = unscored.filter((u) => ids.includes(u.fleetId));
-      if (held.length > 0) byPage.set(page.name, held);
+    for (const p of pageStates ?? []) {
+      if (p.held.length === 0) continue;
+      const held = byPage.get(p.fleetName) ?? [];
+      for (const race of p.held) {
+        if (!held.some((h) => h.fleetId === race.fleetId && h.raceLabel === race.raceLabel)) held.push(race);
+      }
+      byPage.set(p.fleetName, held);
     }
     return byPage;
-  })();
+  }, [pageStates]);
   /** The unscored races held by the pages going out this round — what the
    *  dialog has to say something about, and nothing more: a gap on a page the
    *  scorer left unticked is not holding this publish up. The lone default
    *  page of a single-fleet series is not in `pageNames`, so it is asked about
    *  through its own selection flag, exactly as the publish call reports it. */
   const heldNow = [
-    ...new Set(
+    ...new Map(
       [...unscoredByPage]
         .filter(([name]) => (pageNames.includes(name) ? selected.has(name) : loneSelected))
-        .flatMap(([, held]) => held),
-    ),
+        .flatMap(([, held]) => held)
+        .map((race) => [`${race.fleetId}\u0000${race.raceLabel}`, race] as const),
+    ).values(),
   ];
   const heldSelected = heldNow.length > 0;
 

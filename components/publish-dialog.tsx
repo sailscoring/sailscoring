@@ -17,9 +17,7 @@ import {
   SeriesNoteRows,
 } from '@/components/publishing/publish-page-rows';
 import { usePublication } from '@/components/publishing/use-publication';
-import type { Fleet, Series, UnscoredRaceNote } from '@/lib/types';
-
-export type { UnscoredRaceNote } from '@/lib/types';
+import type { Fleet, Series } from '@/lib/types';
 
 export interface PublishDialogProps {
   series: Series;
@@ -31,18 +29,14 @@ export interface PublishDialogProps {
    *  note can name the one in use. Anyone who can publish sends pages to the
    *  paths the series holds; they are set on the Publishing tab. */
   canFtp: boolean;
-  /** Races waiting for a course. Pages carrying the fleets these belong to are
-   *  refused by the server, so the dialog marks them before Publish is pressed
-   *  rather than letting the refusal be the first news of it. */
-  unscored?: UnscoredRaceNote[];
 }
 
 /**
  * In-app results publishing (ADR-008 Phase 9/10, the bilge replacement — #153):
  * the publication's state and actions (`usePublication`) in a dialog.
  */
-export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored = [] }: PublishDialogProps) {
-  const pub = usePublication({ series, fleets, open, canFtp, unscored });
+export function PublishDialog({ series, fleets, open, onClose, canFtp }: PublishDialogProps) {
+  const pub = usePublication({ series, fleets, open, canFtp });
   const {
     isLoading, isPublished, error,
     handleUnpublish, handlePublish, isPublishing, isUnpublishing, isRetracting, publishBlocked,
