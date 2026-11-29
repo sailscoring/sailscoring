@@ -120,6 +120,24 @@ describe.skipIf(skip)('publish handler — leftover pages', () => {
     expect(await listLeftoverPages(ctx, seriesId)).toEqual([]);
   });
 
+  test('a publish stores a content hash on each page, and a page it carries keeps its own', async () => {
+    const before = (await getPublishedBySeries(seriesId))!.pages;
+    for (const p of before) expect(p.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    const whitesails = before.find((p) => p.fleetName === 'Whitesails')!;
+    // An edit, then a publish of Cruisers alone: Whitesails is carried.
+    const repos = createRepos({ workspaceId });
+    const current = (await repos.series.get(seriesId))!;
+    await repos.series.save({
+      ...current,
+      venue: `${current.venue} `,
+    });
+    await publishSeries(ctx, seriesId, { fleets: ['Cruisers'] });
+    const after = (await getPublishedBySeries(seriesId))!.pages;
+    expect(after.find((p) => p.fleetName === 'Whitesails')!.contentHash).toBe(whitesails.contentHash);
+    expect(after.find((p) => p.fleetName === 'Cruisers')!.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    await repos.series.save(current);
+  });
+
   test('a deleted extra page is left over until it is taken down', async () => {
     await setGroups([{
       id: uuid(), name: 'Overall', fleetMode: 'all', fleetIds: [], detail: 'standings',

@@ -37,6 +37,7 @@ import { readCourseBackground } from '@/lib/course-cards/backgrounds-server';
 import { buildFleetHtmlFiles, type FleetHtmlBuild, type FleetHtmlFile } from '@/lib/results-export';
 import type { FtpUploader } from '@/lib/scupper';
 import { publishToFtp } from './publish-ftp';
+import { pageContentHash } from '@/lib/publish-page-hash';
 import type { UnscorableRace } from '@/lib/results-export';
 import type { ExportRepos } from '@/lib/public-export';
 import { publicationFacts } from '@/lib/public-api/facts';
@@ -237,6 +238,8 @@ interface PublicationPlan {
   subPathFor: (file: { fleetName: string; isDefault: boolean; subSeriesName?: string; isPrizes?: boolean; isEntryList?: boolean; isSchedule?: boolean }) => string;
   raceResults: boolean;
   dataSubPath: string;
+  /** The time the pages say their results are provisional as of. */
+  generatedAt: Date;
   build: FleetHtmlBuild;
   buildPages: (hrefs: { raceResultsHref?: string; scoringNotesHref?: string }) => Promise<FleetHtmlBuild | null>;
   scoringNotesLive: boolean;
@@ -550,6 +553,7 @@ async function planPublication(
     subPathFor,
     raceResults,
     dataSubPath,
+    generatedAt,
     build,
     buildPages,
     scoringNotesLive,
@@ -622,7 +626,7 @@ export async function publishSeries(
 
   const plan = await planPublication(workspace, target, input, opts);
   const {
-    subPathFor, raceResults, dataSubPath, build, buildPages, scoringNotesLive,
+    subPathFor, raceResults, dataSubPath, generatedAt, build, buildPages, scoringNotesLive,
     skipPrizes, skipDefault, tickedHas, toBuild, retracted, carried, fleetRows, renderSchedule,
   } = plan;
   const allFiles = build.files;
@@ -798,6 +802,7 @@ export async function publishSeries(
           : {}),
         subPath,
         blobUrl,
+        contentHash: await pageContentHash(file.html, generatedAt),
       };
       return [pageKey(file), page] as const;
     },
