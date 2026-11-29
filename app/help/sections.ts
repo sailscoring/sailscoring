@@ -120,7 +120,7 @@ export const HELP_GROUPS: HelpGroupDef[] = [
     label: 'Publishing',
     blurb: 'From standings to public pages your club can link to.',
     sections: [
-      { id: 'publishing-results', title: 'Publishing results', keywords: ['publish', 'public page', 'url', 'link', 'share results', 'website', 'ftp', 'upload'] },
+      { id: 'publishing-results', title: 'Publishing results', keywords: ['publish', 'public page', 'url', 'link', 'share results', 'website', 'ftp', 'upload', 'publishing tab', 'take down', 'changed', 'up to date'] },
       { id: 'category-pages', title: 'A page for each category', keywords: ['category', 'category page', 'all years', 'every season', 'event history', 'link to all results', 'notice of race', 'club website'] },
       { id: 'public-directory', title: 'The public directory', keywords: ['directory', 'clubs', 'listing', 'showcase', 'unlisted', 'opt out', 'who uses sail scoring'] },
       { id: 'combined-pages', title: 'Extra pages', feature: 'combined-pages', keywords: ['overall page', 'one page', 'all fleets', 'extra page', 'race grid'] },

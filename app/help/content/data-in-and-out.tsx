@@ -445,9 +445,9 @@ export default function DataInAndOut() {
         </p>
         <p>
           To disable the data export for a series, open the{' '}
-          <strong className="text-foreground">Settings</strong> tab and uncheck{' '}
+          <strong className="text-foreground">Publishing</strong> tab and uncheck{' '}
           <strong className="text-foreground">Include data export in published results</strong>{' '}
-          in the <strong className="text-foreground">Publishing</strong> card. The data file
+          under <strong className="text-foreground">On every page</strong>. The data file
           comes down with the next publish and the footer reverts to a plain link with no
           Open in Sail Scoring option.
         </p>

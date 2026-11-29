@@ -124,8 +124,8 @@ export default function RatingSystems() {
         </p>
         <p>
           Whether to publish the rating calculations is a per-series setting on the{' '}
-          <strong className="text-foreground">Settings</strong> tab — under{' '}
-          <strong className="text-foreground">Publishing</strong>, uncheck{' '}
+          <strong className="text-foreground">Publishing</strong> tab — under{' '}
+          <strong className="text-foreground">On every page</strong>, uncheck{' '}
           <strong className="text-foreground">
             Publish progressive rating calculations alongside results
           </strong>{' '}
@@ -142,7 +142,7 @@ export default function RatingSystems() {
           <strong className="text-foreground">
             Show per-race ratings in summary table
           </strong>{' '}
-          in the same Publishing card.
+          in the same place.
         </p>
       </Section>
       <Section id="tuning-progressive-handicaps" title="Tuning a progressive handicap">
@@ -432,7 +432,8 @@ export default function RatingSystems() {
           discard, and the Standings tab says which race is waiting for what. Publishing
           holds the pages that carry the fleet — but only those pages, so a class scored
           on another system goes out as usual. If the course will not be settled tonight,
-          tick <em>Publish without</em> in the publish dialog and the races that are
+          tick <em>Publish without</em> when you publish — on the Publishing tab or in the
+          Publish dialog, from whichever tab you opened it — and the races that are
           scored go out; each page says the race is still waiting for its course. Enter
           the course later and the race scores in place, with no finishes to re-enter.
         </p>
