@@ -8,8 +8,7 @@ import {
   onPhone,
   openSeriesActionsMenu,
   showSailingInstructions,
-  showStageSettings,
-} from './helpers';
+  showStageSettings, openPublishingTab } from './helpers';
 
 /**
  * Split Fleets smoke (also the demo script): enable the feature, create a
@@ -366,37 +365,36 @@ test('split fleets: publish lands the championship + race + assignments pages in
   await expect(page.getByText('1 of 2 Preliminary series races count')).toBeVisible();
 
   // Publish through the Season + Folder dialog.
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByLabel('Season')).toHaveValue('2026');
-  await dialog.getByLabel('Folder').fill('worlds-26');
+  const tab = await openPublishingTab(page);
+  await expect(tab.getByLabel('Season')).toHaveValue('2026');
+  await tab.getByLabel('Folder').fill('worlds-26');
   // Before publishing, the dialog names every page it is about to put out.
   // The championship is the lone results page — called "Championship" here as
   // it is in Preview, not the generic "Standings" — and the per-race results
   // rolling assignments and scoring notes pages ride with it.
-  await expect(dialog.getByText('Championship')).toBeVisible();
-  await expect(dialog.getByText('Race results')).toBeVisible();
-  await expect(dialog.getByText('Fleet assignments')).toBeVisible();
-  await expect(dialog.getByText('Scoring notes')).toBeVisible();
+  await expect(tab.getByText('Championship')).toBeVisible();
+  await expect(tab.getByText('Race results')).toBeVisible();
+  await expect(tab.getByText('Fleet assignments')).toBeVisible();
+  await expect(tab.getByText('Scoring notes')).toBeVisible();
   // Tickable like any other page — a scorer may publish a subset — and ticked
   // by default on a first publish.
-  await expect(dialog.getByRole('checkbox', { name: 'Publish Race results' })).toBeChecked();
-  await expect(dialog.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
-  await expect(dialog.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeEnabled();
-  await expect(dialog.getByLabel('URL for Race results')).toHaveValue('race-results');
-  const assignmentsUrl = dialog.getByLabel('URL for Fleet assignments');
+  await expect(tab.getByRole('checkbox', { name: 'Publish Race results' })).toBeChecked();
+  await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
+  await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeEnabled();
+  await expect(tab.getByLabel('URL for Race results')).toHaveValue('race-results');
+  const assignmentsUrl = tab.getByLabel('URL for Fleet assignments');
   await expect(assignmentsUrl).toHaveValue('fleet-assignments');
   await assignmentsUrl.fill('who-is-in-what-fleet');
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
   // Every page gets a URL under /p/{ws}/2026/worlds-26/.
-  const champLink = dialog.getByRole('link', { name: /worlds-26\/standings$/ });
+  const champLink = tab.getByRole('link', { name: /worlds-26\/standings$/ });
   await expect(champLink).toBeVisible();
   // Exactly one row per page: the extra pages are listed by the extra-pages
   // block, not also as results pages.
-  await expect(dialog.getByRole('link', { name: /worlds-26\/race-results$/ })).toHaveCount(1);
-  await expect(dialog.getByRole('link', { name: /worlds-26\/who-is-in-what-fleet$/ })).toHaveCount(1);
-  await expect(dialog.getByRole('link', { name: /worlds-26\/scoring-notes$/ })).toHaveCount(1);
+  await expect(tab.getByRole('link', { name: /worlds-26\/race-results$/ })).toHaveCount(1);
+  await expect(tab.getByRole('link', { name: /worlds-26\/who-is-in-what-fleet$/ })).toHaveCount(1);
+  await expect(tab.getByRole('link', { name: /worlds-26\/scoring-notes$/ })).toHaveCount(1);
   const champPath = new URL((await champLink.getAttribute('href')) ?? '').pathname;
 
   // The public championship page renders the combined qualifying table, in the
@@ -493,17 +491,16 @@ test('split fleets: the fleet assignments publish before race one', async ({
   await page.getByRole('button', { name: /Commit Round 1/ }).click();
   await expect(page.getByText('Round 1 · QP1 onward')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByLabel('Folder').fill('early-worlds');
+  const tab = await openPublishingTab(page);
+  await tab.getByLabel('Folder').fill('early-worlds');
   // The assignments are the one page on offer; nothing scored is.
-  await expect(dialog.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
-  await expect(dialog.getByText('Championship')).toHaveCount(0);
-  await expect(dialog.getByText('Race results')).toHaveCount(0);
-  await expect(dialog.getByText('Scoring notes')).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
+  await expect(tab.getByText('Championship')).toHaveCount(0);
+  await expect(tab.getByText('Race results')).toHaveCount(0);
+  await expect(tab.getByText('Scoring notes')).toHaveCount(0);
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
-  const link = dialog.getByRole('link', { name: /early-worlds\/fleet-assignments$/ });
+  const link = tab.getByRole('link', { name: /early-worlds\/fleet-assignments$/ });
   await expect(link).toHaveCount(1);
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
   await expect(page.getByText(/Preliminary series round 1/)).toBeVisible();

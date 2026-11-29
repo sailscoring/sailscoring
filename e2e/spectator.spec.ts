@@ -1,6 +1,6 @@
 import { signedInTest as test, expect } from './fixtures';
 import { type Page } from '@playwright/test';
-import { createSeriesQuick } from './helpers';
+import { createSeriesQuick, publishFirstTime } from './helpers';
 
 /**
  * The spectator viewer (#475, ADR-012): a published `.sailscoring.json` read
@@ -33,10 +33,9 @@ async function publishSeriesWithData(page: Page, name: string): Promise<string> 
   await page.getByRole('link', { name: 'Standings' }).click();
   await expect(page.getByRole('table')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/p\// });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const link = tab.getByRole('link', { name: /\/p\// });
   await expect(link).toBeVisible();
   const published = new URL((await link.getAttribute('href')) ?? '').pathname;
 

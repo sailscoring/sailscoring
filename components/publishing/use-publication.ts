@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/hooks/query-keys';
 import { ValidationApiError } from '@/lib/api-client';
 import {
   getPageStates,
@@ -93,6 +94,8 @@ export interface UsePublicationInput {
   canPublish?: boolean;
   /** Open Preview on one page — the lone default page when `isDefault`. */
   onPreview?: (page: { fleetName: string; isDefault?: boolean }) => void;
+  /** Leaving for another tab — the dialog closes itself on the way. */
+  onLeave?: () => void;
   /** Whether the viewer may define extra pages here: `combined-pages`, and
    *  `manage-series` on a series that is neither archived nor final. */
   canEditPages?: boolean;
@@ -121,6 +124,7 @@ export function usePublication({
   canPublish = true,
   onPreview,
   canEditPages = false,
+  onLeave,
 }: UsePublicationInput) {
   const queryClient = useQueryClient();
   const updateNotes = useUpdateSeriesNotes();
@@ -302,15 +306,21 @@ export function usePublication({
         );
         const initSelected = new Set<string>();
         const initSubPaths: Record<string, string> = {};
+        // The dialog ticks a published series' pages from their states, once
+        // they arrive (below), so it starts with none: a tick made before
+        // then is the scorer's, and stays.
+        const fromStates = context === 'dialog' && !!pub;
         for (const name of pageNames) {
           const isPub = publishedByName.has(name);
           // First publish: everything ticked. Re-publish: only what's already
           // live, so re-publishing never silently adds a newly-created page.
-          if (!pub || isPub) initSelected.add(name);
+          if ((!pub || isPub) && !fromStates) initSelected.add(name);
           // Editable sub-path only for not-yet-published pages.
           if (!isPub) initSubPaths[name] = defaultSubPath(name);
         }
         setStatus(s);
+        queryClient.setQueryData(queryKeys.published.status(series.id), s);
+        ticked.current = false;
         setSlug(pub?.slug ?? s.suggestedSlug);
         setSeason(s.suggestedSeason);
         setFolder(null);
@@ -321,7 +331,8 @@ export function usePublication({
         // what is already live on a re-publish, so re-publishing never
         // silently puts out a page the scorer had left back.
         setLoneSelected(
-          !pub || (pub.pages ?? []).some((pg) => !extraPageSet.has(pg.fleetName)),
+          !fromStates &&
+            (!pub || (pub.pages ?? []).some((pg) => !extraPageSet.has(pg.fleetName))),
         );
         setPhase('idle');
       })
@@ -579,7 +590,19 @@ export function usePublication({
 
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.name));
 
+  // Whether the scorer has changed the ticks since the publication loaded:
+  // the dialog's ticks follow the page states when they arrive, but never
+  // over a choice already made.
+  const ticked = useRef(false);
+
+  /** Tick or untick the lone default page, as the scorer does it. */
+  function tickLone(on: boolean) {
+    ticked.current = true;
+    setLoneSelected(on);
+  }
+
   function toggle(name: string) {
+    ticked.current = true;
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -589,6 +612,7 @@ export function usePublication({
   }
 
   function toggleAll() {
+    ticked.current = true;
     setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.name)));
   }
 
@@ -766,7 +790,11 @@ export function usePublication({
       setSlug(result.slug);
       // The outcome is news about this publish, not part of the publication.
       const { ftp, ...publication } = result;
-      setStatus((s) => (s ? { ...s, published: publication } : s));
+      setStatus((s) => {
+        const next = s ? { ...s, published: publication } : s;
+        if (next) queryClient.setQueryData(queryKeys.published.status(series.id), next);
+        return next;
+      });
       setFtpOutcome(ftp ?? null);
       setPhase('idle');
       // A publish that rebuilds a leftover page's slot drops it, so ask again.
@@ -970,7 +998,11 @@ export function usePublication({
       await unpublishSeries(series.id);
       // Back to the first-publish state: the slug input returns, pre-filled
       // with the suggestion, and every page ticked again.
-      setStatus((s) => (s ? { ...s, published: null } : s));
+      setStatus((s) => {
+        const next = s ? { ...s, published: null } : s;
+        if (next) queryClient.setQueryData(queryKeys.published.status(series.id), next);
+        return next;
+      });
       setSlug(status?.suggestedSlug ?? '');
       setSelected(new Set(pageNames));
       setSubPaths(
@@ -1027,6 +1059,26 @@ export function usePublication({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
 
+  // In the dialog, a published series' ticks follow the page states once they
+  // arrive: the pages publishing would change, and those published before
+  // changes were tracked, go out; a page that is up to date keeps its
+  // "provisional as of" time, and a page not yet published waits for the
+  // Publishing tab. Once per load, and not over a choice already made.
+  const statesApplied = useRef(false);
+  useEffect(() => {
+    if (!loaded) statesApplied.current = false;
+  }, [loaded]);
+  useEffect(() => {
+    if (context !== 'dialog' || !isPublished || !pageStates || statesApplied.current) return;
+    statesApplied.current = true;
+    if (ticked.current) return;
+    const due = (s: PublishedPageState | undefined) => s === 'changed' || s === 'unknown';
+    setSelected(new Set(pageNames.filter((name) => due(stateOf(name)))));
+    setLoneSelected(due(stateOf(null)));
+    // Applied when the states arrive; the rest is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageStates, loaded]);
+
   /** Where a row's page stands: `null` names the lone default page. A row
    *  stands for several pages on a series with sub-series (one per block), so
    *  it reads as its most pressing one. Undefined until the states arrive,
@@ -1068,6 +1120,8 @@ export function usePublication({
     onPreview,
     canEditPages,
     canFtp,
+    tickLone,
+    onLeave,
     ftp,
     openEditor,
     setOpenEditor,

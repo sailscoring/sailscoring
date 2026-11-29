@@ -23,11 +23,11 @@ test('standings publish as a placeholder before any race is sailed', async ({ pa
   await expect(preview.getByRole('button', { name: 'Publish' })).toBeVisible();
   await preview.getByRole('button', { name: 'Publish' }).click();
 
-  // ── Published ────────────────────────────────────────────────────────────
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = dialog.getByRole('link', { name: /\/p\// }).first();
+  // ── Published, from the Publishing tab Preview hands over to ────────────
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByLabel('Folder')).toBeVisible();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  const link = tab.getByRole('link', { name: /\/p\// }).first();
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 

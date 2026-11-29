@@ -67,7 +67,7 @@ test('Preview renders the results page in an in-app iframe', async ({ page }) =>
   await expect(frame.getByRole('button', { name: 'Add competitor' })).toHaveCount(0);
 });
 
-test('Preview → Publish opens the Publish dialog', async ({ page }) => {
+test('Preview → Publish goes to the first publish on the Publishing tab', async ({ page }) => {
   await createSeriesQuick(page, { name: 'Handoff Regatta', venue: 'HYC' });
 
   await page.getByRole('button', { name: 'Add competitor' }).click();
@@ -90,8 +90,10 @@ test('Preview → Publish opens the Publish dialog', async ({ page }) => {
   await expect(preview.locator('iframe')).toBeVisible();
   await preview.getByRole('button', { name: 'Publish' }).click();
 
-  // Preview closes and the Publish dialog takes over.
-  await expect(page.getByRole('heading', { name: 'Publish results' })).toBeVisible();
+  // Preview closes and, the series not being published yet, the
+  // Publishing tab takes over: the first publish is made there.
+  await expect(page).toHaveURL(/\/publishing$/);
+  await expect(page.getByTestId('publishing-tab')).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 

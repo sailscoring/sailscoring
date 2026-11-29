@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures } from './helpers';
+import { createSeriesQuick, enableFeatures, openPublishingTab } from './helpers';
 
 /**
  * Sub-series happy path (#203): on the Races tab create two sub-series as
@@ -110,15 +110,13 @@ test('sub-series: select races, per-block standings, publish per block', async (
   await expect(alice.getByRole('cell').last()).toContainText('2');
 
   // ── 5. Publish: one page per block ───────────────────────────────────────
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog).toBeVisible();
+  const tab = await openPublishingTab(page);
   // Blocked series: pages are per sub-series, no single-path editor.
-  await expect(dialog.getByText(/Each sub-series publishes its own page/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByText(/Each sub-series publishes its own page/)).toBeVisible();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
 
   // The dialog links the series index, which lists both block pages.
-  const link = dialog.getByRole('link', { name: /\/p\// });
+  const link = tab.getByRole('link', { name: /\/p\// });
   await expect(link).toBeVisible();
   const indexPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   expect(indexPath).toMatch(/\/p\/[^/]+\/frostbite-2026$/);

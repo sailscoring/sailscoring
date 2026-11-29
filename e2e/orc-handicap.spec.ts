@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { signedInTest as test, expect } from './fixtures';
-import { createFleets, createSeriesQuick, downloadFleetHtml, enableFeatures, setFleetOrcOption, setScoringMode } from './helpers';
+import { createFleets, createSeriesQuick, downloadFleetHtml, enableFeatures, setFleetOrcOption, setScoringMode, openPublishingTab } from './helpers';
 
 /**
  * E2E for ORC certificate import and scoring — APHT time-on-time and
@@ -1021,18 +1021,6 @@ test('a race waiting on its course holds the publish until the scorer publishes 
     await expect(page.getByRole('button', { name: 'Add race' })).toBeVisible();
   }
 
-  // Publish opened from the race's own finish sheet says what is holding it
-  // too: the scorer who has just entered the finishes hears it there, not
-  // from the refusal.
-  await page.getByText('Race 2').click();
-  await expect(page.getByRole('button', { name: 'Edit name for Race 2' })).toBeVisible();
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const fromSheet = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(fromSheet.getByText(/Race 2 \(Class 2\) is not scored yet/)).toBeVisible();
-  await expect(fromSheet.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await page.getByRole('link', { name: 'Races' }).click();
-
   // The standings show race 2 as a dash, not a DNC against boats that sailed,
   // and the totals are race 1's scores alone.
   await page.getByRole('link', { name: 'Standings' }).click();
@@ -1041,25 +1029,41 @@ test('a race waiting on its course holds the publish until the scorer publishes 
   await expect(impetuous).not.toContainText('DNC');
   await expect(impetuous).toContainText('—');
 
-  // Publishing says which race is holding it, before the button is pressed.
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  // It names the option, says it corrects over the course, and names the
-  // start by its gun time.
-  await expect(dialog.getByText(
+  // Publishing says which race is holding it, before the button is pressed —
+  // here on the Publishing tab, where the first publish is made. It names the
+  // option, says it corrects over the course, and names the start by its gun
+  // time.
+  const tab = await openPublishingTab(page);
+  await expect(tab.getByText(
     'Race 2 (Class 2) is not scored yet: it is scored on All-purpose · time-on-distance (APHD), which corrects over the course distance, but its 15:15 start records none.',
     { exact: false },
   )).toBeVisible();
-  const publish = dialog.getByRole('button', { name: 'Publish', exact: true });
+  const publish = tab.getByRole('button', { name: 'Publish', exact: true });
   await expect(publish).toBeDisabled();
 
-  await dialog.getByRole('checkbox', { name: /Publish without Race 2/ }).check();
+  await tab.getByRole('checkbox', { name: /Publish without Race 2/ }).check();
   await expect(publish).toBeEnabled();
   await publish.click();
 
-  const link = dialog.getByRole('link', { name: /\/p\// });
+  const link = tab.getByRole('link', { name: /\/p\// });
   await expect(link).toBeVisible();
-  await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
+  const path = new URL((await link.getAttribute('href')) ?? '').pathname;
+
+  // The race-day dialog says the same from the race's own finish sheet: the
+  // scorer who has just entered the finishes hears it there, not from the
+  // refusal.
+  await page.getByRole('navigation').getByRole('link', { name: 'Races' }).click();
+  await expect(page.getByRole('button', { name: 'Add race' })).toBeVisible();
+  await page.getByText('Race 2').click();
+  await expect(page.getByRole('button', { name: 'Edit name for Race 2' })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish…' }).click();
+  const fromSheet = page.getByRole('dialog', { name: 'Publish results' });
+  await fromSheet.getByRole('checkbox', { name: 'Publish Standings' }).check();
+  await expect(fromSheet.getByText(/Race 2 \(Class 2\) is not scored yet/)).toBeVisible();
+  await expect(fromSheet.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.goto(path);
   // The page publishes race 1's standings and says what race 2 is waiting for.
   await expect(page.getByText('IRL 2507').first()).toBeVisible();
   await expect(page.getByText(/R2 is not scored yet — waiting for the course/)).toBeVisible();

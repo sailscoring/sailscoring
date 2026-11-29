@@ -132,7 +132,13 @@ function PublicationStatus({ pub }: { pub: Publication }) {
   return (
     <p className="text-sm text-muted-foreground" data-testid="publication-status">
       Published to{' '}
-      <a href={pagesPrefix} target="_blank" rel="noreferrer" className="font-mono hover:underline break-all">
+      <a
+        href={pagesPrefix}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="The event's folder"
+        className="font-mono hover:underline break-all"
+      >
         {pagesPrefix.replace(/^https?:\/\/[^/]+/, '')}
       </a>{' '}
       · last published {new Date(published.publishedAt).toLocaleString()} ·{' '}

@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures } from './helpers';
+import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, publishFirstTime } from './helpers';
 
 /**
  * Sub-series fleet-scoping + per-fleet exclusion (#203 / #235): a sub-series
@@ -76,11 +76,9 @@ test('sub-series: fleet scoping + per-fleet race exclusion', async ({ page, sign
   await expect(cara.getByRole('cell').last()).toContainText('1');
 
   // ── Publish: the block page carries only the scoped fleet ─────────────────
-  await page.getByRole('button', { name: 'Publish' }).click();
-  const pub = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(pub).toBeVisible();
-  await pub.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = pub.getByRole('link', { name: /\/p\// });
+  await publishFirstTime(page);
+  const tab = page.getByTestId('publishing-tab');
+  const link = tab.getByRole('link', { name: "The event's folder" });
   await expect(link).toBeVisible();
   const indexPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
