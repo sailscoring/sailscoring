@@ -3,7 +3,7 @@
 import Link from 'next/link';
 
 /**
- * Inline hint on the series Settings tab when the series carries config for a
+ * Inline hint on the series Settings or Publishing tab when the series carries config for a
  * self-service feature that's currently switched off (#280). The gate hides the
  * feature's authoring card, so without this the scorer sees the rendered output
  * (sub-series blocks, combined pages) with no signal the feature exists or that

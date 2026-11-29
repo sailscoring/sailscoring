@@ -5,7 +5,10 @@ import { useFeatures } from '@/components/features-provider';
 import { useSeriesPublish } from '@/components/series-publish';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
 import type { Fleet, Series } from '@/lib/types';
+import { DisabledFeatureHint } from '@/components/series-settings/disabled-feature-hint';
+import { disabledConfigFeatures } from '@/lib/series-feature-hints';
 import {
+  ExtraPagesControls,
   FtpPublishNote,
   HeldRacesNotice,
   PublicationLocationFields,
@@ -25,6 +28,10 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
   const { can } = useWorkspacePermissions();
   const publish = useSeriesPublish();
   const canPublish = publish?.available ?? false;
+  // The settings on the tab need manage-series, and save nothing on an
+  // archived or final series.
+  const settingsEditable =
+    can('manage-series') && !series.archived && series.resultsStatus !== 'final';
   const pub = usePublication({
     series,
     fleets,
@@ -34,7 +41,15 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
     context: 'tab',
     canPublish,
     onPreview: publish?.previewAvailable ? (page) => publish.openPreview(page) : undefined,
+    canEditPages: has('combined-pages') && settingsEditable,
   });
+  // Extra pages are gated (#155): only the authoring hides when the feature
+  // is off — a series' existing extra pages keep publishing — so say what is
+  // hidden and how to bring it back (#280).
+  const hints = disabledConfigFeatures(
+    { 'combined-pages': (series.publishingGroups?.length ?? 0) > 0 },
+    has,
+  );
   const {
     isLoading, isPublished, isPublishing, isUnpublishing, isRetracting,
     error, handlePublish, handleUnpublish, publishBlocked,
@@ -58,6 +73,7 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
             <PublicationStatus pub={pub} />
             {!isPublished && canPublish && <PublicationLocationFields pub={pub} />}
             <PublishPageRows pub={pub} />
+            <ExtraPagesControls pub={pub} />
             <HeldRacesNotice pub={pub} />
             <FtpPublishNote pub={pub} />
             {error && <p className="text-sm text-destructive">{error}</p>}
@@ -65,12 +81,16 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
         )}
       </section>
 
-      <OnEveryPageCard
-        pub={pub}
-        editable={
-          can('manage-series') && !series.archived && series.resultsStatus !== 'final'
-        }
-      />
+      {hints.map((h) => (
+        <DisabledFeatureHint
+          key={h.feature}
+          label={h.label}
+          noun={h.noun}
+          canManageWorkspace={can('manage-workspace')}
+        />
+      ))}
+
+      <OnEveryPageCard pub={pub} editable={settingsEditable} />
 
       {isPublished && canPublish && (
         <section className="bg-card border rounded-lg p-5 space-y-2">

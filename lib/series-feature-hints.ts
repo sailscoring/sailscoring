@@ -10,7 +10,7 @@
  *
  * This module enumerates the gated features that own persistent *series* config
  * and, given which of them a series actually carries, returns the ones whose
- * feature is off — the set the Settings tab shows a hint for. Pure (no React, no
+ * feature is off — the set the Settings and Publishing tabs show a hint for. Pure (no React, no
  * DB) so it unit-tests directly.
  */
 
