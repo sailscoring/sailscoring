@@ -6,15 +6,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageNoteEditor } from '@/components/page-note-editor';
 import { defaultPageSlug } from '@/lib/publishing';
+import { pickableFleets } from '@/lib/split-fleets';
+import { subdivisionAxes, subdivisionAxisLabel } from '@/lib/competitor-fields';
 import {
   describePageNoteKey,
   pageNoteFor,
   pageNoteKey,
   type NotePageRef,
 } from '@/lib/page-note';
-import type { FtpPublishOutcome, PublishedPageState } from '@/lib/types';
+import type { FtpPublishOutcome, PublishedPageState, PublishingGroup } from '@/lib/types';
 import { describeHeldRaces, formatNameList, sanitizeSlug } from './publish-format';
 import type { Publication } from './use-publication';
+import { ExtraPageEditor, useExtraPages } from './extra-page-editor';
 
 /** The note affordance on a page's row: filled once the page carries one,
  *  and titled with the note itself, so a note written three days ago is
@@ -155,6 +158,40 @@ function takeDownButton(pub: Publication, label: string, url: string, reseed: (s
       Take down
     </Button>
   );
+}
+
+/** The extra page (publishing group) behind a row, when there is one. */
+function groupOf(pub: Publication, name: string): PublishingGroup | undefined {
+  const groupId = pub.pageByName.get(name)?.groupId;
+  return groupId ? (pub.series.publishingGroups ?? []).find((g) => g.id === groupId) : undefined;
+}
+
+/** Edit on an extra page's row of the Publishing tab, opening its definition
+ *  beneath the row. */
+function editPageButton(pub: Publication, name: string) {
+  if (pub.context !== 'tab' || !pub.canEditPages) return null;
+  const group = groupOf(pub, name);
+  if (!group) return null;
+  const open = pub.openEditor === group.id;
+  return (
+    <Button
+      size="sm"
+      variant={open ? 'secondary' : 'outline'}
+      className="shrink-0"
+      aria-label={`Edit ${name}`}
+      aria-expanded={open}
+      onClick={() => pub.setOpenEditor(open ? null : group.id)}
+    >
+      Edit
+    </Button>
+  );
+}
+
+/** An extra page's definition, open beneath its row. */
+function pageEditor(pub: Publication, name: string) {
+  const group = groupOf(pub, name);
+  if (!group || pub.openEditor !== group.id) return null;
+  return <ExtraPageEditor series={pub.series} group={group} onClose={() => pub.setOpenEditor(null)} />;
 }
 
 /** When the publication last went out, and how many edits it is behind. */
@@ -384,6 +421,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                       />
                     )}
                     <div className="flex shrink-0 items-center gap-2">
+                      {editPageButton(pub, row.name)}
                       {previewButton(pub, { fleetName: row.name }, row.name)}
                       {noteButton(pub, { fleetName: row.name })}
                       {row.frozen &&
@@ -423,6 +461,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
                     </p>
                   )}
                   {noteEditor(pub, { fleetName: row.name }, row.name)}
+                  {pageEditor(pub, row.name)}
                   </div>
                 );
               })}
@@ -677,6 +716,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
               />
             )}
             <div className="flex shrink-0 items-center gap-2">
+              {editPageButton(pub, name)}
               {previewButton(pub, { fleetName: name }, name)}
               {noteButton(pub, { fleetName: name })}
               {frozen &&
@@ -708,6 +748,7 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
             </div>
           </div>
           {noteEditor(pub, { fleetName: name }, name)}
+          {pageEditor(pub, name)}
           </div>
         );
       })}
@@ -759,6 +800,91 @@ export function PublishPageRows({ pub }: { pub: Publication }) {
       )}
 
     </>
+  );
+}
+
+/**
+ * Below the page rows on the Publishing tab: the extra pages that don't make a
+ * page yet (no name, or no fleets chosen), each with its definition; + Add
+ * page; and whether the fleets still get pages of their own. Shown where an
+ * extra page could make sense — several fleets, a subdivision axis to section
+ * one by — or where the series already has one.
+ */
+export function ExtraPagesControls({ pub }: { pub: Publication }) {
+  const { series, fleets, pages, canEditPages, openEditor, setOpenEditor, context } = pub;
+  const { addGroup, setPublishIndividualFleetPages } = useExtraPages(series);
+  if (context !== 'tab' || !canEditPages) return null;
+  const groups = series.publishingGroups ?? [];
+  const axes = (series.enabledCompetitorFields ?? []).includes('subdivision')
+    ? subdivisionAxes(series)
+    : [];
+  if (pickableFleets(fleets).length <= 1 && axes.length === 0 && groups.length === 0) return null;
+  const onPage = new Set(pages.flatMap((p) => (p.groupId ? [p.groupId] : [])));
+  const incomplete = groups.filter((g) => !onPage.has(g.id));
+  const hasExtraPages = groups.length > 0;
+  return (
+    <div className="space-y-2 border-t pt-2" data-testid="extra-pages">
+      {incomplete.map((group) => (
+        <div key={group.id} className="space-y-1">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1">
+            <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="w-24 sm:w-36 shrink-0 truncate text-sm" title={group.name}>
+              {group.name.trim() || 'Unnamed page'}
+            </span>
+            <span className="flex-1 basis-40 min-w-0 truncate text-xs text-muted-foreground">
+              not published until it has a name and its fleets
+            </span>
+            <Button
+              size="sm"
+              variant={openEditor === group.id ? 'secondary' : 'outline'}
+              className="shrink-0"
+              aria-label={`Edit ${group.name.trim() || 'unnamed page'}`}
+              aria-expanded={openEditor === group.id}
+              onClick={() => setOpenEditor(openEditor === group.id ? null : group.id)}
+            >
+              Edit
+            </Button>
+          </div>
+          {openEditor === group.id && (
+            <ExtraPageEditor series={series} group={group} onClose={() => setOpenEditor(null)} />
+          )}
+        </div>
+      ))}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <Button size="sm" variant="outline" onClick={() => setOpenEditor(addGroup())}>
+          + Add page
+        </Button>
+        {hasExtraPages && (
+          <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={series.publishIndividualFleetPages ?? true}
+              onChange={(e) => setPublishIndividualFleetPages(e.target.checked)}
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              Publish individual per-fleet pages
+              <span className="block text-xs text-muted-foreground">
+                Untick to publish only the extra pages. A fleet that isn&apos;t on any of
+                them isn&apos;t published at all.
+              </span>
+            </span>
+          </label>
+        )}
+      </div>
+      {!hasExtraPages && (
+        <p className="text-xs text-muted-foreground">
+          An extra page publishes alongside the per-fleet ones. It can carry several
+          fleets&apos; results together — an &ldquo;Overall&rdquo; page with every
+          fleet&apos;s standings, or a single class page covering its scratch and handicap
+          fleets
+          {axes.length > 0
+            ? ` — or split one set of results by ${axes.map((a) => subdivisionAxisLabel(a)).join(' or ')}, a table per value`
+            : ''}
+          .
+        </p>
+      )}
+    </div>
   );
 }
 

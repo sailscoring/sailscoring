@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ValidationApiError } from '@/lib/api-client';
 import {
   getPageStates,
@@ -95,6 +95,9 @@ export interface UsePublicationInput {
   canPublish?: boolean;
   /** Open Preview on one page — the lone default page when `isDefault`. */
   onPreview?: (page: { fleetName: string; isDefault?: boolean }) => void;
+  /** Whether the viewer may define extra pages here: `combined-pages`, and
+   *  `manage-series` on a series that is neither archived nor final. */
+  canEditPages?: boolean;
 }
 
 /**
@@ -120,6 +123,7 @@ export function usePublication({
   context = 'dialog',
   canPublish = true,
   onPreview,
+  canEditPages = false,
 }: UsePublicationInput) {
   const updateNotes = useUpdateSeriesNotes();
   const confirm = useConfirm();
@@ -206,6 +210,8 @@ export function usePublication({
   // other, so the "N edits since" line above lights up the moment it is
   // saved, which is exactly the prompt to re-publish.
   const [openNote, setOpenNote] = useState<string | null>(null);
+  // Which extra page's definition is open on its row, by group id.
+  const [openEditor, setOpenEditor] = useState<string | null>(null);
   // Every page and whether publishing would change it, including the live
   // pages a publish no longer rebuilds — left behind by a deleted extra page
   // or a renamed fleet. Asked for separately once the publication has loaded,
@@ -965,11 +971,42 @@ export function usePublication({
     }
   }
 
+  const loaded = phase !== 'loading';
+
+  // A page that appears while the publication is open — an extra page added
+  // or renamed on the tab — gets the URL a page of its name would have, and
+  // is ticked when nothing is published yet, as every page is on a first
+  // publish. Once published it waits to be ticked, like any new page.
+  const seededNames = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!loaded) {
+      seededNames.current = null;
+      return;
+    }
+    if (seededNames.current === null) {
+      seededNames.current = new Set(pageNames);
+      return;
+    }
+    const fresh = pageNames.filter((name) => !seededNames.current!.has(name));
+    if (fresh.length === 0) return;
+    for (const name of fresh) seededNames.current.add(name);
+    const live = new Set((published?.pages ?? []).map((p) => p.fleetName));
+    const unpublished = fresh.filter((name) => !live.has(name));
+    setSubPaths((prev) => ({
+      ...Object.fromEntries(unpublished.map((name) => [name, defaultSubPath(name)])),
+      ...prev,
+    }));
+    if (!isPublished) {
+      setSelected((prev) => new Set([...prev, ...unpublished]));
+    }
+    // Keyed on the page names: the rest is read as it stands when they change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, pageNames.join('\u0000')]);
+
   // An edit — a note written here, a result entered on another tab — can
   // change what a publish would build, so the states are asked for again.
   // Only once loaded: the open itself asks.
   const version = series.version ?? 1;
-  const loaded = phase !== 'loading';
   useEffect(() => {
     if (open && loaded) refreshStates();
     // Keyed on the version alone: a load or a publish asks for itself.
@@ -1015,6 +1052,9 @@ export function usePublication({
     context,
     canPublish,
     onPreview,
+    canEditPages,
+    openEditor,
+    setOpenEditor,
     publishBlocked,
     fleets,
     SERIES_NOTE,

@@ -12,7 +12,6 @@ import { ScoringCard } from '@/components/series-settings/scoring-card';
 import { FleetsCard } from '@/components/series-settings/fleets-card';
 import { ScoringModeCard } from '@/components/series-settings/scoring-mode-card';
 import { CompetitorFieldsCard } from '@/components/series-settings/competitor-fields-card';
-import { CombinedPagesCard } from '@/components/series-settings/combined-pages-card';
 import { ProtestTimeLimitCard } from '@/components/series-settings/protest-time-limit-card';
 import { RaceManagementCard } from '@/components/series-settings/race-management-card';
 import { VenuePositionCard } from '@/components/series-settings/venue-position-card';
@@ -58,7 +57,6 @@ export default function SettingsPage({
   const hints = disabledConfigFeatures(
     {
       'sub-series': (subSeriesList?.length ?? 0) > 0,
-      'combined-pages': (series?.publishingGroups?.length ?? 0) > 0,
     },
     has,
   );
@@ -173,9 +171,6 @@ export default function SettingsPage({
       <div id="competitor-fields" className="scroll-mt-4">
         <CompetitorFieldsCard seriesId={seriesId} series={series} />
       </div>
-      {/* Combined pages are gated (#155): only the authoring UI hides when
-          the feature is off — existing group config keeps publishing. */}
-      {has('combined-pages') && <CombinedPagesCard seriesId={seriesId} series={series} />}
       {/* A series can carry config for a feature that's since been switched off
           (seeded, imported, or copied). The gate hides the card, so hint at
           what's hidden and how to bring it back (#280). */}
