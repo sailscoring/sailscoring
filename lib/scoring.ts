@@ -1951,19 +1951,501 @@ export function calculateStandings(
   return { standings, circularRedressRaces };
 }
 
+/** A time-corrected fleet's ratings, resolved before its first race. */
+interface FleetRatings {
+  /** competitorId → the rating applied in the next race: a TCF, or for an
+   *  ORC fleet its default option's. A progressive fleet advances it after
+   *  every race; for a static fleet it never changes. */
+  applied: Map<string, number>;
+  /** competitorId → the series-initial rating. SWNHC2015's Step 6
+   *  realignment anchors to these, not the carried ratings, so cumulative
+   *  drift doesn't compound across a series — see issue #147 §3(b). */
+  base: Map<string, number>;
+  /** raceId → competitorId → a static fleet's per-race override TCF. */
+  overridesByRace: Map<string, Map<string, number>>;
+  /** The boats with no rating to score on, each reported. */
+  rejections: ScoringRejection[];
+  rejectedIds: Set<string>;
+}
+
 /**
- * Calculate series standings for a time-corrected fleet (IRC, PY, or NHC).
+ * Every boat's rating for a time-corrected fleet, and the boats it can't rate.
+ *
+ * For a static fleet the applied map never changes. A progressive fleet's is
+ * advanced after every race. An ORC fleet's is the map under its *default*
+ * option: a race resolved to another option builds its own, and a boat
+ * missing that option's field goes unscored in that race rather than being
+ * rejected from the series.
+ */
+function resolveFleetRatings(
+  competitors: Competitor[],
+  fleet: Fleet,
+  progressive: boolean,
+  orcDefaultProfile: OrcProfile | null,
+  startingTcfOverrides: Map<string, number> | undefined,
+  ratingOverrides: RaceRatingOverride[],
+): FleetRatings {
+  const applied = new Map<string, number>();
+  const rejections: ScoringRejection[] = [];
+  const rejectedIds = new Set<string>();
+  const noTcfReason: ScoringRejection['reason'] = progressive ? 'no_starting_tcf' : 'no_rating';
+  for (const c of competitors) {
+    const tcf = progressive
+      ? getProgressiveStartingTcf(c, fleet)
+      : orcDefaultProfile
+        // A default computed over the course needs the allowance matrix; the
+        // placeholder 1 never reaches a corrected time — every such race
+        // replaces the map with that race's computed ratings.
+        ? (orcCurveOption(orcDefaultProfile.option)
+            ? (orcPcsRatable(c) ? 1 : null)
+            : orcProfileRating(c, orcDefaultProfile))
+        : getTCF(c, fleet);
+    if (tcf == null) {
+      rejectedIds.add(c.id);
+      rejections.push({ competitorId: c.id, reason: noTcfReason });
+    } else {
+      applied.set(c.id, tcf);
+    }
+  }
+
+  // Snapshotted before the race loop starts advancing `applied`.
+  const base = new Map(applied);
+
+  // Sub-series seeding: when a block of races is scored mid-chain, the
+  // applied TCFs start from the carried end-of-previous-block values rather
+  // than the competitors' series-initial ratings. The realignment anchor
+  // above deliberately stays series-initial, so a block-by-block computation
+  // reproduces the whole-series chain exactly.
+  if (progressive && startingTcfOverrides) {
+    for (const [competitorId, tcf] of startingTcfOverrides) {
+      if (applied.has(competitorId)) applied.set(competitorId, tcf);
+    }
+  }
+
+  // Per-race rating overrides (mid-series rating change). Static fleets only —
+  // progressive systems recompute the rating every race and ignore them. The
+  // override's field must match the fleet's system; its value is in the field's
+  // own units (see ratingFieldTcf).
+  const overrideField = staticRatingField(fleet.scoringSystem);
+  const overridesByRace = new Map<string, Map<string, number>>();
+  if (overrideField && !progressive) {
+    const competitorById = new Map(competitors.map((c) => [c.id, c]));
+    for (const o of ratingOverrides) {
+      if (o.field !== overrideField) continue;
+      const tcf = ratingFieldTcf(overrideField, overrideRatingValue(o, competitorById.get(o.competitorId)));
+      if (tcf == null) continue;
+      if (!overridesByRace.has(o.raceId)) overridesByRace.set(o.raceId, new Map());
+      overridesByRace.get(o.raceId)!.set(o.competitorId, tcf);
+    }
+  }
+
+  return { applied, base, overridesByRace, rejections, rejectedIds };
+}
+
+/** Where a fleet stands in each race's starts. */
+interface FleetStarts {
+  /** raceId → the timed start that covers the fleet. */
+  timedStartByRace: Map<string, RaceStart>;
+  /** The races the fleet was put in at all, gun or no gun. A race missing
+   *  from here isn't waiting for a time — nobody said this fleet sailed it —
+   *  which is what separates the deliberate scratch fallback from a gap. */
+  racesWithAStart: Set<string>;
+  /** The races that have starts, none of them the fleet's. */
+  racesFleetIsOut: Set<string>;
+}
+
+/**
+ * For each race, the timed start that covers the fleet. A membership-only
+ * start (no gun time) only scopes which fleets are in the race — it carries
+ * no elapsed-time basis, so it's skipped here and the race falls back to
+ * scratch scoring. A start missing the course an ORC option needs is *not*
+ * skipped: falling back would score the race scratch under an ORC fleet's
+ * name. It is caught when the race is corrected, where nobody is scored and
+ * the gap is reported.
+ */
+function indexRaceStarts(fleet: Fleet, raceStarts: RaceStart[]): FleetStarts {
+  const timedStartByRace = new Map<string, RaceStart>();
+  const racesWithAStart = new Set<string>();
+  for (const rs of raceStarts) {
+    if (!rs.fleetIds.includes(fleet.id)) continue;
+    racesWithAStart.add(rs.raceId);
+    if (rs.startTime) timedStartByRace.set(rs.raceId, rs);
+  }
+  return { timedStartByRace, racesWithAStart, racesFleetIsOut: racesFleetIsNotIn(fleet.id, raceStarts) };
+}
+
+/** One race corrected for a fleet: the scores, and what the race reports. */
+interface CorrectedRace {
+  scores: Map<string, HandicapRaceScore>;
+  /** Boats whose recorded finish is at or before the gun. */
+  finishedBeforeStart: string[];
+  /** The race resolved to an ORC option that corrects over a course the
+   *  start doesn't carry, so nobody in it was scored. */
+  orcCourseMissing: boolean;
+  orcCourseOption: string | null;
+  /** Corrected over the course distance, which lap counts can't scale. */
+  correctedOverDistance: boolean;
+}
+
+/** A static or progressive fleet's race, corrected on the ratings the boats
+ *  carry into it — with a static fleet's overrides for the race over them. */
+function correctRaceOnRatings(
+  raceFinishes: Finish[],
+  ratedCompetitors: Competitor[],
+  raceStart: RaceStart,
+  applied: Map<string, number>,
+  raceOverrides: Map<string, number> | undefined,
+  codeScoring: CodeScoring,
+): CorrectedRace {
+  let ratings = applied;
+  if (raceOverrides && raceOverrides.size > 0) {
+    ratings = new Map(applied);
+    for (const [cid, tcf] of raceOverrides) {
+      if (applied.has(cid)) ratings.set(cid, tcf);
+    }
+  }
+  const phaseA = calculateHandicapRaceScores(raceFinishes, ratedCompetitors, raceStart, ratings, codeScoring);
+  return {
+    scores: phaseA.scores,
+    finishedBeforeStart: phaseA.finishedBeforeStart,
+    orcCourseMissing: false,
+    orcCourseOption: null,
+    correctedOverDistance: false,
+  };
+}
+
+/** An ORC fleet's rating map per scoring option, built as races resolve
+ *  their options (most races share one). The default option's map is the
+ *  series map the fleet's ratings were resolved into. */
+function orcRatingsByOption(
+  ratedCompetitors: Competitor[],
+  orcDefaultProfile: OrcProfile,
+  applied: Map<string, number>,
+): (profile: OrcProfile) => Map<string, number> {
+  const byOption = new Map<string, Map<string, number>>();
+  if (!orcCurveOption(orcDefaultProfile.option)) byOption.set(orcDefaultProfile.option, applied);
+  return (profile) => {
+    let ratings = byOption.get(profile.option);
+    if (!ratings) {
+      ratings = new Map();
+      for (const c of ratedCompetitors) {
+        const value = orcProfileRating(c, profile);
+        if (value != null) ratings.set(c.id, value);
+      }
+      byOption.set(profile.option, ratings);
+    }
+    return ratings;
+  };
+}
+
+/**
+ * An ORC fleet's race, corrected under the scoring option it resolves to: the
+ * start's, else the fleet default — the race committee's call: a wind band, a
+ * different single number, or performance curves. On a time-on-distance
+ * option the rating map holds allowances in s/NM instead of TCF multipliers,
+ * and the race corrects against the scratch boat over the start's recorded
+ * distance. On a PCS option the allowances are computed at the race's scoring
+ * wind instead of read from the certificate, then corrected the same way.
+ * Changing a start's option re-scores in place; finishes stay put.
+ *
+ * Every score carries the `orc` audit block — the option that scored it, plus
+ * the correction ingredients — so published tables can name the method.
+ */
+function correctOrcRace(
+  fleet: Fleet,
+  raceFinishes: Finish[],
+  ratedCompetitors: Competitor[],
+  raceStart: RaceStart,
+  ratingsFor: (profile: OrcProfile) => Map<string, number>,
+  codeScoring: CodeScoring,
+): CorrectedRace {
+  const orcProfile = orcRaceProfile(fleet, raceStart);
+  // The option corrects over a course the start doesn't carry — the
+  // constructed course's legs, or the distance a time-on-distance or
+  // model-course race needs. There is nothing to correct with, and correcting
+  // by some other method would publish a race scored under rules nobody
+  // agreed to, so nobody is scored here and the standings page says which
+  // race is waiting for what.
+  const orcCourseMissing = !orcStartHasCourse(orcProfile, raceStart);
+  let ratings = new Map<string, number>();
+  let todContext: TodCorrectionContext | undefined;
+  let calcById: Map<string, OrcRaceCalc> | undefined;
+  if (!orcCourseMissing && !orcCurveOption(orcProfile.option)) {
+    ratings = ratingsFor(orcProfile);
+    if (orcProfile.kind === 'tod') todContext = orcCertificateTodContext(raceStart, raceFinishes, ratings);
+  } else if (!orcCourseMissing) {
+    const computed = computeOrcCourseRace(ratedCompetitors, raceStart, raceFinishes, orcProfile);
+    // No usable course inputs after all — score nobody rather than run the
+    // placeholder ratings through a time-on-time correction.
+    if (computed) {
+      ratings = computed.ratingByCompetitorId;
+      todContext = computed.todContext;
+      calcById = computed.calcByCompetitorId;
+    }
+  }
+  const phaseA = calculateHandicapRaceScores(raceFinishes, ratedCompetitors, raceStart, ratings, codeScoring, todContext);
+  const scores = new Map<string, HandicapRaceScore>();
+  for (const [cid, s] of phaseA.scores) {
+    const calc: OrcRaceCalc =
+      calcById?.get(cid) ??
+      (todContext && s.tcfApplied != null
+        ? {
+            option: orcProfile.option,
+            todApplied: s.tcfApplied,
+            scratchTod: todContext.scratchTod,
+            distanceNm: todContext.distanceNm,
+          }
+        : { option: orcProfile.option });
+    scores.set(cid, { ...s, orc: calc });
+  }
+  return {
+    scores,
+    finishedBeforeStart: phaseA.finishedBeforeStart,
+    orcCourseMissing,
+    orcCourseOption: orcCourseMissing ? orcProfile.option : null,
+    correctedOverDistance: todContext != null,
+  };
+}
+
+/**
+ * Phase B for a progressive fleet's race: each boat's rating for the next
+ * race, merged into its score with the per-finisher intermediates (`nhc` for
+ * an NHC fleet, `echo` for ECHO), the TCF history appended — one record per
+ * competitor, finisher or not — and the applied ratings advanced.
+ */
+function advanceProgressiveRatings(
+  raceId: string,
+  fleet: Fleet,
+  scores: Map<string, HandicapRaceScore>,
+  config: ProgressiveHandicapConfig,
+  ratings: FleetRatings,
+  tcfHistory: TcfRecord[],
+): { scores: Map<string, HandicapRaceScore>; aggregates: ProgressiveRaceAggregates } {
+  const phaseB = calculateHandicapAdjustment(scores, config, ratings.base);
+  // The engine produces NhcRaceCalc when outlier.strategy === 'reduce-alpha'
+  // and EchoRaceCalc otherwise; the fleet's system decides the same config,
+  // so the cast is safe.
+  const merged = new Map<string, HandicapRaceScore>();
+  for (const [cid, s] of scores) {
+    const newTcf = phaseB.newTcfByCompetitorId.get(cid) ?? s.tcfApplied;
+    const calc = phaseB.perFinisherCalc.get(cid);
+    merged.set(cid, {
+      ...s,
+      newTcf,
+      ...(calc && fleet.scoringSystem === 'nhc' ? { nhc: calc as NhcRaceCalc } : {}),
+      ...(calc && fleet.scoringSystem === 'echo' ? { echo: calc as EchoRaceCalc } : {}),
+    });
+  }
+  for (const [cid, newTcf] of phaseB.newTcfByCompetitorId) {
+    tcfHistory.push({
+      id: `${raceId}-${cid}-${fleet.id}`,
+      raceId,
+      competitorId: cid,
+      fleetId: fleet.id,
+      tcfApplied: ratings.applied.get(cid)!,
+      newTcf,
+    });
+    ratings.applied.set(cid, newTcf);
+  }
+  return { scores: merged, aggregates: phaseB.aggregates };
+}
+
+/**
+ * A race with no gun recorded for the fleet yet, scored on finishing order so
+ * the series stays live. Nothing was corrected, so the handicap fields are
+ * empty rather than absent: the publishing path reads them per cell and a
+ * blank rating column is the page saying this race wasn't corrected.
+ */
+function scoreRaceWithoutStart(
+  race: Race,
+  raceFinishes: Finish[],
+  competitors: Competitor[],
+  fleet: Fleet,
+  raceStarts: RaceStart[],
+  codeScoring: CodeScoring,
+): Map<string, HandicapRaceScore> {
+  const scratchScores = calculateRaceScores(
+    raceFinishes,
+    competitors,
+    codeScoring,
+    fleet.id,
+    startKeyResolver(withRaceFleets(competitors, race), raceStarts.filter((rs) => rs.raceId === race.id)),
+  );
+  return new Map(
+    [...scratchScores.entries()].map(([id, s]) => [
+      id,
+      {
+        competitorId: id,
+        points: s.points,
+        place: s.place,
+        rank: s.rank,
+        resultCode: s.resultCode,
+        elapsedTime: null,
+        correctedTime: null,
+        tcfApplied: null,
+        newTcf: null,
+      },
+    ]),
+  );
+}
+
+/**
+ * Whether a race counts for a time-corrected fleet, and the gaps it reports.
+ *
+ * `sheetFinishes` is the whole sheet, which says whether the race was held;
+ * `fleetRaceFinishes` is this fleet's part of it (issue #129 — see
+ * computeRaceExclusion).
+ */
+function settleHandicapRace(
+  race: Race,
+  fleet: Fleet,
+  sheetFinishes: Finish[],
+  fleetRaceFinishes: Finish[],
+  codes: ScoringCodeTable,
+  starts: FleetStarts,
+  forcedExcluded: boolean,
+  corrected: CorrectedRace | null,
+): { excluded: boolean; notScored: boolean; gaps: RaceScoringGap[] } {
+  const fleetNotInRace = starts.racesFleetIsOut.has(race.id);
+  let excluded = computeRaceExclusion(sheetFinishes, fleetRaceFinishes, codes) || forcedExcluded || fleetNotInRace;
+  let notScored = false;
+  const gaps: RaceScoringGap[] = [];
+
+  // Nobody in this race is scored: the option it resolved to corrects over a
+  // course the start doesn't carry.
+  //
+  // Two of this fleet's races have nothing to say about a course, and they
+  // are not the same as each other. A race the fleet sat out while others
+  // sailed it is settled — the course would change nothing for them, and
+  // naming it sends the scorer after a course that is holding nothing up.
+  // A race struck for the fleet is settled the same way. But a race with
+  // nothing entered in it at all is not settled, it is unstarted work: the
+  // scorer has laid a start and not yet a course, and that is precisely when
+  // being told so is worth something.
+  //
+  // A reported race is then excluded, like a race nobody finished. Left to
+  // score, every boat in it takes a DNC — boats that started, sailed and
+  // crossed the line carrying the code for not coming to the start, in a
+  // race the scorer is still assembling. A race waiting for its course
+  // hasn't been scored yet; that is what the standings should say, and
+  // `notScored` is what tells the page to say it in those words rather
+  // than "nobody finished".
+  const fleetSatOutAHeldRace = excluded && raceWasHeld(sheetFinishes);
+  if (corrected?.orcCourseMissing && !forcedExcluded && !fleetSatOutAHeldRace) {
+    gaps.push({
+      raceId: race.id,
+      fleetId: fleet.id,
+      reason: 'orc_course_missing',
+      ...(corrected.orcCourseOption ? { option: corrected.orcCourseOption } : {}),
+    });
+    notScored = true;
+    excluded = true;
+  }
+
+  // The race has starts and none of them is this fleet's, so the race is not
+  // this fleet's and nothing recorded in it scored. Worth saying: the fleet
+  // may genuinely have sat the race out, or the scorer may have added it
+  // after the starts were laid and never put it in one, and only they can
+  // tell the two apart. Reported whether or not anything was recorded —
+  // that a race scores nothing here is exactly the news.
+  if (fleetNotInRace) {
+    gaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'fleet_not_in_race' });
+  } else if (!starts.racesWithAStart.has(race.id) && !excluded) {
+    // The race has no starts at all, so every fleet is implied to be in it
+    // and it falls back to scratch: the scores just built are finishing
+    // order carrying a rating system's name. Corrected times are what the
+    // fleet exists to publish and a standings table looks the same either
+    // way, so say so rather than let it pass for scored. A race that
+    // doesn't count for the fleet — not held, or all-DNC, or struck — says
+    // nothing about starts and is left alone.
+    gaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'fleet_not_in_start' });
+  }
+
+  // Boats in this fleet sailed different numbers of laps, but the race was
+  // corrected over the course distance, which has no lap to scale by.
+  if (corrected?.correctedOverDistance && !excluded && lapsDiffer(finishedRows(fleetRaceFinishes))) {
+    gaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'laps_not_applied' });
+  }
+
+  return { excluded, notScored, gaps };
+}
+
+/**
+ * Add one race's scores to each rated boat's series record: points (0 in a
+ * race that doesn't count), rank, code, and the scoring penalties (ZFP/SCP/
+ * DPI), which apply to finishers in handicap fleets too, never worse than
+ * this race's DNF score. High point's n is the fleet's scored boats with a
+ * result that counts toward it.
+ */
+function recordHandicapRace(
+  per: PerCompetitorSeries,
+  competitors: Competitor[],
+  rejectedIds: Set<string>,
+  fleet: Fleet,
+  scores: Map<string, HandicapRaceScore>,
+  fleetRaceFinishes: Finish[],
+  outOfFleet: ReadonlySet<string> | undefined,
+  settled: { excluded: boolean; notScored: boolean },
+  codes: ScoringCodeTable,
+): void {
+  const penaltyFleetSize = codes.highPoint
+    ? [...scores.values()].filter((sc) => (sc.resultCode === null ? sc.place != null : codes.countsInFleetSize(sc.resultCode))).length
+    : undefined;
+  const penaltyCap = codes.dnfPoints({
+    entries: competitors.length,
+    startingArea: startingAreaCount(fleetRaceFinishes, codes),
+    finishers: [...scores.values()].filter((sc) => sc.place != null).length,
+    fleetSize: penaltyFleetSize,
+  });
+  const finishMap = new Map(fleetRaceFinishes.map((f) => [f.competitorId as string, f]));
+
+  for (const competitor of competitors) {
+    if (rejectedIds.has(competitor.id)) continue; // excluded from scoring
+    const score = scores.get(competitor.id);
+    const rawPoints = score?.points ?? codes.missingPoints({ entries: competitors.length, startingArea: 0, finishers: 0 });
+    const finish = finishMap.get(competitor.id);
+    const isFinisher = score?.place != null;
+    const points = isFinisher ? applyScoringPenalty(rawPoints, finish, penaltyCap, fleet.id, codes, penaltyFleetSize) : rawPoints;
+    // Not in the fleet for the race: it scores what a boat that didn't come
+    // to the start scores, carrying no code.
+    const out = outOfFleet?.has(competitor.id) ?? false;
+    per.racePoints.get(competitor.id)!.push(settled.excluded ? 0 : points);
+    per.raceRanks.get(competitor.id)!.push(settled.excluded ? null : (score?.rank ?? null));
+    per.raceNotInFleet.get(competitor.id)!.push(out);
+    // Nothing is scored in a race that isn't scored yet, and that includes
+    // the codes: the boats in it finished, and the DNC an unscored boat
+    // otherwise takes would say they never started.
+    per.raceCodes.get(competitor.id)!.push(
+      settled.notScored || out ? null : (score !== undefined ? score.resultCode : 'DNC'),
+    );
+    per.racePenaltyCodes.get(competitor.id)!.push(isFinisher ? (finish?.penaltyCode ?? null) : null);
+    per.racePenaltyOverrides.get(competitor.id)!.push(isFinisher ? (finish?.penaltyOverride ?? null) : null);
+    per.racePenaltyLabels.get(competitor.id)!.push(isFinisher ? (finish?.penaltyLabel ?? null) : null);
+    per.racePenaltyInPoints.get(competitor.id)!.push(isFinisher && !!finish?.penaltyInPoints);
+    per.raceRedressFlags.get(competitor.id)!.push(false);
+  }
+}
+
+/** A time-corrected fleet's standings: its slice of the series' result, with
+ *  the races whose redress refers to itself. */
+type HandicapStandingsResult = Omit<FleetStandingsEntry, 'fleet'> & { circularRedressRaces: number[] };
+
+/**
+ * Calculate series standings for a time-corrected fleet (IRC, PY, VPRS, ORC,
+ * fixed TCF, YTC, NHC or ECHO).
  *
  * Orchestrates the two-phase pipeline:
  *
- *   1. Build the per-competitor applied-TCF map. For static fleets it's
- *      derived once from competitor.ircTcc / pyNumber. For progressive fleets
- *      it's seeded from competitor.nhcStartingTcf and then advanced after each
- *      race using the adjustment phase's output.
- *   2. For each race: phase A (`calculateHandicapRaceScores`) computes places
- *      and CT; phase B (`calculateHandicapAdjustment`, only for progressive
- *      fleets) computes the TCFs for race N+1 plus per-finisher intermediates
- *      and fleet aggregates for explainability.
+ *   1. Resolve each boat's rating ({@link resolveFleetRatings}). For static
+ *      fleets the map is derived once from the boat's own rating. For
+ *      progressive fleets it's seeded from the starting TCF and then advanced
+ *      after each race using the adjustment phase's output.
+ *   2. For each race: phase A corrects it — on the boats' ratings
+ *      ({@link correctRaceOnRatings}), or under the ORC option it resolves to
+ *      ({@link correctOrcRace}) — and phase B, for progressive fleets only
+ *      ({@link advanceProgressiveRatings}), computes the TCFs for race N+1
+ *      plus per-finisher intermediates and fleet aggregates for
+ *      explainability.
  *
  * Races without a start time fall back to scratch scoring so the series stays
  * live. Discards apply identically to scratch standings.
@@ -1974,23 +2456,7 @@ function calculateHandicapStandings(
   allFinishes: Finish[],
   fleet: Fleet,
   opts: HandicapStandingsOptions = {},
-): {
-  standings: Standing[];
-  rejections: ScoringRejection[];
-  /** Races this fleet cannot score under the option they resolved to. */
-  raceGaps: RaceScoringGap[];
-  // Progressive-only outputs. NHC fleets populate the nhc* fields; ECHO
-  // fleets populate the echo* fields. The TCF history is shared (same
-  // record shape, fleetId disambiguates).
-  nhcRaceScoresByRaceId?: Map<string, Map<string, HandicapRaceScore>>;
-  nhcAggregatesByRaceId?: Map<string, NhcRaceAggregates>;
-  echoRaceScoresByRaceId?: Map<string, Map<string, HandicapRaceScore>>;
-  echoAggregatesByRaceId?: Map<string, EchoRaceAggregates>;
-  /** ORC fleets: per-race scores carrying the `orc` audit block. */
-  orcRaceScoresByRaceId?: Map<string, Map<string, HandicapRaceScore>>;
-  tcfHistory?: TcfRecord[];
-  circularRedressRaces: number[];
-} {
+): HandicapStandingsResult {
   const {
     raceStarts = [],
     discardThresholds = [],
@@ -2003,141 +2469,32 @@ function calculateHandicapStandings(
   } = opts;
   const codes = codeTableOf(codeScoring);
   const config = deriveProgressiveHandicapConfig(fleet);
-  const isProgressive = config !== null;
   const isNhc = fleet.scoringSystem === 'nhc';
   const isEcho = fleet.scoringSystem === 'echo';
-  // ORC scoring options resolve per race: each start may name the option its
-  // races are scored on — the race committee's call: a wind band, a different
-  // single number, or performance curves — falling back to the fleet's
-  // default. On a time-on-distance option the race's rating map holds
-  // allowances in s/NM instead of TCF multipliers, and the race corrects
-  // against the scratch boat over the start's recorded distance. On a PCS
-  // option the allowances are computed per race at the race's scoring wind
-  // instead of read from the certificate, then corrected the same way.
-  const orcDefaultProfile = fleet.scoringSystem === 'orc' ? orcFleetProfile(fleet) : null;
+  const isOrc = fleet.scoringSystem === 'orc';
+  const orcDefaultProfile = isOrc ? orcFleetProfile(fleet) : null;
 
-  // Build the initial applied-TCF map and emit rejections for missing ratings.
-  // For static fleets this map never changes; for progressive fleets it gets
-  // advanced after every race using phase B's newTcfByCompetitorId. For ORC
-  // fleets it is the map under the fleet's *default* option: a race resolved
-  // to another option builds its own map, and a boat missing that option's
-  // field simply goes unscored in that race rather than being rejected from
-  // the series.
-  const appliedTcfMap = new Map<string, number>();
-  const allRejections: ScoringRejection[] = [];
+  const ratings = resolveFleetRatings(competitors, fleet, config !== null, orcDefaultProfile, startingTcfOverrides, ratingOverrides);
   const raceGaps: RaceScoringGap[] = [];
-  const rejectedIds = new Set<string>();
-  const noTcfReason: ScoringRejection['reason'] = isProgressive ? 'no_starting_tcf' : 'no_rating';
-  for (const c of competitors) {
-    const tcf = isProgressive
-      ? getProgressiveStartingTcf(c, fleet)
-      : orcDefaultProfile
-        // A default computed over the course needs the allowance matrix; the
-        // placeholder 1 never reaches a corrected time — every such race
-        // replaces the map with that race's computed ratings.
-        ? (orcCurveOption(orcDefaultProfile.option)
-            ? (orcPcsRatable(c) ? 1 : null)
-            : orcProfileRating(c, orcDefaultProfile))
-        : getTCF(c, fleet);
-    if (tcf == null) {
-      rejectedIds.add(c.id);
-      allRejections.push({ competitorId: c.id, reason: noTcfReason });
-    } else {
-      appliedTcfMap.set(c.id, tcf);
-    }
-  }
-
-  // Series-initial base ratings, snapshotted before the race loop starts
-  // mutating appliedTcfMap. SWNHC2015's Step 6 realignment anchors to these
-  // (not the carried ratings) so cumulative drift doesn't compound across a
-  // series — see issue #147 §3(b).
-  const baseTcfByCompetitorId = new Map(appliedTcfMap);
-
-  // Sub-series seeding: when a block of races is scored mid-chain, the
-  // applied TCFs start from the carried end-of-previous-block values rather
-  // than the competitors' series-initial ratings. The realignment anchor
-  // above deliberately stays series-initial, so a block-by-block computation
-  // reproduces the whole-series chain exactly.
-  if (isProgressive && startingTcfOverrides) {
-    for (const [competitorId, tcf] of startingTcfOverrides) {
-      if (appliedTcfMap.has(competitorId)) appliedTcfMap.set(competitorId, tcf);
-    }
-  }
-
-  // Per-race rating overrides (mid-series rating change). Static fleets only —
-  // progressive systems recompute the rating every race and ignore them. The
-  // override's field must match the fleet's system; its value is in the field's
-  // own units (see ratingFieldTcf). Indexed raceId →
-  // competitorId → TCF.
-  const overrideField = staticRatingField(fleet.scoringSystem);
-  const overrideTcfByRace = new Map<string, Map<string, number>>();
-  if (overrideField && !isProgressive) {
-    const competitorById = new Map(competitors.map((c) => [c.id, c]));
-    for (const o of ratingOverrides) {
-      if (o.field !== overrideField) continue;
-      const tcf = ratingFieldTcf(overrideField, overrideRatingValue(o, competitorById.get(o.competitorId)));
-      if (tcf == null) continue;
-      if (!overrideTcfByRace.has(o.raceId)) overrideTcfByRace.set(o.raceId, new Map());
-      overrideTcfByRace.get(o.raceId)!.set(o.competitorId, tcf);
-    }
-  }
 
   if (competitors.length === 0 || races.length === 0) {
-    const rated = competitors.filter((c) => !rejectedIds.has(c.id));
+    const rated = competitors.filter((c) => !ratings.rejectedIds.has(c.id));
     return {
       standings: emptyStandings(rated),
-      rejections: allRejections,
+      rejections: ratings.rejections,
       raceGaps,
       ...(isNhc ? { nhcRaceScoresByRaceId: new Map(), nhcAggregatesByRaceId: new Map() } : {}),
       ...(isEcho ? { echoRaceScoresByRaceId: new Map(), echoAggregatesByRaceId: new Map() } : {}),
-      ...(fleet.scoringSystem === 'orc' ? { orcRaceScoresByRaceId: new Map() } : {}),
-      ...(isProgressive ? { tcfHistory: [] } : {}),
+      ...(isOrc ? { orcRaceScoresByRaceId: new Map() } : {}),
+      ...(config ? { tcfHistory: [] } : {}),
       circularRedressRaces: [],
     };
   }
 
-  // Build raceStart lookup: for each race, find the timed start that covers
-  // this fleet. A membership-only start (no gun time) only scopes which fleets
-  // are in the race — it carries no elapsed-time basis, so it's skipped here
-  // and the race falls back to scratch scoring (the no-start branch below).
-  // A start missing the course an ORC option needs is *not* skipped: falling
-  // back would score the race scratch under an ORC fleet's name. It is caught
-  // in the loop below, where nobody is scored and the gap is reported.
-  const startsByRaceId = new Map<string, RaceStart>();
-  // The races this fleet was put in at all, gun or no gun. A race missing from
-  // here isn't waiting for a time — nobody said this fleet sailed it — which is
-  // what separates the deliberate scratch fallback from the gap reported below.
-  const racesWithAStart = new Set<string>();
-  for (const rs of raceStarts) {
-    if (!rs.fleetIds.includes(fleet.id)) continue;
-    racesWithAStart.add(rs.raceId);
-    if (rs.startTime) startsByRaceId.set(rs.raceId, rs);
-  }
-  const racesFleetIsOut = racesFleetIsNotIn(fleet.id, raceStarts);
-
+  const starts = indexRaceStarts(fleet, raceStarts);
   const finishesByRace = groupFinishesByRace(finishesScoredFor(fleet, allFinishes));
-
-  const ratedCompetitors = competitors.filter((c) => !rejectedIds.has(c.id));
-
-  // Per-option rating maps for ORC fleets, built lazily as races resolve
-  // their options (most races share one). The default option's map is the
-  // series map already built above.
-  const orcRatingsByOption = new Map<string, Map<string, number>>();
-  if (orcDefaultProfile && !orcCurveOption(orcDefaultProfile.option)) {
-    orcRatingsByOption.set(orcDefaultProfile.option, appliedTcfMap);
-  }
-  const orcRatingsFor = (profile: OrcProfile): Map<string, number> => {
-    let ratings = orcRatingsByOption.get(profile.option);
-    if (!ratings) {
-      ratings = new Map();
-      for (const c of ratedCompetitors) {
-        const value = orcProfileRating(c, profile);
-        if (value != null) ratings.set(c.id, value);
-      }
-      orcRatingsByOption.set(profile.option, ratings);
-    }
-    return ratings;
-  };
+  const ratedCompetitors = competitors.filter((c) => !ratings.rejectedIds.has(c.id));
+  const orcRatingsFor = orcDefaultProfile ? orcRatingsByOption(ratedCompetitors, orcDefaultProfile, ratings.applied) : null;
 
   // Progressive-system outputs collected across races. NHC and ECHO each
   // get their own per-system maps (HandicapRaceScore.nhc / .echo); the TCF
@@ -2145,8 +2502,8 @@ function calculateHandicapStandings(
   const nhcRaceScoresByRaceId = new Map<string, Map<string, HandicapRaceScore>>();
   const nhcAggregatesByRaceId = new Map<string, NhcRaceAggregates>();
   const echoRaceScoresByRaceId = new Map<string, Map<string, HandicapRaceScore>>();
-  const orcRaceScoresByRaceId = new Map<string, Map<string, HandicapRaceScore>>();
   const echoAggregatesByRaceId = new Map<string, EchoRaceAggregates>();
+  const orcRaceScoresByRaceId = new Map<string, Map<string, HandicapRaceScore>>();
   const tcfHistory: TcfRecord[] = [];
 
   const per = initPerCompetitorSeries(competitors);
@@ -2168,185 +2525,40 @@ function calculateHandicapStandings(
     const raceFinishes = outOfFleet?.size
       ? sheetFinishes.filter((f) => f.competitorId === null || !outOfFleet.has(f.competitorId))
       : sheetFinishes;
-    const raceStart = startsByRaceId.get(race.id);
+    const raceStart = starts.timedStartByRace.get(race.id);
     // A race struck for this fleet scores 0 and — crucially — must not advance
-    // the progressive chain, so Phase B is skipped below (the handicap holds
-    // across the struck race, as if it weren't sailed for this fleet).
+    // the progressive chain, so phase B is skipped (the handicap holds across
+    // the struck race, as if it weren't sailed for this fleet).
     const forcedExcluded = excludedRaceIds?.has(race.id) ?? false;
-    // This fleet is not in the race — the race has starts and none is this
-    // fleet's — so nothing recorded in it is this fleet's result.
-    const fleetNotInRace = racesFleetIsOut.has(race.id);
 
     let scores: Map<string, HandicapRaceScore>;
-    // Reported below, once this race's exclusion for the fleet is known.
-    let orcCourseMissing = false;
-    let orcCourseOption: string | null = null;
-    // Corrected over the course distance, which lap counts can't scale.
-    let correctedOverDistance = false;
+    let corrected: CorrectedRace | null = null;
     if (raceStart) {
-      // Phase A — race scoring (applies to both static and progressive fleets).
-      // For static fleets, apply this race's rating overrides over the base map.
-      const raceOverrides = overrideTcfByRace.get(race.id);
-      let effectiveTcfMap = raceOverrides && raceOverrides.size > 0
-        ? new Map(appliedTcfMap)
-        : appliedTcfMap;
-      if (raceOverrides && effectiveTcfMap !== appliedTcfMap) {
-        for (const [cid, tcf] of raceOverrides) {
-          if (appliedTcfMap.has(cid)) effectiveTcfMap.set(cid, tcf);
-        }
+      corrected = orcRatingsFor
+        ? correctOrcRace(fleet, raceFinishes, ratedCompetitors, raceStart, orcRatingsFor, codeScoring)
+        : correctRaceOnRatings(raceFinishes, ratedCompetitors, raceStart, ratings.applied, ratings.overridesByRace.get(race.id), codeScoring);
+      for (const competitorId of corrected.finishedBeforeStart) {
+        ratings.rejections.push({ competitorId, raceId: race.id, reason: 'finish_before_start' });
       }
-      // The scoring option this race resolves to — the start's, else the
-      // fleet default — decides the whole method for the race. Changing a
-      // start's option re-scores in place; finishes stay put.
-      const orcProfile = orcDefaultProfile ? orcRaceProfile(fleet, raceStart) : null;
-      // The option this race resolved to corrects over a course the start
-      // doesn't carry — the constructed course's legs, or the distance a
-      // time-on-distance or model-course race needs. There is nothing to
-      // correct with, and correcting by some other method would publish a
-      // race scored under rules nobody agreed to, so nobody is scored here
-      // and the standings page says which race is waiting for what.
-      orcCourseMissing = orcProfile != null && !orcStartHasCourse(orcProfile, raceStart);
-      orcCourseOption = orcCourseMissing ? orcProfile!.option : null;
-      const isOrcTod = orcProfile?.kind === 'tod';
-      const isOrcCurve = orcProfile != null && orcCurveOption(orcProfile.option);
-      let todContext: TodCorrectionContext | undefined;
-      let orcCalcById: Map<string, OrcRaceCalc> | undefined;
-      if (orcCourseMissing) {
-        effectiveTcfMap = new Map();
-      } else if (orcProfile && !isOrcCurve) {
-        effectiveTcfMap = orcRatingsFor(orcProfile);
-        if (isOrcTod) todContext = orcCertificateTodContext(raceStart, raceFinishes, effectiveTcfMap);
-      }
-      if (isOrcCurve && !orcCourseMissing) {
-        const computed = computeOrcCourseRace(
-          ratedCompetitors,
-          raceStart,
-          raceFinishes,
-          orcProfile!,
-        );
-        if (computed) {
-          effectiveTcfMap = computed.ratingByCompetitorId;
-          todContext = computed.todContext;
-          orcCalcById = computed.calcByCompetitorId;
-        } else {
-          // No usable course inputs after all — score nobody rather than run
-          // the placeholder ratings through a time-on-time correction.
-          effectiveTcfMap = new Map();
-        }
-      }
-      correctedOverDistance = todContext != null;
-      const phaseA = calculateHandicapRaceScores(raceFinishes, ratedCompetitors, raceStart, effectiveTcfMap, codeScoring, todContext);
-      let raceScores = phaseA.scores;
-      for (const competitorId of phaseA.finishedBeforeStart) {
-        allRejections.push({ competitorId, raceId: race.id, reason: 'finish_before_start' });
-      }
-
-      // Attach the ORC audit block on every ORC race: the option that scored
-      // it, plus the correction ingredients — the PCS computation's per-boat
-      // calc or the plain time-on-distance ingredients — so published tables
-      // can name the method per race.
-      if (orcProfile) {
-        const ctx = todContext;
-        const merged = new Map<string, HandicapRaceScore>();
-        for (const [cid, s] of raceScores) {
-          const calc: OrcRaceCalc =
-            orcCalcById?.get(cid) ??
-            (ctx && s.tcfApplied != null
-              ? {
-                  option: orcProfile.option,
-                  todApplied: s.tcfApplied,
-                  scratchTod: ctx.scratchTod,
-                  distanceNm: ctx.distanceNm,
-                }
-              : { option: orcProfile.option });
-          merged.set(cid, { ...s, orc: calc });
-        }
-        raceScores = merged;
-        orcRaceScoresByRaceId.set(race.id, raceScores);
-      }
-
-      // Phase B — handicap adjustment (progressive fleets only). Skipped for a
-      // struck race so its results never update the chain.
+      scores = corrected.scores;
+      if (isOrc) orcRaceScoresByRaceId.set(race.id, scores);
       if (config && !forcedExcluded) {
-        const phaseB = calculateHandicapAdjustment(raceScores, config, baseTcfByCompetitorId);
-
-        // Merge phase-B outputs back into the per-boat scores: newTcf for
-        // every competitor; per-finisher intermediates copied into the
-        // per-system display field (`nhc` for NHC fleets, `echo` for ECHO).
-        // The engine produces NhcRaceCalc when outlier.strategy === 'reduce-alpha'
-        // and EchoRaceCalc otherwise; isNhc/isEcho is derived from the same
-        // config so the cast is safe.
-        const merged = new Map<string, HandicapRaceScore>();
-        for (const [cid, s] of raceScores) {
-          const newTcf = phaseB.newTcfByCompetitorId.get(cid) ?? s.tcfApplied;
-          const calc = phaseB.perFinisherCalc.get(cid);
-          merged.set(cid, {
-            ...s,
-            newTcf,
-            ...(calc && isNhc ? { nhc: calc as NhcRaceCalc } : {}),
-            ...(calc && isEcho ? { echo: calc as EchoRaceCalc } : {}),
-          });
-        }
-        raceScores = merged;
-
+        const advanced = advanceProgressiveRatings(race.id, fleet, scores, config, ratings, tcfHistory);
+        scores = advanced.scores;
         if (isNhc) {
-          nhcRaceScoresByRaceId.set(race.id, raceScores);
-          nhcAggregatesByRaceId.set(race.id, phaseB.aggregates as NhcRaceAggregates);
+          nhcRaceScoresByRaceId.set(race.id, scores);
+          nhcAggregatesByRaceId.set(race.id, advanced.aggregates as NhcRaceAggregates);
         } else if (isEcho) {
-          echoRaceScoresByRaceId.set(race.id, raceScores);
-          echoAggregatesByRaceId.set(race.id, phaseB.aggregates as EchoRaceAggregates);
-        }
-
-        // Audit trail: one record per (race, competitor) covering both
-        // finishers and non-finishers (so an absent Finish row still leaves
-        // a TCF history entry).
-        for (const [cid, newTcf] of phaseB.newTcfByCompetitorId) {
-          const tcfApplied = appliedTcfMap.get(cid)!;
-          tcfHistory.push({
-            id: `${race.id}-${cid}-${fleet.id}`,
-            raceId: race.id,
-            competitorId: cid,
-            fleetId: fleet.id,
-            tcfApplied,
-            newTcf,
-          });
-          appliedTcfMap.set(cid, newTcf);
+          echoRaceScoresByRaceId.set(race.id, scores);
+          echoAggregatesByRaceId.set(race.id, advanced.aggregates as EchoRaceAggregates);
         }
       }
-
-      scores = raceScores;
     } else {
-      // No start recorded yet — fall back to scratch scoring. Nothing was
-      // corrected, so the handicap fields are empty rather than absent: the
-      // publishing path reads them per cell and a blank rating column is the
-      // page saying this race wasn't corrected.
-      const scratchScores = calculateRaceScores(
-        raceFinishes,
-        competitors,
-        codeScoring,
-        fleet.id,
-        startKeyResolver(withRaceFleets(competitors, race), raceStarts.filter((rs) => rs.raceId === race.id)),
-      );
-      scores = new Map(
-        [...scratchScores.entries()].map(([id, s]) => [
-          id,
-          {
-            competitorId: id,
-            points: s.points,
-            place: s.place,
-            rank: s.rank,
-            resultCode: s.resultCode,
-            elapsedTime: null,
-            correctedTime: null,
-            tcfApplied: null,
-            newTcf: null,
-          },
-        ]),
-      );
+      scores = scoreRaceWithoutStart(race, raceFinishes, competitors, fleet, raceStarts, codeScoring);
     }
 
     // Phase B records the progressive scores for the races it ran on. Record
-    // what the other races scored too: a race Phase B skipped — no gun to
+    // what the other races scored too: a race phase B skipped — no gun to
     // correct against, or struck for this fleet — is still a scored column in
     // the standings, and the publishing path reads these maps for its per-race
     // detail. A race missing from them publishes a summary column whose points
@@ -2354,107 +2566,12 @@ function calculateHandicapStandings(
     if (isNhc && !nhcRaceScoresByRaceId.has(race.id)) nhcRaceScoresByRaceId.set(race.id, scores);
     if (isEcho && !echoRaceScoresByRaceId.has(race.id)) echoRaceScoresByRaceId.set(race.id, scores);
 
-    // `raceFinishes` here is the whole sheet; `fleetRaceFinishes` is this
-    // fleet (issue #129 — see computeRaceExclusion).
     const fleetRaceFinishes = raceFinishes.filter((f) => f.competitorId !== null && fleetCompetitorIds.has(f.competitorId));
-    raceExcluded[raceIdx] =
-      computeRaceExclusion(sheetFinishes, fleetRaceFinishes, codes) || forcedExcluded || fleetNotInRace;
-
-    // Nobody in this race is scored: the option it resolved to corrects over a
-    // course the start doesn't carry.
-    //
-    // Two of this fleet's races have nothing to say about a course, and they
-    // are not the same as each other. A race the fleet sat out while others
-    // sailed it is settled — the course would change nothing for them, and
-    // naming it sends the scorer after a course that is holding nothing up.
-    // A race struck for the fleet is settled the same way. But a race with
-    // nothing entered in it at all is not settled, it is unstarted work: the
-    // scorer has laid a start and not yet a course, and that is precisely when
-    // being told so is worth something.
-    //
-    // A reported race is then excluded, like a race nobody finished. Left to
-    // score, every boat in it takes a DNC — boats that started, sailed and
-    // crossed the line carrying the code for not coming to the start, in a
-    // race the scorer is still assembling. A race waiting for its course
-    // hasn't been scored yet; that is what the standings should say, and
-    // `raceNotScored` is what tells the page to say it in those words rather
-    // than "nobody finished".
-    const fleetSatOutAHeldRace = raceExcluded[raceIdx] && raceWasHeld(sheetFinishes);
-    if (orcCourseMissing && !forcedExcluded && !fleetSatOutAHeldRace) {
-      raceGaps.push({
-        raceId: race.id,
-        fleetId: fleet.id,
-        reason: 'orc_course_missing',
-        ...(orcCourseOption ? { option: orcCourseOption } : {}),
-      });
-      raceNotScored[raceIdx] = true;
-      raceExcluded[raceIdx] = true;
-    }
-
-    // The race has starts and none of them is this fleet's, so the race is not
-    // this fleet's and nothing recorded in it scored. Worth saying: the fleet
-    // may genuinely have sat the race out, or the scorer may have added it
-    // after the starts were laid and never put it in one, and only they can
-    // tell the two apart. Reported whether or not anything was recorded —
-    // that a race scores nothing here is exactly the news.
-    if (racesFleetIsOut.has(race.id)) {
-      raceGaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'fleet_not_in_race' });
-    } else if (!racesWithAStart.has(race.id) && !raceExcluded[raceIdx]) {
-      // The race has no starts at all, so every fleet is implied to be in it
-      // and it falls back to scratch: the scores just built are finishing
-      // order carrying a rating system's name. Corrected times are what the
-      // fleet exists to publish and a standings table looks the same either
-      // way, so say so rather than let it pass for scored. A race that
-      // doesn't count for the fleet — not held, or all-DNC, or struck — says
-      // nothing about starts and is left alone.
-      raceGaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'fleet_not_in_start' });
-    }
-
-    // Boats in this fleet sailed different numbers of laps, but the race was
-    // corrected over the course distance, which has no lap to scale by.
-    if (correctedOverDistance && !raceExcluded[raceIdx] && lapsDiffer(finishedRows(fleetRaceFinishes))) {
-      raceGaps.push({ raceId: race.id, fleetId: fleet.id, reason: 'laps_not_applied' });
-    }
-
-    // Scoring penalties (ZFP/SCP/DPI) apply to finishers in handicap fleets
-    // too, never worse than this race's DNF score. High point's n is the
-    // fleet's scored boats with a result that counts toward it.
-    const penaltyFleetSize = codes.highPoint
-      ? [...scores.values()].filter((sc) => (sc.resultCode === null ? sc.place != null : codes.countsInFleetSize(sc.resultCode))).length
-      : undefined;
-    const penaltyCap = codes.dnfPoints({
-      entries: competitors.length,
-      startingArea: startingAreaCount(fleetRaceFinishes, codes),
-      finishers: [...scores.values()].filter((sc) => sc.place != null).length,
-      fleetSize: penaltyFleetSize,
-    });
-    const finishMap = new Map(fleetRaceFinishes.map((f) => [f.competitorId as string, f]));
-
-    for (const competitor of competitors) {
-      if (rejectedIds.has(competitor.id)) continue; // excluded from scoring
-      const score = scores.get(competitor.id);
-      const rawPoints = score?.points ?? codes.missingPoints({ entries: competitors.length, startingArea: 0, finishers: 0 });
-      const finish = finishMap.get(competitor.id);
-      const isFinisher = score?.place != null;
-      const points = isFinisher ? applyScoringPenalty(rawPoints, finish, penaltyCap, fleet.id, codes, penaltyFleetSize) : rawPoints;
-      // Not in the fleet for the race: it scores what a boat that didn't come
-      // to the start scores, carrying no code.
-      const out = outOfFleet?.has(competitor.id) ?? false;
-      per.racePoints.get(competitor.id)!.push(raceExcluded[raceIdx] ? 0 : points);
-      per.raceRanks.get(competitor.id)!.push(raceExcluded[raceIdx] ? null : (score?.rank ?? null));
-      per.raceNotInFleet.get(competitor.id)!.push(out);
-      // Nothing is scored in a race that isn't scored yet, and that includes
-      // the codes: the boats in it finished, and the DNC an unscored boat
-      // otherwise takes would say they never started.
-      per.raceCodes.get(competitor.id)!.push(
-        raceNotScored[raceIdx] || out ? null : (score !== undefined ? score.resultCode : 'DNC'),
-      );
-      per.racePenaltyCodes.get(competitor.id)!.push(isFinisher ? (finish?.penaltyCode ?? null) : null);
-      per.racePenaltyOverrides.get(competitor.id)!.push(isFinisher ? (finish?.penaltyOverride ?? null) : null);
-      per.racePenaltyLabels.get(competitor.id)!.push(isFinisher ? (finish?.penaltyLabel ?? null) : null);
-      per.racePenaltyInPoints.get(competitor.id)!.push(isFinisher && !!finish?.penaltyInPoints);
-      per.raceRedressFlags.get(competitor.id)!.push(false);
-    }
+    const settled = settleHandicapRace(race, fleet, sheetFinishes, fleetRaceFinishes, codes, starts, forcedExcluded, corrected);
+    raceExcluded[raceIdx] = settled.excluded;
+    raceNotScored[raceIdx] = settled.notScored;
+    raceGaps.push(...settled.gaps);
+    recordHandicapRace(per, competitors, ratings.rejectedIds, fleet, scores, fleetRaceFinishes, outOfFleet, settled, codes);
   }
 
   const { discardCount, redressDiscardAllowance } = computeDiscardCounts(
@@ -2470,7 +2587,7 @@ function calculateHandicapStandings(
     races,
     finishesByRace,
     eligible: (competitorId, raceId) =>
-      fleetCompetitorIds.has(competitorId) && !rejectedIds.has(competitorId) && !notInFleet?.get(raceId)?.has(competitorId),
+      fleetCompetitorIds.has(competitorId) && !ratings.rejectedIds.has(competitorId) && !notInFleet?.get(raceId)?.has(competitorId),
     per,
     raceExcluded,
     fallbackPoints: codes.missingPoints({ entries: competitors.length, startingArea: 0, finishers: 0 }),
@@ -2484,12 +2601,12 @@ function calculateHandicapStandings(
 
   return {
     standings,
-    rejections: allRejections,
+    rejections: ratings.rejections,
     raceGaps,
     ...(isNhc ? { nhcRaceScoresByRaceId, nhcAggregatesByRaceId } : {}),
     ...(isEcho ? { echoRaceScoresByRaceId, echoAggregatesByRaceId } : {}),
-    ...(fleet.scoringSystem === 'orc' ? { orcRaceScoresByRaceId } : {}),
-    ...(isProgressive ? { tcfHistory } : {}),
+    ...(isOrc ? { orcRaceScoresByRaceId } : {}),
+    ...(config ? { tcfHistory } : {}),
     circularRedressRaces,
   };
 }
@@ -2501,6 +2618,9 @@ export interface FleetStandingsEntry {
   rejections: ScoringRejection[];
   /** Races this fleet cannot score under the option they resolved to. */
   raceGaps: RaceScoringGap[];
+  // Progressive-only outputs. NHC fleets populate the nhc* fields; ECHO
+  // fleets populate the echo* fields. The TCF history is shared (same
+  // record shape, fleetId disambiguates).
   nhcRaceScoresByRaceId?: Map<string, Map<string, HandicapRaceScore>>;
   nhcAggregatesByRaceId?: Map<string, NhcRaceAggregates>;
   echoRaceScoresByRaceId?: Map<string, Map<string, HandicapRaceScore>>;
