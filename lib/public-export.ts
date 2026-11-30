@@ -1,4 +1,4 @@
-import { ratingFieldSchema } from './validation/race-rating-override';
+
 import type {
   FinishRecording,
   ResultCode,
@@ -13,25 +13,17 @@ import type {
   CompetitorFieldKey,
   MultiPersonFieldKey,
   PrimaryPersonLabel,
-  Finish,
   FinishTrackData,
-  Fleet,
-  IrcCertRecord,
   SubdivisionAxis,
   CustomField,
   ResultsColumn,
   LogoDefaults,
   Series,
   SeriesSponsor,
-  Prize,
   OfficialRole,
   RaceConditions,
   RaceDiscardPolicy,
-  Race,
-  RaceFleetChange,
-  RaceOfficial,
   RaceRatingOverride,
-  RaceStartCourse,
   RatingField,
 } from './types';
 import type {
@@ -47,20 +39,8 @@ import type {
 import { upgradeCourseLibrary } from './course-library-upgrade';
 import { upgradeDncRule } from './dnc-rule-upgrade';
 import { instanceTimeZone } from './instance-time-zone';
-import { orcCertFromSummary, orcCertSummary } from './orc-certificate';
-import { withoutPrizes } from './prizes';
-import { hasConditions } from './race-conditions';
-import {
-  OFFICIAL_CUSTOM_ROLE_MAX_LENGTH,
-  isOfficialRole,
-  tidyOfficials,
-} from './race-officials';
-import { calculateRaceScores, startKeyResolver, type FleetStandingsEntry } from './scoring';
+import { type FleetStandingsEntry } from './scoring';
 import { scoreSeriesSnapshot } from './scoring-series';
-import { seriesCodeTable } from './scoring-codes';
-import { tidySponsors } from './series-sponsors';
-import { pointsSystemFields } from './high-point';
-import { customFieldValues, publishedCustomFields } from './results-columns';
 import { loadSeriesSnapshot, type SeriesSnapshot } from './series-snapshot';
 import type { SeriesFileSplitRound } from './series-file';
 import { RefusedSettingError } from './refused-setting-error';
@@ -72,24 +52,32 @@ import {
   upgradeSplitFleetCarry,
 } from './split-fleet-config-upgrade';
 import {
-  assembleSplitFleetData,
-  splitFleetStandings,
   type RenderSplitRound,
   type SplitFleetConfig,
-  type SplitStandingRow,
 } from './split-fleets';
-import {
-  defaultEnabledCompetitorFields,
-  formatPrimaryNames,
-  DEFAULT_PRIMARY_PERSON_LABEL,
-} from './competitor-fields';
 import { disambiguateSeriesName } from './series-name';
+import { exportRefs, mintImportIds } from './public-export/context';
+import { exportSeries, importSeries } from './public-export/series';
+import { exportFleet, importFleet } from './public-export/fleets';
+import { competitorCarry, exportCompetitor, importCompetitor } from './public-export/competitors';
+import { exportRace, importRace, importRatingOverrides, importStarts } from './public-export/races';
+import { exportRaceFinishes, importRaceFinishes } from './public-export/finishes';
+import { exportSubSeries, importSubSeries, subSeriesNamesByRace } from './public-export/sub-series';
+import { exportSplitFleets, importSplitFleets } from './public-export/split-fleets';
+import { exportStandings, progressiveWorking } from './public-export/standings';
 
 // ---- Public export type ----
 //
 // A stripped-down, public-facing snapshot of a series. Intentionally excludes all
 // scorer-private fields: ftpServerId, ftpHost, ftpPath, ftpPaths, ftpPagesExcluded, and all internal UUIDs
 // (competitors are keyed by sailNumber instead).
+//
+// This module holds the format and the two entry points,
+// buildPublicExportFromSnapshot and importPublicExport. Each entity's export
+// and import sit side by side in lib/public-export/ — series, prizes,
+// officials, fleets, competitors, races (with their starts), finishes,
+// sub-series and split fleets — reading the series' ids as the export's
+// names, numbers and refs, and back, through public-export/context.ts.
 
 /** Start sequence group as it appears in the public export. Refers to fleets
  *  by name rather than by internal UUID (mirroring how `races[].starts` does).
@@ -135,53 +123,6 @@ export interface ExportRatingOverride {
   field: RatingField;
   value: number;
   certificate?: 'secondary';
-}
-
-/**
- * A team as the export carries it, or nothing at all.
- *
- * Returns a spreadable fragment rather than an array so that "not published"
- * and "nobody named" produce the same output: an absent key. Unnamed rows are
- * dropped, and ids with them — the export's identity is portable, and an
- * importer mints fresh ones.
- */
-function exportOfficials(
-  officials: RaceOfficial[] | undefined,
-  publish: boolean,
-): { officials?: ExportOfficial[] } {
-  if (!publish) return {};
-  const named = tidyOfficials(officials).map((o) => ({
-    role: o.role,
-    name: o.name,
-    ...(o.customRole ? { customRole: o.customRole } : {}),
-  }));
-  return named.length > 0 ? { officials: named } : {};
-}
-
-/**
- * A team read back off an export, with fresh ids.
- *
- * An unrecognised role is dropped rather than coerced: the vocabulary is
- * fixed, so a role this build doesn't know is either a newer build's or
- * corrupt, and inventing a substitute would misattribute a real person's job.
- * A written-out role travels as the text it is, capped like any other
- * imported string.
- */
-function importOfficials(
-  officials: ExportOfficial[] | undefined,
-  newId: () => string,
-): { officials?: RaceOfficial[] } {
-  const rebuilt = (officials ?? [])
-    .filter((o) => isOfficialRole(o.role) && o.name.trim() !== '')
-    .map((o) => ({
-      id: newId(),
-      role: o.role,
-      name: o.name,
-      ...(o.role === 'other' && o.customRole?.trim()
-        ? { customRole: o.customRole.trim().slice(0, OFFICIAL_CUSTOM_ROLE_MAX_LENGTH) }
-        : {}),
-    }));
-  return rebuilt.length > 0 ? { officials: rebuilt } : {};
 }
 
 /** A prize clause as it appears in the public export (#240). Fleet clauses
@@ -952,53 +893,6 @@ export interface ImportRepos extends ExportRepos {
   listSeriesNames(opts?: { excludeId?: string }): Promise<string[]>;
 }
 
-/**
- * Fleet id → the name the export refers to it by: the fleet's own, suffixed
- * "(2)", "(3)" … where a series holds more than one fleet of that name. The
- * suffix is an export-local disambiguation, never the scorer's name for the
- * fleet — `fleets[].label` carries that whenever the two differ.
- */
-function uniqueFleetNames(fleets: Fleet[]): Map<string, string> {
-  const taken = new Set<string>();
-  const byId = new Map<string, string>();
-  for (const fleet of fleets) {
-    let name = fleet.name;
-    for (let n = 2; taken.has(name); n++) name = `${fleet.name} (${n})`;
-    taken.add(name);
-    byId.set(fleet.id, name);
-  }
-  return byId;
-}
-
-/** Where an IRC rating came from, as the export carries it: the certificate
- *  number, and the listing it was read off with that listing's date. Enough
- *  for a reader to go and check the figure themselves; the rest of the stored
- *  record is the scorer's audit trail and stays in the app. */
-function exportIrcCert(
-  cert: IrcCertRecord,
-): { certNumber?: string; source?: string; sourceUpdatedAt?: string } {
-  return {
-    ...(cert.certNumber ? { certNumber: cert.certNumber } : {}),
-    ...(cert.source ? { source: cert.source } : {}),
-    ...(cert.sourceUpdatedAt ? { sourceUpdatedAt: cert.sourceUpdatedAt } : {}),
-  };
-}
-
-/** A start's course as the export carries it. */
-function exportStartCourse(
-  course: RaceStartCourse,
-): NonNullable<PublicSeriesExport['races'][number]['starts'][number]['course']> {
-  return {
-    name: course.name,
-    ...(course.legs?.length ? { legs: course.legs } : {}),
-    ...(course.anchor ? { anchor: { lat: course.anchor.lat, lng: course.anchor.lng } } : {}),
-    ...(course.north === 'magnetic' ? { north: 'magnetic' as const } : {}),
-    ...(course.windDirectionDeg != null ? { windDirectionDeg: course.windDirectionDeg } : {}),
-    ...(course.windSpeedKts != null ? { windSpeedKts: course.windSpeedKts } : {}),
-    ...(course.legsEdited ? { legsEdited: true } : {}),
-  };
-}
-
 export async function buildPublicExport(
   seriesId: string,
   repos: ExportRepos,
@@ -1008,85 +902,6 @@ export async function buildPublicExport(
   snapshot.series = await resolveSeriesLogoDefaults(snapshot.series, repos.logoRepo);
   const splitFleets = (await repos.splitFleets?.get(seriesId)) ?? undefined;
   return buildPublicExportFromSnapshot(snapshot, { splitFleets });
-}
-
-/** The additive penalty codes, which a split-fleet cell carries in the same
- *  field as a result code but the export keeps in a column of its own. */
-const PENALTY_CODES: ReadonlySet<string> = new Set<PenaltyCode>(['ZFP', 'SCP', 'DPI']);
-
-/**
- * A championship's standings in the export's row shape: one ranking across
- * the fleets, the per-race arrays positional against `races`.
- *
- * The split engine scores a boat cell by cell — one per stage race her fleet
- * sailed — rather than a full row per race, so a race she was not in has no
- * cell and reads here as excluded, at 0 points, exactly like a score the
- * format puts out of her total. What is left over is the carry: the
- * qualifying position carried into the final series, and the medal boats'
- * compressed opening score, neither of which belongs to a race. Those travel
- * as `carriedPoints`, which keeps the row's arithmetic checkable —
- * `sum(racePoints where not raceExcluded) + carriedPoints === totalPoints`.
- */
-function championshipStandingRows(
-  rows: SplitStandingRow[],
-  races: Race[],
-  finishes: Finish[],
-): PublicSeriesExport['standings'][number]['rows'] {
-  const finishKey = (raceId: string, competitorId: string) => `${raceId}\u0000${competitorId}`;
-  const finishByRaceAndBoat = new Map(
-    finishes
-      .filter((f) => f.competitorId)
-      .map((f) => [finishKey(f.raceId, f.competitorId!), f] as const),
-  );
-  return rows.map((row) => {
-    const cellByRace = new Map(row.cells.filter((c) => c.raceId).map((c) => [c.raceId, c] as const));
-    const racePoints: number[] = [];
-    const raceCodes: (ResultCode | null)[] = [];
-    const raceDiscards: boolean[] = [];
-    const racePenaltyCodes: (PenaltyCode | null)[] = [];
-    const racePenaltyOverrides: (number | null)[] = [];
-    const racePenaltyInPoints: boolean[] = [];
-    const raceNonDiscardable: boolean[] = [];
-    const raceRedressFlags: boolean[] = [];
-    const raceExcluded: boolean[] = [];
-    for (const race of races) {
-      const cell = cellByRace.get(race.id);
-      const counts = !!cell && cell.counts;
-      const code = cell?.code ?? null;
-      const penalty = code && PENALTY_CODES.has(code) ? (code as PenaltyCode) : null;
-      racePoints.push(counts ? cell.points : 0);
-      raceCodes.push(penalty ? null : (code as ResultCode | null));
-      raceDiscards.push(counts && cell.discarded);
-      racePenaltyCodes.push(penalty);
-      const finish = finishByRaceAndBoat.get(finishKey(race.id, row.competitor.id));
-      racePenaltyOverrides.push(finish?.penaltyOverride ?? null);
-      racePenaltyInPoints.push(!!penalty && !!finish?.penaltyInPoints);
-      raceNonDiscardable.push(!!cell && !cell.discardable);
-      raceRedressFlags.push(code === 'RDG');
-      raceExcluded.push(!counts);
-    }
-    const carried = row.cells.filter((c) => c.counts && c.carriedTransform);
-    return {
-      rank: row.rank,
-      sailNumber: row.competitor.sailNumber,
-      name: formatPrimaryNames(row.competitor.names),
-      racePoints,
-      raceCodes,
-      raceDiscards,
-      racePenaltyCodes,
-      racePenaltyOverrides,
-      ...(racePenaltyInPoints.some(Boolean) ? { racePenaltyInPoints } : {}),
-      raceNonDiscardable,
-      raceRedressFlags,
-      raceExcluded,
-      ...(carried.length > 0
-        ? { carriedPoints: carried.reduce((sum, c) => sum + c.points, 0) }
-        : {}),
-      totalPoints: row.total,
-      netPoints: row.net,
-      ...(row.unranked ? { unranked: true as const } : {}),
-    };
-  });
 }
 
 /**
@@ -1126,37 +941,8 @@ export function buildPublicExportFromSnapshot(
   // Same shape of opt-in for track data: leaving it out of the embedded
   // export is what "not published" means for the captured record.
   const publishTrackData = series.publishTrackData === true;
-  // v2 carry rule for competitor fields: a column the series does not
-  // display travels only when something published still reads it. Scoring
-  // and rating inputs always travel — a re-import must score the race the
-  // same way — a prize clause keeps the field it selects on, and a
-  // split-fleet series keeps its seeding record (`seed`/`initialFleet`),
-  // without which its assignments are unexplainable.
-  const enabledFields = new Set<CompetitorFieldKey>(
-    series.enabledCompetitorFields ?? defaultEnabledCompetitorFields(),
-  );
-  const prizeClauseKinds = new Set(
-    (series.prizes ?? []).flatMap((p) => p.clauses.map((c) => c.kind)),
-  );
   const splitFleet = allRaceStarts.some((rs) => rs.stage != null);
-  const carry = (field: CompetitorFieldKey) => enabledFields.has(field);
-  const carryClub = carry('club') || prizeClauseKinds.has('club');
-  const carryGender = carry('gender') || prizeClauseKinds.has('gender');
-  const carryNationality = carry('nationality') || prizeClauseKinds.has('nationality');
-  const carrySubdivisions = carry('subdivision') || prizeClauseKinds.has('axis');
-  // A custom field leaves the app only as a column.
-  const publishedFields = publishedCustomFields(series);
-  const carrySeed = carry('seed') || splitFleet;
-  const carryInitialFleet = carry('initialFleet') || splitFleet;
-  const competitorById = new Map(competitors.map((c) => [c.id, c]));
-  const subSeriesNamesByRaceId = new Map<string, string[]>();
-  for (const ss of subSeries) {
-    for (const rid of ss.raceIds) {
-      const list = subSeriesNamesByRaceId.get(rid) ?? [];
-      list.push(ss.name);
-      subSeriesNamesByRaceId.set(rid, list);
-    }
-  }
+  const carry = competitorCarry(series, splitFleet);
 
   // A championship is scored by the split-fleet engine, and the data file
   // published beside a page has to be the data behind that page (ADR-012).
@@ -1173,618 +959,67 @@ export function buildPublicExportFromSnapshot(
     : (opts?.fleetStandings ??
       scoreSeriesSnapshot(snapshot).fleetStandings);
 
-  // Fleets are referred to by name throughout the export — the portable
-  // identity, since internal UUIDs are not carried. A split-fleet
-  // championship breaks the assumption that a name names one fleet: it mints
-  // a fresh set of fleets each assignment round and reuses the labels, so a
-  // series can hold two fleets called Yellow, with different boats in them.
-  // Collapsing those on import destroys the reassignment, and with it the
-  // standings. So names are made unique within the export and the fleet
-  // carries its real one alongside, for an importer to restore.
-  const fleetNameById = uniqueFleetNames(fleets);
-  const sailNumberById = new Map(competitors.map((c) => [c.id, c.sailNumber]));
-  // The export's own competitor identity: a sail number need not name one
-  // boat (two fleets may share it, and a supplied-boat championship's entries
-  // carry an entry number beside the boats they are drawn), so everything
-  // that points at a competitor — finishes, round overrides, sub-series pins —
-  // points at her `ref` from v6.
-  const refById = new Map(competitors.map((c, i) => [c.id, String(i + 1)]));
-  // A boat's fleet names, in the series' own fleet order rather than in the
-  // order its membership happened to be written — so the JSON agrees with the
-  // published page beside it, and two boats in the same fleets export the same
-  // bytes. An id no fleet answers to is kept verbatim (the importer matches on
-  // it) and sorts last, having no order of its own.
-  const fleetOrderById = new Map(fleets.map((f) => [f.id, f]));
-  // A race's fleet changes, by competitor ref and fleet name. A boat or
-  // fleet that no longer exists leaves nothing to export.
-  const exportFleetChanges = (changes: Race['fleetChanges']): ExportFleetChange[] =>
-    (changes ?? []).flatMap((c) => {
-      const ref = refById.get(c.competitorId);
-      if (!ref) return [];
-      const names = (ids: string[] | undefined) =>
-        (ids ?? []).map((id) => fleetNameById.get(id)).filter((n): n is string => n != null);
-      const add = names(c.add);
-      const drop = names(c.drop);
-      if (add.length === 0 && drop.length === 0) return [];
-      return [{
-        competitorRef: ref,
-        sailNumber: sailNumberById.get(c.competitorId)!,
-        ...(add.length > 0 ? { add } : {}),
-        ...(drop.length > 0 ? { drop } : {}),
-      }];
-    });
-  // A race's rating overrides, by competitor ref, in entry-list order so two
-  // writes of the same series give the same bytes. A boat no longer in the
-  // series leaves nothing to export.
+  const refs = exportRefs(snapshot);
+  const isSingleDefault = fleets.length <= 1 && fleets[0]?.name === 'Default';
+  const working = progressiveWorking(fleetStandings, refs, isSingleDefault);
+  const subSeriesNames = subSeriesNamesByRace(subSeries);
   const overridesByRaceId = new Map<string, RaceRatingOverride[]>();
   for (const o of allRatingOverrides) {
-    if (!refById.has(o.competitorId)) continue;
     const list = overridesByRaceId.get(o.raceId) ?? [];
     list.push(o);
     overridesByRaceId.set(o.raceId, list);
   }
-  const exportRatingOverrides = (raceId: string): ExportRatingOverride[] =>
-    (overridesByRaceId.get(raceId) ?? [])
-      .map((o) => ({
-        competitorRef: refById.get(o.competitorId)!,
-        sailNumber: sailNumberById.get(o.competitorId)!,
-        field: o.field,
-        value: o.value,
-        ...(o.certificate === 'secondary' ? { certificate: 'secondary' as const } : {}),
-      }))
-      .sort((a, b) => Number(a.competitorRef) - Number(b.competitorRef) || a.field.localeCompare(b.field));
-  const exportedFleetNames = (fleetIds: readonly string[]): string[] =>
-    [...fleetIds]
-      .sort((a, b) => {
-        const fa = fleetOrderById.get(a);
-        const fb = fleetOrderById.get(b);
-        if (!fa || !fb) return (fa ? 0 : 1) - (fb ? 0 : 1);
-        return fa.displayOrder - fb.displayOrder || fa.name.localeCompare(fb.name);
-      })
-      .map((id) => fleetNameById.get(id) ?? id);
-
-  // Per-fleet point maps (per-fleet RDG / DPI) are stored internally keyed by
-  // fleetId, but the export's portable identity is the fleet name — so re-key
-  // them to names here. importPublicExport reverses this against freshly-minted
-  // fleet ids.
-  const perFleetByName = (m: Record<string, number>): Record<string, number> =>
-    Object.fromEntries(
-      Object.entries(m).map(([fleetId, v]) => [fleetNameById.get(fleetId) ?? fleetId, v]),
-    );
-
-  const isSingleDefault = fleets.length <= 1 && fleets[0]?.name === 'Default';
-
-  // For each NHC fleet, index per-race scores + aggregates by raceId for fast lookup below.
-  const nhcByFleetByRaceId = new Map<string, Map<string, NhcRaceFleetExport>>();
-  for (const fr of fleetStandings) {
-    if (!fr.nhcRaceScoresByRaceId || !fr.nhcAggregatesByRaceId) continue;
-    const fleetName = isSingleDefault ? 'Default' : fr.fleet.name;
-    for (const [raceId, scores] of fr.nhcRaceScoresByRaceId) {
-      const agg = fr.nhcAggregatesByRaceId.get(raceId);
-      if (!agg) continue;
-      const rows = [...scores.entries()]
-        .filter(([, s]) => s.tcfApplied != null && s.newTcf != null)
-        .map(([cid, s]) => ({
-          sailNumber: sailNumberById.get(cid) ?? cid,
-          tcfApplied: s.tcfApplied!,
-          newTcf: s.newTcf!,
-          ...(s.nhc ? {
-            fairTcf: s.nhc.fairTcf,
-            compScore: s.nhc.compScore,
-            isExtreme: s.nhc.isExtreme,
-            ...(s.nhc.extremeDirection ? { extremeDirection: s.nhc.extremeDirection } : {}),
-            alphaApplied: s.nhc.alphaApplied,
-            provisionalTcf: s.nhc.provisionalTcf,
-            adjustment: s.nhc.adjustment,
-          } : {}),
-        }));
-      const entry: NhcRaceFleetExport = {
-        finisherCount: agg.finisherCount,
-        ctAvgSecs: agg.ctAvg,
-        meanTcf: agg.meanTcf,
-        p50: agg.p50,
-        w51: agg.w51,
-        sMean: agg.sMean,
-        sStdev: agg.sStdev,
-        sHi: agg.sHi,
-        sLo: agg.sLo,
-        extremeCount: agg.extremeCount,
-        realignmentFactor: agg.realignmentFactor,
-        updateSuppressed: agg.updateSuppressed,
-        minFinishers: agg.minFinishers,
-        rows,
-      };
-      const byFleet = nhcByFleetByRaceId.get(raceId) ?? new Map();
-      byFleet.set(fleetName, entry);
-      nhcByFleetByRaceId.set(raceId, byFleet);
-    }
-  }
-
-  // Same indexing for ECHO fleets.
-  const echoByFleetByRaceId = new Map<string, Map<string, EchoRaceFleetExport>>();
-  for (const fr of fleetStandings) {
-    if (!fr.echoRaceScoresByRaceId || !fr.echoAggregatesByRaceId) continue;
-    const fleetName = isSingleDefault ? 'Default' : fr.fleet.name;
-    for (const [raceId, scores] of fr.echoRaceScoresByRaceId) {
-      const agg = fr.echoAggregatesByRaceId.get(raceId);
-      if (!agg) continue;
-      const rows = [...scores.entries()]
-        .filter(([, s]) => s.tcfApplied != null && s.newTcf != null)
-        .map(([cid, s]) => ({
-          sailNumber: sailNumberById.get(cid) ?? cid,
-          tcfApplied: s.tcfApplied!,
-          newTcf: s.newTcf!,
-          ...(s.echo ? { ctRatio: s.echo.ctRatio, fairTcf: s.echo.fairTcf, adjustment: s.echo.adjustment } : {}),
-          ...(() => {
-            // The full-course time is the one the handicap was worked from.
-            const et = s.courseElapsedTime ?? s.elapsedTime;
-            return et != null && et > 0 && s.resultCode == null ? { reciprocalEt: 1 / et } : {};
-          })(),
-        }));
-      const entry: EchoRaceFleetExport = {
-        alpha: agg.alpha,
-        finisherCount: agg.finisherCount,
-        ctAvgSecs: agg.ctAvg,
-        meanTcf: agg.meanTcf,
-        sumH: agg.sumH,
-        sumReciprocalEt: agg.sumReciprocalEt,
-        updateSuppressed: agg.updateSuppressed,
-        minFinishers: agg.minFinishers,
-        rows,
-      };
-      const byFleet = echoByFleetByRaceId.get(raceId) ?? new Map();
-      byFleet.set(fleetName, entry);
-      echoByFleetByRaceId.set(raceId, byFleet);
-    }
-  }
-
-  // Redress race references are held internally by race id but exported
-  // positionally (by race number) so the public JSON carries no internal
-  // UUIDs and stays portable. Translate id → number on export.
-  const raceNumberById = new Map(races.map((r) => [r.id, r.raceNumber]));
-  const toRaceNumbers = (ids: string[] | null | undefined): number[] =>
-    (ids ?? []).map((id) => raceNumberById.get(id)).filter((n): n is number => n != null);
 
   const exportedRaces = races.map((race) => {
-    const finishesForRace = allFinishes.filter((f) => f.raceId === race.id);
-    const raceScores = calculateRaceScores(
-      finishesForRace,
-      competitors,
-      seriesCodeTable(series),
-      undefined,
-      startKeyResolver(competitors, allRaceStarts.filter((rs) => rs.raceId === race.id)),
+    const raceStarts = allRaceStarts.filter((rs) => rs.raceId === race.id);
+    return exportRace(
+      race,
+      {
+        subSeriesNames: subSeriesNames.get(race.id),
+        starts: raceStarts,
+        finishes: exportRaceFinishes(
+          allFinishes.filter((f) => f.raceId === race.id),
+          { series, competitors, raceStarts, splitFleet, publishTrackData },
+          refs,
+        ),
+        ratingOverrides: overridesByRaceId.get(race.id) ?? [],
+        nhcByFleet: working.nhcByRace.get(race.id),
+        echoByFleet: working.echoByRace.get(race.id),
+      },
+      refs,
+      publishOfficials,
     );
-    // The implicit DNC an absent boat scores is materialised here, so that a
-    // reader sees the same rows the results page does. On a championship it
-    // is not the export's to invent: a boat sails the stage races of her own
-    // fleet and no others, and the split engine materialises the absentees
-    // itself on the read side — where it also knows the case that is not a
-    // DNC at all, a boat selected into the medal fleet being absent from her
-    // old fleet's remaining races rather than scored for missing them. So
-    // only recorded rows travel.
-    const recordedIds = splitFleet
-      ? new Set(finishesForRace.map((f) => f.competitorId))
-      : null;
-    const finishes = [...raceScores.entries()]
-      .filter(([competitorId]) => recordedIds === null || recordedIds.has(competitorId))
-      .map(([competitorId, score]) => {
-        const finish = finishesForRace.find((f) => f.competitorId === competitorId);
-        return {
-          sailNumber: sailNumberById.get(competitorId) ?? competitorId,
-          ...(refById.has(competitorId) ? { competitorRef: refById.get(competitorId)! } : {}),
-          ...(finish?.matchedOn ? { matchedOn: finish.matchedOn } : {}),
-          ...(finish?.enteredSailNumber ? { enteredSailNumber: finish.enteredSailNumber } : {}),
-          sortOrder: finish?.sortOrder ?? null,
-          ...(finish?.tiedWithPrevious ? { tiedWithPrevious: true } : {}),
-          ...(finish?.finishTime ? { finishTime: finish.finishTime } : {}),
-          ...(finish?.elapsedSecs != null ? { elapsedSecs: finish.elapsedSecs } : {}),
-          ...(finish?.laps != null ? { laps: finish.laps } : {}),
-          ...(publishTrackData && finish?.trackData ? { trackData: finish.trackData } : {}),
-          resultCode: score.resultCode,
-          startPresent: finish?.startPresent ?? null,
-          ...(finish?.penaltyCode ? { penaltyCode: finish.penaltyCode } : {}),
-          ...(finish?.penaltyOverride != null ? { penaltyOverride: finish.penaltyOverride } : {}),
-          ...(finish?.penaltyOverrideByFleet && Object.keys(finish.penaltyOverrideByFleet).length ? { penaltyOverrideByFleet: perFleetByName(finish.penaltyOverrideByFleet) } : {}),
-          ...(finish?.penaltyLabel ? { penaltyLabel: finish.penaltyLabel } : {}),
-          ...(finish?.penaltyInPoints ? { penaltyInPoints: true } : {}),
-          ...(finish?.resultCode === 'RDG' ? {
-            redressMethod: finish.redressMethod,
-            ...(finish.redressExcludeRaceIds?.length ? { redressExcludeRaces: toRaceNumbers(finish.redressExcludeRaceIds) } : {}),
-            ...(finish.redressIncludeRaceIds?.length ? { redressIncludeRaces: toRaceNumbers(finish.redressIncludeRaceIds) } : {}),
-            ...(finish.redressIncludeAllLater ? { redressIncludeAllLater: true } : {}),
-            ...(finish.redressPoints != null ? { redressPoints: finish.redressPoints } : {}),
-            ...(finish.redressPointsByFleet && Object.keys(finish.redressPointsByFleet).length ? { redressPointsByFleet: perFleetByName(finish.redressPointsByFleet) } : {}),
-          } : {}),
-        };
-      });
-    // Unresolved finishes (no competitor matched) are deliberately not
-    // exported: they are the scorer's unfinished business, never rendered on
-    // a published page, and score-neutral — scoring filters to resolved rows
-    // before assigning places. v1 exports carried them; import still reads
-    // them for those.
-    const starts = allRaceStarts
-      .filter((rs) => rs.raceId === race.id)
-      .map((rs) => ({
-        fleetNames: rs.fleetIds.map((id) => fleetNameById.get(id) ?? id),
-        startTime: rs.startTime,
-        ...(rs.stage ? { stage: rs.stage } : {}),
-        ...(rs.stageRaceNumber != null ? { stageRaceNumber: rs.stageRaceNumber } : {}),
-        ...(rs.firstPlaceOffset != null ? { firstPlaceOffset: rs.firstPlaceOffset } : {}),
-        ...(rs.distanceNm != null ? { distanceNm: rs.distanceNm } : {}),
-        ...(rs.orcScoringWind != null ? { orcScoringWind: rs.orcScoringWind } : {}),
-        ...(rs.courseLegs?.length ? { courseLegs: rs.courseLegs } : {}),
-        ...(rs.course ? { course: exportStartCourse(rs.course) } : {}),
-        ...(rs.orcOption ? { orcOption: rs.orcOption } : {}),
-      }));
-    const nhcByFleetMap = nhcByFleetByRaceId.get(race.id);
-    const nhcByFleet = nhcByFleetMap && nhcByFleetMap.size > 0
-      ? Object.fromEntries(nhcByFleetMap)
-      : undefined;
-    const echoByFleetMap = echoByFleetByRaceId.get(race.id);
-    const echoByFleet = echoByFleetMap && echoByFleetMap.size > 0
-      ? Object.fromEntries(echoByFleetMap)
-      : undefined;
-    const subSeriesNames = subSeriesNamesByRaceId.get(race.id);
-    return {
-      raceNumber: race.raceNumber,
-      ...(race.name ? { name: race.name } : {}),
-      date: race.date,
-      ...(subSeriesNames?.length ? { subSeries: subSeriesNames } : {}),
-      ...(race.finishRecording ? { finishRecording: race.finishRecording } : {}),
-      ...(race.lastFinisherTime ? { lastFinisherTime: race.lastFinisherTime } : {}),
-      ...(race.discardPolicy && race.discardPolicy !== 'normal' ? { discardPolicy: race.discardPolicy } : {}),
-      ...(race.pointsMultiplier != null && race.pointsMultiplier !== 1 ? { pointsMultiplier: race.pointsMultiplier } : {}),
-      ...(hasConditions(race.conditions) ? { conditions: race.conditions } : {}),
-      ...(exportOfficials(race.officials, publishOfficials)),
-      ...(() => {
-        const fleetChanges = exportFleetChanges(race.fleetChanges);
-        return fleetChanges.length > 0 ? { fleetChanges } : {};
-      })(),
-      ...(() => {
-        const ratingOverrides = exportRatingOverrides(race.id);
-        return ratingOverrides.length > 0 ? { ratingOverrides } : {};
-      })(),
-      starts,
-      finishes,
-      ...(nhcByFleet ? { nhcByFleet } : {}),
-      ...(echoByFleet ? { echoByFleet } : {}),
-    };
   });
 
-  const exportedStandings = championship
-    ? [
-        {
-          fleetName: 'Championship',
-          rows: championshipStandingRows(
-            splitFleetStandings(
-              assembleSplitFleetData({
-                config: championship.config,
-                rounds: championship.rounds,
-                fleets,
-                competitors,
-                races,
-                raceStarts: allRaceStarts,
-                finishes: allFinishes,
-                dnfScoring: series.dnfScoring,
-                scoringCodes: series.scoringCodes,
-              }),
-            ),
-            races,
-            allFinishes,
-          ),
-        },
-      ]
-    : fleetStandings.map(({ fleet, standings }) => ({
-        fleetName: isSingleDefault ? 'Default' : fleet.name,
-        rows: standings.map((s) => ({
-          rank: s.rank,
-          sailNumber: s.competitor.sailNumber,
-          name: formatPrimaryNames(s.competitor.names),
-          racePoints: s.racePoints,
-          raceCodes: s.raceCodes,
-          raceDiscards: s.raceDiscards,
-          racePenaltyCodes: s.racePenaltyCodes,
-          racePenaltyOverrides: s.racePenaltyOverrides,
-          ...(s.racePenaltyInPoints?.some(Boolean) ? { racePenaltyInPoints: s.racePenaltyInPoints } : {}),
-          raceNonDiscardable: s.raceNonDiscardable,
-          raceRedressFlags: s.raceRedressFlags,
-          raceExcluded: s.raceExcluded,
-          ...(s.raceNotScored?.some(Boolean) ? { raceNotScored: s.raceNotScored } : {}),
-          totalPoints: s.totalPoints,
-          netPoints: s.netPoints,
-        })),
-      }));
-
-  let cumulativeOffset = 0;
-  const exportedDefaultStartSequence: ExportStartGroup[] | undefined = series.defaultStartSequence?.length
-    ? series.defaultStartSequence.map((g, i) => {
-        if (i > 0) cumulativeOffset += g.intervalMinutes;
-        return {
-          fleetNames: g.fleetIds.map((id) => fleetNameById.get(id) ?? id),
-          offsetMinutes: cumulativeOffset,
-        };
-      })
-    : undefined;
-
+  const scopedSubSeries = exportSubSeries(subSeries, refs);
   return {
     version: 20 as const,
     formatDoc: PUBLIC_EXPORT_FORMAT_DOC,
     exportedAt: (opts?.exportedAt ?? new Date()).toISOString(),
     timeZone: instanceTimeZone(),
-    series: {
-      name: series.name,
-      venue: series.venue,
-      startDate: series.startDate,
-      endDate: series.endDate,
-      ...(series.venueLogoUrl ? { venueLogoUrl: series.venueLogoUrl } : {}),
-      ...(series.eventLogoUrl ? { eventLogoUrl: series.eventLogoUrl } : {}),
-      ...(series.venueUrl ? { venueUrl: series.venueUrl } : {}),
-      ...(series.venuePosition ? { venuePosition: series.venuePosition } : {}),
-      ...(series.eventUrl ? { eventUrl: series.eventUrl } : {}),
-      ...(series.sponsors?.length ? { sponsors: series.sponsors } : {}),
-      discardThresholds: series.discardThresholds,
-      ...(series.proportionalDiscard ? { proportionalDiscard: series.proportionalDiscard } : {}),
-      ...(series.countBest != null ? { countBest: series.countBest } : {}),
-      ...pointsSystemFields(series),
-      dnfScoring: series.dnfScoring,
-      ...(series.excludeDncOnlyCompetitors ? { excludeDncOnlyCompetitors: true } : {}),
-      ...(series.scoringCodes && series.scoringCodes.length > 0 ? { scoringCodes: series.scoringCodes } : {}),
-      ...(() => {
-        // Whole-series exclusions, re-keyed to the export's portable identity
-        // (race number + fleet name), like the sub-series `raceExclusions`.
-        const raceFleetExclusions = (series.raceFleetExclusions ?? [])
-          .map((ex) => ({
-            raceNumber: raceNumberById.get(ex.raceId),
-            fleetName: fleetNameById.get(ex.fleetId),
-          }))
-          .filter((ex): ex is { raceNumber: number; fleetName: string } =>
-            ex.raceNumber != null && ex.fleetName != null,
-          );
-        return raceFleetExclusions.length > 0 ? { raceFleetExclusions } : {};
-      })(),
-      displayFields: series.enabledCompetitorFields ?? defaultEnabledCompetitorFields(),
-      ...(series.multiPersonFields?.length ? { multiPersonFields: series.multiPersonFields } : {}),
-      primaryPersonLabel: series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
-      ...(series.subdivisionAxes?.length ? { subdivisionAxes: series.subdivisionAxes } : {}),
-      ...(publishedFields.length ? { customFields: publishedFields } : {}),
-      ...(series.resultsColumns ? { resultsColumns: series.resultsColumns } : {}),
-      scoringMode: series.scoringMode ?? 'scratch',
-      ...(series.publishRatingCalculations != null ? { publishRatingCalculations: series.publishRatingCalculations } : {}),
-      ...(series.showPerRaceRatingsInSummary != null ? { showPerRaceRatingsInSummary: series.showPerRaceRatingsInSummary } : {}),
-      ...(series.publishDetail === 'races' ? { publishDetail: 'races' as const } : {}),
-      ...(exportedDefaultStartSequence ? { defaultStartSequence: exportedDefaultStartSequence } : {}),
-      ...(() => {
-        // Prizes (#240): fleet clauses go out by fleet name; a prize whose
-        // fleet can't resolve is dropped whole rather than silently widened,
-        // and so is one whose `not-awarded` condition names a dropped prize.
-        // The survivors' positions are what those conditions point at.
-        const unresolved = new Set(
-          (series.prizes ?? [])
-            .filter((p) => p.clauses.some((c) => c.kind === 'fleet' && !fleetNameById.has(c.fleetId)))
-            .map((p) => p.id),
-        );
-        const kept = withoutPrizes(series.prizes ?? [], unresolved);
-        const position = new Map(kept.map((p, i) => [p.id, i]));
-        const prizes = kept.map((p): ExportPrize => ({
-          name: p.name,
-          recipientCount: p.recipientCount,
-          clauses: p.clauses.map((c): ExportPrizeClause => {
-            if (c.kind === 'fleet') return { kind: 'fleet', fleetName: fleetNameById.get(c.fleetId)! };
-            if (c.kind !== 'not-awarded') return c;
-            return {
-              kind: 'not-awarded',
-              ...(c.prizeId != null ? { prize: position.get(c.prizeId)! } : {}),
-              ...(c.places != null ? { places: c.places } : {}),
-            };
-          }),
-        }));
-        return prizes.length > 0 ? { prizes } : {};
-      })(),
-      ...(series.resultsStatus === 'final' ? { resultsStatus: 'final' as const } : {}),
-      ...(series.resultsStatus === 'final' && series.finalisedAt != null
-        ? { finalisedAt: series.finalisedAt }
-        : {}),
-      ...(series.protestTimeLimit ? { protestTimeLimit: series.protestTimeLimit } : {}),
-      ...(exportOfficials(series.officials, publishOfficials)),
-      ...(publishOfficials ? { publishOfficials: true } : {}),
-      ...(publishTrackData ? { publishTrackData: true } : {}),
-      // What each ORC rating field is called. Naming, so a reader of the
-      // export sees "5-Band All Purpose L/M" where the race says
-      // IRL_5B_AP_LM_TOT — and a re-import keeps the names rather than
-      // falling back to the field.
-      ...(series.orcScoringOptions && Object.keys(series.orcScoringOptions).length > 0
-        ? { orcScoringOptions: series.orcScoringOptions }
-        : {}),
-      // Notes travel verbatim: the key is a page name, and the pages keep
-      // their names across the export.
-      ...(series.seriesNote?.trim() ? { seriesNote: series.seriesNote } : {}),
-      ...(series.pageNotes?.length ? { pageNotes: series.pageNotes } : {}),
-      // NB: `categoryId`/`archived` (#154) and `previousSeriesId` are
-      // deliberately not exported — workspace-local organisation and
-      // lineage, not series data.
-    },
-    fleets: fleets.map((f) => ({
-      name: fleetNameById.get(f.id) ?? f.name,
-      ...(fleetNameById.get(f.id) !== f.name ? { label: f.name } : {}),
-      displayOrder: f.displayOrder,
-      scoringSystem: f.scoringSystem,
-      ...(f.ratingLabel ? { ratingLabel: f.ratingLabel } : {}),
-      ...(f.echoAlpha != null ? { echoAlpha: f.echoAlpha } : {}),
-      ...(f.nhcProfile != null ? { nhcProfile: f.nhcProfile } : {}),
-      ...(f.orcProfile != null ? { orcProfile: f.orcProfile } : {}),
-      ...(f.color ? { color: f.color } : {}),
-    })),
-    competitors: competitors.map((c) => ({
-      ref: refById.get(c.id)!,
-      sailNumber: c.sailNumber,
-      ...(() => {
-        // Keyed by fleet name, as everything in the export is.
-        const boats = Object.entries(c.fleetSailNumbers ?? {}).flatMap(([fid, boat]) => {
-          const name = fleetNameById.get(fid);
-          return name && boat.trim() ? [[name, boat] as [string, string]] : [];
-        });
-        return boats.length > 0 ? { fleetSailNumbers: Object.fromEntries(boats) } : {};
-      })(),
-      ...(carry('bowNumber') && c.bowNumber ? { bowNumber: c.bowNumber } : {}),
-      ...(carry('alternativeSailNumbers') && c.alternativeSailNumbers?.length
-        ? { alternativeSailNumbers: c.alternativeSailNumbers }
-        : {}),
-      ...(carry('entryNumber') && c.entryNumber ? { entryNumber: c.entryNumber } : {}),
-      ...(carry('tallyNumber') && c.tallyNumber ? { tallyNumber: c.tallyNumber } : {}),
-      ...(c.excluded ? { excluded: true } : {}),
-      ...(carrySeed && c.seed != null ? { seed: c.seed } : {}),
-      ...(carryInitialFleet && c.initialFleet ? { initialFleet: c.initialFleet } : {}),
-      ...(carry('worldSailingId') && c.worldSailingId ? { worldSailingId: c.worldSailingId } : {}),
-      ...(carry('boatName') && c.boatName ? { boatName: c.boatName } : {}),
-      ...(carry('boatClass') && c.boatClass ? { boatClass: c.boatClass } : {}),
-      names: c.names,
-      ...(carry('owner') && c.owners?.length ? { owners: c.owners } : {}),
-      ...(carry('helm') && c.helms?.length ? { helms: c.helms } : {}),
-      ...(carry('crewName') && c.crewNames?.length ? { crewNames: c.crewNames } : {}),
-      ...(carryClub && c.clubs.length ? { clubs: c.clubs } : {}),
-      ...(carryNationality && c.nationality ? { nationality: c.nationality } : {}),
-      ...(carryGender && c.gender ? { gender: c.gender } : {}),
-      ...(carry('age') && c.age != null ? { age: c.age } : {}),
-      ...(carrySubdivisions && c.subdivisions && Object.keys(c.subdivisions).length > 0
-        ? { subdivisions: c.subdivisions }
-        : {}),
-      ...((): { customFields?: Record<string, string> } => {
-        const values = customFieldValues(c.customFields, publishedFields);
-        return values ? { customFields: values } : {};
-      })(),
-      fleetNames: exportedFleetNames(c.fleetIds),
-      ...(c.ircTcc != null ? { ircTcc: c.ircTcc } : {}),
-      ...(c.vprsTcc != null ? { vprsTcc: c.vprsTcc } : {}),
-      ...(c.fixedTcf != null ? { fixedTcf: c.fixedTcf } : {}),
-      ...(c.pyNumber != null ? { pyNumber: c.pyNumber } : {}),
-      ...(c.ytcNumber != null ? { ytcNumber: c.ytcNumber } : {}),
-      ...(c.nhcStartingTcf != null ? { nhcStartingTcf: c.nhcStartingTcf } : {}),
-      ...(c.echoStartingTcf != null ? { echoStartingTcf: c.echoStartingTcf } : {}),
-      ...(c.orcCert != null ? { orc: orcCertSummary(c.orcCert) } : {}),
-      ...(c.ircCert != null ? { ircCert: exportIrcCert(c.ircCert) } : {}),
-      ...(c.ircSecondaryTcc != null ? { ircSecondaryTcc: c.ircSecondaryTcc } : {}),
-      ...(c.ircSecondaryCert != null ? { ircSecondaryCert: exportIrcCert(c.ircSecondaryCert) } : {}),
-    })),
+    series: exportSeries(series, refs, { publishOfficials, publishTrackData, publishedFields: carry.publishedFields }),
+    fleets: fleets.map((f) => exportFleet(f, refs)),
+    competitors: competitors.map((c) => exportCompetitor(c, refs, carry)),
     races: exportedRaces,
-    standings: exportedStandings,
-    ...(() => {
-      // Sub-series scoping (fleet subset + per-fleet exclusions), by name.
-      const scoped = subSeries
-        .map((ss) => {
-          const fleetNames = ss.fleetIds
-            ?.map((id) => fleetNameById.get(id))
-            .filter((n): n is string => n != null);
-          const raceExclusions = (ss.raceFleetExclusions ?? [])
-            .map((ex) => ({
-              raceNumber: raceNumberById.get(ex.raceId),
-              fleetName: fleetNameById.get(ex.fleetId),
-            }))
-            .filter((ex): ex is { raceNumber: number; fleetName: string } =>
-              ex.raceNumber != null && ex.fleetName != null,
-            );
-          const competitorOverrides = (ss.competitorOverrides ?? []).flatMap((o) => {
-            const c = competitorById.get(o.competitorId);
-            if (!c) return [];
-            return [{
-              competitorRef: refById.get(c.id)!,
-              sailNumber: c.sailNumber,
-              fleetNames: exportedFleetNames(c.fleetIds),
-              status: o.status,
-            }];
-          });
-          return {
-            name: ss.name,
-            ...(fleetNames && fleetNames.length > 0 ? { fleetNames } : {}),
-            ...(raceExclusions.length > 0 ? { raceExclusions } : {}),
-            ...(ss.excludeDncOnlyCompetitors ? { excludeDncOnlyCompetitors: true } : {}),
-            ...(competitorOverrides.length > 0 ? { competitorOverrides } : {}),
-            ...(ss.discards ? { discards: ss.discards } : {}),
-          };
-        })
-        .filter((s) => s.fleetNames || s.raceExclusions || s.excludeDncOnlyCompetitors || s.competitorOverrides || s.discards);
-      return scoped.length > 0 ? { subSeries: scoped } : {};
-    })(),
-    ...(() => {
-      // The split-fleet block. A config with no rounds yet says nothing a
-      // reader could act on — no boat has been assigned — so it travels only
-      // once the championship has dealt its first round, which is also the
-      // point at which its pages start being published.
-      const sf = opts?.splitFleets;
-      if (!sf || sf.rounds.length === 0) return {};
-      const rounds: ExportSplitRound[] = sf.rounds.map((r) => ({
-        stage: r.stage,
-        fromStageRace: r.fromStageRace,
-        fleetNames: r.fleetIds.map((id) => fleetNameById.get(id) ?? id),
-        method: r.method,
-        ...(r.basis ? { basis: r.basis } : {}),
-        ...(r.overrides && Object.keys(r.overrides).length > 0
-          ? {
-              overrides: Object.fromEntries(
-                Object.entries(r.overrides).flatMap(([cid, fid]) => {
-                  const ref = refById.get(cid);
-                  const fleetName = fleetNameById.get(fid);
-                  return ref && fleetName ? [[ref, fleetName] as [string, string]] : [];
-                }),
-              ),
-            }
-          : {}),
-        ...(r.overrideReasons && Object.keys(r.overrideReasons).length > 0
-          ? {
-              overrideReasons: Object.fromEntries(
-                Object.entries(r.overrideReasons).flatMap(([cid, reason]) => {
-                  const ref = refById.get(cid);
-                  return ref ? [[ref, reason] as const] : [];
-                }),
-              ),
-            }
-          : {}),
-        createdAt: r.createdAt,
-      }));
-      return { splitFleets: { config: sf.config, rounds } };
-    })(),
+    standings: exportStandings(fleetStandings, championship, {
+      series,
+      fleets,
+      competitors,
+      races,
+      raceStarts: allRaceStarts,
+      finishes: allFinishes,
+      isSingleDefault,
+    }),
+    ...(scopedSubSeries ? { subSeries: scopedSubSeries } : {}),
+    // The split-fleet block. A config with no rounds yet says nothing a
+    // reader could act on — no boat has been assigned — so it travels only
+    // once the championship has dealt its first round, which is also the
+    // point at which its pages start being published.
+    ...(championship ? { splitFleets: exportSplitFleets(championship, refs) } : {}),
   };
 }
 
 // ---- Importer ----
-
-/** Prizes (#240) back from an export: fleet clauses come back over the name
- *  bridge, with fresh prize ids, and a `not-awarded` clause's position
- *  becomes the id minted for the prize there. A prize whose fleet name is
- *  unknown is dropped whole, and so is one naming a dropped prize or a
- *  position the list doesn't have. */
-function importExportPrizes(
-  exported: ExportPrize[],
-  fleetIdByName: Map<string, string>,
-  newId: () => string,
-): Prize[] {
-  const ids = exported.map(() => newId());
-  const dropped = new Set<string>();
-  const prizes = exported.map((p, i): Prize => {
-    const clauses: Prize['clauses'] = [];
-    for (const c of p.clauses) {
-      if (c.kind === 'fleet') {
-        const fleetId = fleetIdByName.get(c.fleetName);
-        if (fleetId == null) dropped.add(ids[i]);
-        else clauses.push({ kind: 'fleet', fleetId });
-      } else if (c.kind === 'not-awarded') {
-        clauses.push({
-          kind: 'not-awarded',
-          // An out-of-range position names a prize the list doesn't have,
-          // which `withoutPrizes` treats as gone.
-          ...(c.prize != null ? { prizeId: ids[c.prize] ?? `missing-${c.prize}` } : {}),
-          ...(c.places != null ? { places: c.places } : {}),
-        });
-      } else {
-        clauses.push(c);
-      }
-    }
-    return { id: ids[i], name: p.name, recipientCount: p.recipientCount, clauses };
-  });
-  return withoutPrizes(prizes, dropped);
-}
-
-/** The rating fields a race can override, for checking a file's. */
-const RATING_FIELDS: ReadonlySet<string> = new Set<RatingField>(ratingFieldSchema.options);
 
 /** Export format versions this build can read. A file written by a newer
  *  build is refused rather than half-read: the version is what says which
@@ -1838,15 +1073,6 @@ export function parsePublicExport(content: string): PublicSeriesExport {
  * finishes + starting TCFs on next render, matching what the file-export
  * path now does.
  */
-/** Exports written before alternative sail numbers carried only a
- *  "matched on bow" flag; fold it forward on import. */
-function exportedMatchedOn(finish: {
-  matchedOn?: 'bow' | 'alternative';
-  matchedOnBowNumber?: boolean;
-}): 'bow' | 'alternative' | undefined {
-  return finish.matchedOn ?? (finish.matchedOnBowNumber ? 'bow' : undefined);
-}
-
 /**
  * Overrides for the ids an import mints.
  *
@@ -1919,402 +1145,29 @@ export async function importPublicExport(
   const newSeriesId = ids?.seriesId ?? newId();
   const now = Date.now();
   const seriesName = disambiguateSeriesName(data.series.name, await repos.listSeriesNames());
+  const minted = mintImportIds(data, { newId, seriesId: newSeriesId, now });
 
-  // Each competitor gets a unique UUID. Key by (sailNumber, fleetNames) to handle
-  // collisions where different-fleet boats share a sail number.
-  const competitorIdBySailFleet = new Map<string, string>();
-  // Secondary sail-only multi-map for finish remapping (finishes lack fleet info).
-  const competitorIdsBySail = new Map<string, string[]>();
-  // From v6 each competitor carries a `ref`, and everything pointing at one
-  // uses it; the sail-number maps above are how older exports are read.
-  const competitorIdByRef = new Map<string, string>();
-  const competitorIdOf = new Map<PublicSeriesExport['competitors'][number], string>();
-  for (const c of data.competitors) {
-    const key = `${c.sailNumber}\0${[...c.fleetNames].sort().join('\0')}`;
-    const id = newId();
-    competitorIdOf.set(c, id);
-    if (c.ref) competitorIdByRef.set(c.ref, id);
-    competitorIdBySailFleet.set(key, id);
-    const arr = competitorIdsBySail.get(c.sailNumber);
-    if (arr) arr.push(id);
-    else competitorIdsBySail.set(c.sailNumber, [id]);
-  }
-  function competitorKey(sailNumber: string, fleetNames: string[]): string {
-    return `${sailNumber}\0${[...fleetNames].sort().join('\0')}`;
-  }
-
-  // Build fleet name → new fleet ID map
-  const fleetIdByName = new Map<string, string>();
-  for (const f of data.fleets) {
-    fleetIdByName.set(f.name, newId());
-  }
-
-  // Race number → new race ID map. Races are written further below, but the map
-  // is built up-front so series-level references (whole-series exclusions)
-  // resolve at save time.
-  const newRaceIdByNumber = new Map(data.races.map((r) => [r.raceNumber, newId()]));
-
-  // Resolve whole-series per-fleet exclusions (race number + fleet name) back to
-  // the freshly minted ids; drop any whose race or fleet no longer resolves.
-  const importedRaceFleetExclusions = (data.series.raceFleetExclusions ?? [])
-    .map((ex) => ({
-      raceId: newRaceIdByNumber.get(ex.raceNumber),
-      fleetId: fleetIdByName.get(ex.fleetName),
-    }))
-    .filter((ex): ex is { raceId: string; fleetId: string } => !!ex.raceId && !!ex.fleetId);
-
-  // Re-key a per-fleet point map (exported by fleet name) onto the freshly
-  // minted fleet ids. Entries whose fleet name no longer resolves are dropped
-  // (the scoring engine then treats that fleet as a gap).
-  const perFleetToNewIds = (m: Record<string, number>): Record<string, number> =>
-    Object.fromEntries(
-      Object.entries(m).flatMap(([name, v]) => {
-        const id = fleetIdByName.get(name);
-        return id ? [[id, v] as [string, number]] : [];
-      }),
-    );
-
-  // Rebuild sub-series from the per-race names, in first-appearance order.
-  const subSeriesIdByName = new Map<string, string>();
-  for (const race of data.races) {
-    for (const name of race.subSeries ?? []) {
-      if (!subSeriesIdByName.has(name)) subSeriesIdByName.set(name, newId());
-    }
-  }
-
-  // Resolve exported defaultStartSequence (fleetNames) → internal fleetIds,
-  // and convert cumulative offsets back to per-step intervals.
-  const importedDefaultStartSequence = data.series.defaultStartSequence?.length
-    ? (() => {
-        const resolved = data.series.defaultStartSequence!
-          .map((g) => ({
-            fleetIds: g.fleetNames.map((n) => fleetIdByName.get(n)).filter((id): id is string => id != null),
-            offsetMinutes: g.offsetMinutes,
-          }))
-          .filter((g) => g.fleetIds.length > 0);
-        return resolved.map((g, i) => ({
-          fleetIds: g.fleetIds,
-          intervalMinutes: i === 0 ? 0 : Math.max(0, g.offsetMinutes - resolved[i - 1].offsetMinutes),
-        }));
-      })()
-    : undefined;
-
-  // The results lifecycle is deliberately absent here and applied at the very
-  // end of the import — see the note by that write.
-  const newSeries: Series = {
-    id: newSeriesId,
-    name: seriesName,
-    venue: data.series.venue,
-    startDate: data.series.startDate,
-    endDate: data.series.endDate,
-    venueLogoUrl: data.series.venueLogoUrl ?? '',
-    eventLogoUrl: data.series.eventLogoUrl ?? '',
-    venueUrl: data.series.venueUrl ?? '',
-    eventUrl: data.series.eventUrl ?? '',
-    ...(data.series.sponsors?.length ? { sponsors: tidySponsors(data.series.sponsors) } : {}),
-    ...(data.series.venuePosition ? { venuePosition: data.series.venuePosition } : {}),
-    createdAt: now,
-    lastSavedAt: null,
-    lastModifiedAt: now,
-    scoringMode: data.series.scoringMode,
-    ...(importedDefaultStartSequence?.length ? { defaultStartSequence: importedDefaultStartSequence } : {}),
-    discardThresholds: data.series.discardThresholds,
-    ...(data.series.proportionalDiscard ? { proportionalDiscard: data.series.proportionalDiscard } : {}),
-    ...(data.series.countBest != null ? { countBest: data.series.countBest } : {}),
-    ...pointsSystemFields(data.series),
-    dnfScoring: data.series.dnfScoring,
-    ...(data.series.excludeDncOnlyCompetitors ? { excludeDncOnlyCompetitors: true } : {}),
-    ...(data.series.scoringCodes?.length ? { scoringCodes: data.series.scoringCodes } : {}),
-    ...(importedRaceFleetExclusions.length ? { raceFleetExclusions: importedRaceFleetExclusions } : {}),
-    ftpHost: '',
-    ftpPath: '',
-    ftpPaths: {},
-    includeJsonExport: true,
-    ...(data.series.publishRatingCalculations != null ? { publishRatingCalculations: data.series.publishRatingCalculations } : {}),
-    ...(data.series.showPerRaceRatingsInSummary != null ? { showPerRaceRatingsInSummary: data.series.showPerRaceRatingsInSummary } : {}),
-    ...(data.series.publishDetail === 'races' ? { publishDetail: 'races' as const } : {}),
-    enabledCompetitorFields: data.series.displayFields ?? defaultEnabledCompetitorFields(),
-    ...(data.series.multiPersonFields?.length ? { multiPersonFields: data.series.multiPersonFields } : {}),
-    primaryPersonLabel: data.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
-    ...(data.series.protestTimeLimit ? { protestTimeLimit: data.series.protestTimeLimit } : {}),
-    ...(importOfficials(data.series.officials, newId)),
-    // A published export only carries officials when the source series opted
-    // in, so the flag comes back with them rather than quietly resetting a
-    // publishing series to unpublished on re-import.
-    ...(data.series.publishOfficials ? { publishOfficials: true } : {}),
-    // Likewise for track data: the export only carries it when the source
-    // series published it, so the flag comes back with the data.
-    ...(data.series.publishTrackData ? { publishTrackData: true } : {}),
-    ...(data.series.orcScoringOptions ? { orcScoringOptions: data.series.orcScoringOptions } : {}),
-    // The notes come back as they went out — the pages they key by keep
-    // their names through the round trip.
-    ...(data.series.seriesNote ? { seriesNote: data.series.seriesNote } : {}),
-    ...(data.series.pageNotes?.length ? { pageNotes: data.series.pageNotes } : {}),
-    // Axis ids are series-local opaque keys; carried verbatim so the imported
-    // competitors' `subdivisions` maps still resolve.
-    subdivisionAxes: data.series.subdivisionAxes ?? [],
-    ...(data.series.customFields?.length ? { customFields: data.series.customFields } : {}),
-    ...(data.series.resultsColumns ? { resultsColumns: data.series.resultsColumns } : {}),
-    prizes: importExportPrizes(data.series.prizes ?? [], fleetIdByName, newId),
-  };
+  const newSeries = importSeries(data, minted, seriesName);
   await repos.seriesRepo.save(newSeries);
-
-  await Promise.all(
-    data.fleets.map((f) =>
-      repos.fleetRepo.save({
-        id: fleetIdByName.get(f.name)!,
-        seriesId: newSeriesId,
-        name: f.label ?? f.name,
-        displayOrder: f.displayOrder,
-        scoringSystem: f.scoringSystem,
-        ...(f.ratingLabel ? { ratingLabel: f.ratingLabel } : {}),
-        ...(f.echoAlpha != null ? { echoAlpha: f.echoAlpha } : {}),
-        ...(f.nhcProfile != null ? { nhcProfile: f.nhcProfile } : {}),
-        ...(f.orcProfile != null ? { orcProfile: f.orcProfile } : {}),
-        ...(f.color ? { color: f.color } : {}),
-      }),
-    ),
-  );
-
-  const importStartCourse = (
-    c: NonNullable<PublicSeriesExport['races'][number]['starts'][number]['course']>,
-  ): RaceStartCourse => ({
-    name: c.name,
-    ...(c.legs?.length ? { legs: c.legs } : {}),
-    ...(c.anchor ? { anchor: { lat: c.anchor.lat, lng: c.anchor.lng } } : {}),
-    ...(c.north === 'magnetic' ? { north: 'magnetic' as const } : {}),
-    ...(c.windDirectionDeg != null ? { windDirectionDeg: c.windDirectionDeg } : {}),
-    ...(c.windSpeedKts != null ? { windSpeedKts: c.windSpeedKts } : {}),
-    ...(c.legsEdited ? { legsEdited: true } : {}),
-  });
+  await Promise.all(data.fleets.map((f) => repos.fleetRepo.save(importFleet(f, minted))));
+  await Promise.all(data.competitors.map((c) => repos.competitorRepo.save(importCompetitor(c, minted))));
 
   // Sub-series are saved after races (membership FKs to race rows); collect
   // each one's race ids during the race loop below.
   const subSeriesRaceIdsByName = new Map<string, string[]>(
-    [...subSeriesIdByName.keys()].map((name) => [name, []]),
+    [...minted.subSeriesIdByName.keys()].map((name) => [name, []]),
   );
-
-  await Promise.all(
-    data.competitors.map((c) => {
-      const fleetIds = c.fleetNames
-        .map((n) => fleetIdByName.get(n))
-        .filter((id): id is string => id != null);
-      const fleetSailNumbers = Object.fromEntries(
-        Object.entries(c.fleetSailNumbers ?? {}).flatMap(([fleetName, boat]) => {
-          const fleetId = fleetIdByName.get(fleetName);
-          return fleetId && boat.trim() ? [[fleetId, boat] as [string, string]] : [];
-        }),
-      );
-      return repos.competitorRepo.save({
-        id: competitorIdOf.get(c)!,
-        seriesId: newSeriesId,
-        fleetIds,
-        sailNumber: c.sailNumber,
-        ...(Object.keys(fleetSailNumbers).length > 0 ? { fleetSailNumbers } : {}),
-        ...(c.bowNumber ? { bowNumber: c.bowNumber } : {}),
-        ...(c.alternativeSailNumbers?.length
-          ? { alternativeSailNumbers: c.alternativeSailNumbers }
-          : {}),
-        ...(c.entryNumber ? { entryNumber: c.entryNumber } : {}),
-        ...(c.tallyNumber ? { tallyNumber: c.tallyNumber } : {}),
-        ...(c.excluded ? { excluded: true } : {}),
-        ...(c.seed != null ? { seed: c.seed } : {}),
-        ...(c.initialFleet ? { initialFleet: c.initialFleet } : {}),
-        ...(c.worldSailingId ? { worldSailingId: c.worldSailingId } : {}),
-        ...(c.boatName ? { boatName: c.boatName } : {}),
-        ...(c.boatClass ? { boatClass: c.boatClass } : {}),
-        names: c.names?.length ? c.names : [c.name ?? ''],
-        ...((): { owners?: string[] } => {
-          const owners = c.owners?.length ? c.owners : c.owner ? [c.owner] : [];
-          return owners.length ? { owners } : {};
-        })(),
-        ...((): { helms?: string[] } => {
-          const helms = c.helms?.length ? c.helms : c.helm ? [c.helm] : [];
-          return helms.length ? { helms } : {};
-        })(),
-        ...((): { crewNames?: string[] } => {
-          const crew = c.crewNames?.length ? c.crewNames : c.crewName ? [c.crewName] : [];
-          return crew.length ? { crewNames: crew } : {};
-        })(),
-        clubs: c.clubs ?? (c.club ? [c.club] : []),
-        ...(c.nationality ? { nationality: c.nationality } : {}),
-        gender: c.gender ?? '',
-        age: c.age ?? null,
-        ...(c.subdivisions && Object.keys(c.subdivisions).length > 0
-          ? { subdivisions: c.subdivisions }
-          : {}),
-        ...(c.customFields && Object.keys(c.customFields).length > 0
-          ? { customFields: c.customFields }
-          : {}),
-        createdAt: now,
-        ...(c.ircTcc != null ? { ircTcc: c.ircTcc } : {}),
-        ...(c.vprsTcc != null ? { vprsTcc: c.vprsTcc } : {}),
-        ...(c.fixedTcf != null ? { fixedTcf: c.fixedTcf } : {}),
-        ...(c.pyNumber != null ? { pyNumber: c.pyNumber } : {}),
-        ...(c.ytcNumber != null ? { ytcNumber: c.ytcNumber } : {}),
-        ...(c.nhcStartingTcf != null ? { nhcStartingTcf: c.nhcStartingTcf } : {}),
-        ...(c.echoStartingTcf != null ? { echoStartingTcf: c.echoStartingTcf } : {}),
-        ...(c.orc != null ? { orcCert: orcCertFromSummary(c.orc, now) } : {}),
-        ...(c.ircCert != null ? { ircCert: { ...c.ircCert, appliedAt: now } } : {}),
-        ...(c.ircSecondaryTcc != null ? { ircSecondaryTcc: c.ircSecondaryTcc } : {}),
-        ...(c.ircSecondaryCert != null
-          ? { ircSecondaryCert: { ...c.ircSecondaryCert, appliedAt: now } }
-          : {}),
-      });
-    }),
-  );
-
-  // Race ids were assigned up front (redress pools reference races by number
-  // and may point forward, so all ids must be known before any finish is
-  // built). Translate the exported positional numbers back to ids.
-  const toRaceIds = (numbers: number[] | null | undefined): string[] | null => {
-    const ids = (numbers ?? [])
-      .map((n) => newRaceIdByNumber.get(n))
-      .filter((id): id is string => id != null);
-    return ids.length > 0 ? ids : null;
-  };
-
-  // A race's fleet changes back onto the new ids. A boat or fleet that
-  // doesn't resolve is dropped, and so is a change left with nothing in it.
-  const importFleetChanges = (changes: ExportFleetChange[] | undefined): RaceFleetChange[] =>
-    (changes ?? []).flatMap((c) => {
-      const competitorId = competitorIdByRef.get(c.competitorRef);
-      if (!competitorId) return [];
-      const ids = (names: string[] | undefined) =>
-        (names ?? []).map((n) => fleetIdByName.get(n)).filter((id): id is string => id != null);
-      const add = ids(c.add);
-      const drop = ids(c.drop);
-      if (add.length === 0 && drop.length === 0) return [];
-      return [{ competitorId, ...(add.length > 0 ? { add } : {}), ...(drop.length > 0 ? { drop } : {}) }];
-    });
-
-  // A race's rating overrides back onto the new ids. A boat that doesn't
-  // resolve, or a rating this build has no field for, is dropped; the
-  // secondary certificate is IRC's alone.
-  const importRatingOverrides = (
-    raceId: string,
-    overrides: ExportRatingOverride[] | undefined,
-  ): RaceRatingOverride[] =>
-    (overrides ?? []).flatMap((o) => {
-      const competitorId = competitorIdByRef.get(o.competitorRef);
-      if (!competitorId || !RATING_FIELDS.has(o.field) || typeof o.value !== 'number') return [];
-      return [{
-        id: newId(),
-        raceId,
-        competitorId,
-        field: o.field,
-        value: o.value,
-        ...(o.certificate === 'secondary' && o.field === 'ircTcc' ? { certificate: 'secondary' as const } : {}),
-      }];
-    });
 
   // Races sequentially because their starts and finishes FK back to the
   // race row that has to exist first. Inside each race we batch.
   for (const race of data.races) {
-    const raceId = newRaceIdByNumber.get(race.raceNumber)!;
-    await repos.raceRepo.save({
-      id: raceId,
-      seriesId: newSeriesId,
-      raceNumber: race.raceNumber,
-      name: race.name ?? null,
-      date: race.date,
-      ...(race.finishRecording ? { finishRecording: race.finishRecording } : {}),
-      ...(race.lastFinisherTime ? { lastFinisherTime: race.lastFinisherTime } : {}),
-      ...(race.discardPolicy ? { discardPolicy: race.discardPolicy } : {}),
-      ...(race.pointsMultiplier != null ? { pointsMultiplier: race.pointsMultiplier } : {}),
-      ...(hasConditions(race.conditions) ? { conditions: race.conditions } : {}),
-      ...(importOfficials(race.officials, newId)),
-      ...(() => {
-        const fleetChanges = importFleetChanges(race.fleetChanges);
-        return fleetChanges.length > 0 ? { fleetChanges } : {};
-      })(),
-      createdAt: now,
-    });
+    const raceId = minted.raceIdByNumber.get(race.raceNumber)!;
+    await repos.raceRepo.save(importRace(race, minted));
     for (const name of race.subSeries ?? []) {
       subSeriesRaceIdsByName.get(name)?.push(raceId);
     }
-
-    await Promise.all(
-      race.starts
-        .map((start) => ({
-          ...start,
-          startFleetIds: start.fleetNames
-            .map((n) => fleetIdByName.get(n))
-            .filter((id): id is string => id != null),
-        }))
-        .filter((s) => s.startFleetIds.length > 0)
-        .map((s) =>
-          repos.raceStartRepo.save({
-            id: newId(),
-            raceId,
-            fleetIds: s.startFleetIds,
-            startTime: s.startTime,
-            // Per-start stage identity; older exports carry it on the race —
-            // inherit so they land on the new model.
-            ...((s.stage ?? race.stage) ? { stage: s.stage ?? race.stage } : {}),
-            ...((s.stageRaceNumber ?? race.stageRaceNumber) != null
-              ? { stageRaceNumber: s.stageRaceNumber ?? race.stageRaceNumber }
-              : {}),
-            ...((s.firstPlaceOffset ?? race.firstPlaceOffset) != null
-              ? { firstPlaceOffset: s.firstPlaceOffset ?? race.firstPlaceOffset }
-              : {}),
-            ...(s.distanceNm != null ? { distanceNm: s.distanceNm } : {}),
-            ...(s.orcScoringWind != null ? { orcScoringWind: s.orcScoringWind } : {}),
-            ...(s.courseLegs?.length ? { courseLegs: s.courseLegs } : {}),
-            ...(s.course ? { course: importStartCourse(s.course) } : {}),
-            ...(s.orcOption ? { orcOption: s.orcOption } : {}),
-          }),
-        ),
-    );
-
-    const usedIds = new Set<string>();
-    const finishes: Finish[] = [];
-    for (const finish of race.finishes) {
-      // A finish with unknownSailNumber set (and typically empty sailNumber)
-      // represents an unresolved crossing — store it with competitorId: null
-      // so it survives the round trip.
-      const exportedUnknownSail = finish.unknownSailNumber;
-      const byRef = finish.competitorRef ? competitorIdByRef.get(finish.competitorRef) : undefined;
-      const candidates = byRef
-        ? [byRef]
-        : finish.sailNumber
-          ? competitorIdsBySail.get(finish.sailNumber) ?? []
-          : [];
-      const competitorId = candidates.find((id) => !usedIds.has(id)) ?? candidates[0];
-      if (!competitorId && !exportedUnknownSail) continue;
-      if (competitorId) usedIds.add(competitorId);
-      finishes.push({
-        id: newId(),
-        raceId,
-        competitorId: competitorId ?? null,
-        ...(!competitorId && exportedUnknownSail ? { unknownSailNumber: exportedUnknownSail } : {}),
-        ...(competitorId && exportedMatchedOn(finish)
-          ? { matchedOn: exportedMatchedOn(finish)! }
-          : {}),
-        ...(competitorId && finish.enteredSailNumber
-          ? { enteredSailNumber: finish.enteredSailNumber }
-          : {}),
-        sortOrder: finish.sortOrder,
-        tiedWithPrevious: finish.tiedWithPrevious ?? false,
-        ...(finish.finishTime ? { finishTime: finish.finishTime } : {}),
-        ...(finish.elapsedSecs != null ? { elapsedSecs: finish.elapsedSecs } : {}),
-        ...(finish.laps != null ? { laps: finish.laps } : {}),
-        ...(finish.trackData ? { trackData: finish.trackData } : {}),
-        resultCode: finish.resultCode,
-        startPresent: finish.startPresent,
-        penaltyCode: finish.penaltyCode ?? null,
-        penaltyOverride: finish.penaltyOverride ?? null,
-        ...(finish.penaltyLabel ? { penaltyLabel: finish.penaltyLabel } : {}),
-        ...(finish.penaltyInPoints ? { penaltyInPoints: true } : {}),
-        ...(finish.penaltyOverrideByFleet ? { penaltyOverrideByFleet: perFleetToNewIds(finish.penaltyOverrideByFleet) } : {}),
-        redressMethod: finish.redressMethod ?? null,
-        redressExcludeRaceIds: toRaceIds(finish.redressExcludeRaces),
-        redressIncludeRaceIds: toRaceIds(finish.redressIncludeRaces),
-        redressIncludeAllLater: finish.redressIncludeAllLater ?? false,
-        redressPoints: finish.redressPoints ?? null,
-        ...(finish.redressPointsByFleet ? { redressPointsByFleet: perFleetToNewIds(finish.redressPointsByFleet) } : {}),
-      });
-    }
+    await Promise.all(importStarts(race, raceId, minted).map((s) => repos.raceStartRepo.save(s)));
+    const finishes = importRaceFinishes(race.finishes, raceId, minted);
     if (finishes.length > 0) {
       // Phase 7 audit: authoritative-by-construction. `newSeriesId`,
       // every fleet/competitor/race id, and every finish id were freshly
@@ -2322,110 +1175,17 @@ export async function importPublicExport(
       // bulk insert could race against.
       await repos.finishRepo.saveMany(finishes);
     }
-
-    const overrides = importRatingOverrides(raceId, race.ratingOverrides);
+    const overrides = importRatingOverrides(race.ratingOverrides, raceId, minted);
     if (overrides.length > 0) await repos.raceRatingOverrideRepo.saveMany(overrides);
   }
 
-  if (subSeriesIdByName.size > 0) {
-    // Resolve the by-name scoping metadata back to fresh fleet/race ids.
-    const scopeByName = new Map(
-      (data.subSeries ?? []).map((s) => {
-        const fleetIds = s.fleetNames
-          ?.map((n) => fleetIdByName.get(n))
-          .filter((id): id is string => id != null);
-        const raceFleetExclusions = (s.raceExclusions ?? [])
-          .map((ex) => ({
-            raceId: newRaceIdByNumber.get(ex.raceNumber),
-            fleetId: fleetIdByName.get(ex.fleetName),
-          }))
-          .filter((ex): ex is { raceId: string; fleetId: string } =>
-            ex.raceId != null && ex.fleetId != null,
-          );
-        const competitorOverrides = (s.competitorOverrides ?? [])
-          .map((o) => ({
-            competitorId:
-              (o.competitorRef ? competitorIdByRef.get(o.competitorRef) : undefined) ??
-              competitorIdBySailFleet.get(competitorKey(o.sailNumber, o.fleetNames)),
-            status: o.status,
-          }))
-          .filter((o): o is { competitorId: string; status: 'included' | 'excluded' } =>
-            o.competitorId != null,
-          );
-        return [s.name, { fleetIds, raceFleetExclusions, excludeDncOnlyCompetitors: s.excludeDncOnlyCompetitors, competitorOverrides, discards: s.discards }] as const;
-      }),
-    );
-    let displayOrder = 0;
-    await repos.subSeriesRepo.saveMany(
-      [...subSeriesIdByName.entries()].map(([name, id]) => {
-        const scope = scopeByName.get(name);
-        return {
-          id,
-          seriesId: newSeriesId,
-          name,
-          displayOrder: displayOrder++,
-          raceIds: subSeriesRaceIdsByName.get(name) ?? [],
-          ...(scope?.fleetIds && scope.fleetIds.length > 0 ? { fleetIds: scope.fleetIds } : {}),
-          ...(scope?.raceFleetExclusions && scope.raceFleetExclusions.length > 0
-            ? { raceFleetExclusions: scope.raceFleetExclusions }
-            : {}),
-          ...(scope?.excludeDncOnlyCompetitors ? { excludeDncOnlyCompetitors: true } : {}),
-          ...(scope?.competitorOverrides && scope.competitorOverrides.length > 0
-            ? { competitorOverrides: scope.competitorOverrides }
-            : {}),
-          ...(scope?.discards ? { discards: scope.discards } : {}),
-        };
-      }),
-    );
+  if (minted.subSeriesIdByName.size > 0) {
+    await repos.subSeriesRepo.saveMany(importSubSeries(data, minted, subSeriesRaceIdsByName));
   }
 
   // Split-fleet config + rounds, replayed last on the freshly minted ids.
-  // Round ids are minted here; the writer re-stamps round ownership onto the
-  // fleets from each round's list, which is why the fleets themselves carry
-  // no marker through the export. References that no longer resolve are
-  // dropped rather than written dangling, as everywhere else in this import.
   if (data.splitFleets && repos.splitFleets?.replace) {
-    await repos.splitFleets.replace(newSeriesId, {
-      config: data.splitFleets.config,
-      rounds: data.splitFleets.rounds.map((r) => ({
-        id: newId(),
-        stage: r.stage,
-        fromStageRace: r.fromStageRace,
-        fleetIds: r.fleetNames
-          .map((n) => fleetIdByName.get(n))
-          .filter((id): id is string => id != null),
-        method: r.method,
-        basis: r.basis ?? null,
-        ...(r.overrides
-          ? {
-              overrides: Object.fromEntries(
-                Object.entries(r.overrides).flatMap(([key, fleetName]) => {
-                  // Keyed by `ref` from v6, by sail number before.
-                  const competitorId =
-                    data.version >= 6
-                      ? competitorIdByRef.get(key)
-                      : competitorIdsBySail.get(key)?.[0];
-                  const fleetId = fleetIdByName.get(fleetName);
-                  return competitorId && fleetId
-                    ? [[competitorId, fleetId] as [string, string]]
-                    : [];
-                }),
-              ),
-            }
-          : {}),
-        ...(r.overrideReasons
-          ? {
-              overrideReasons: Object.fromEntries(
-                Object.entries(r.overrideReasons).flatMap(([ref, reason]) => {
-                  const competitorId = competitorIdByRef.get(ref);
-                  return competitorId ? [[competitorId, reason] as const] : [];
-                }),
-              ),
-            }
-          : {}),
-        createdAt: r.createdAt,
-      })),
-    });
+    await repos.splitFleets.replace(newSeriesId, importSplitFleets({ ...data, splitFleets: data.splitFleets }, minted));
   }
 
   // The results lifecycle, last of all. A series whose results are final is
