@@ -1,10 +1,12 @@
 /**
  * Schema round-trip test for ADR-008 Phase 2 PR #1.
  *
- * Proves the Drizzle schema in `lib/db/schema/` is a faithful representation
- * of every persistent field in `lib/types.ts`. Inserts a fully-populated
- * Series (with every optional field set) and every child resource, reads
- * back, asserts deep equality.
+ * Proves the Drizzle schema in `lib/db/schema/` and the repository's row
+ * mappers are a faithful representation of every persistent field in
+ * `lib/types.ts`: saves the fully-populated series from
+ * tests/support/full-series.ts, with one of each child resource, through the
+ * repositories, reads it back, and checks every field. The other formats a
+ * series travels in are checked the same way in tests/format-roundtrip.test.ts.
  *
  * Skipped when DATABASE_URL is unset so the unit-tests workflow keeps
  * passing on contributors without a Postgres handy. The integration-tests
@@ -16,14 +18,10 @@ import { eq } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
 
 import * as schema from '@/lib/db/schema';
-import type {
-  Series,
-  Fleet,
-  Competitor,
-  Race,
-  RaceStart,
-  Finish,
-} from '@/lib/types';
+import { createRepos, seriesFileReposFor } from '@/lib/postgres-repository';
+import { loadSeriesSnapshot } from '@/lib/series-snapshot';
+import { fullSeries } from '../support/full-series';
+import { expectEveryFieldCarried } from '../support/field-roundtrip';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -63,353 +61,41 @@ describe.skipIf(skip)('schema round-trip', () => {
   });
 
   test('round-trips a fully-populated series with every child resource', async () => {
-    const seriesId = uuid();
-    const now = new Date();
+    const source = fullSeries();
+    const repos = createRepos({ db, workspaceId });
+    // The series' references to other rows have to point at real ones.
+    const category = await repos.categories.create(`Round-trip ${source.series.id.slice(0, 8)}`);
+    const predecessor = fullSeries().series;
+    await repos.series.save({ ...predecessor, categoryId: null, previousSeriesId: null });
+    source.series.categoryId = category.id;
+    source.series.previousSeriesId = predecessor.id;
 
-    const seriesRow: Series = {
-      id: seriesId,
-      name: 'Round-trip series',
-      venue: 'Howth Yacht Club',
-      startDate: '2026-04-01',
-      endDate: '2026-04-30',
-      venueLogoUrl: 'https://example.com/venue.png',
-      eventLogoUrl: 'https://example.com/event.png',
-      venueUrl: 'https://venue.example.com',
-      eventUrl: 'https://event.example.com',
-      createdAt: now.getTime(),
-      lastSavedAt: now.getTime(),
-      lastModifiedAt: now.getTime(),
-      scoringMode: 'handicap',
-      defaultStartSequence: [
-        { fleetIds: [], intervalMinutes: 0 },
-        { fleetIds: [], intervalMinutes: 5 },
-      ],
-      discardThresholds: [
-        { minRaces: 4, discardCount: 1 },
-        { minRaces: 8, discardCount: 2 },
-      ],
-      // Set alongside the thresholds on purpose: the rule replaces them for
-      // scoring, but both are stored so switching modes loses nothing.
-      proportionalDiscard: { firstAt: 3, everyRaces: 3 },
-      countBest: 5,
-      dnfScoring: 'startingArea',
-      pointsSystem: 'highPoint',
-      highPointFormula: 'chips3',
-      pointForComingToStart: false,
-      // JSONB, no FK — arbitrary uuids exercise the column round-trip.
-      raceFleetExclusions: [{ raceId: uuid(), fleetId: uuid() }],
-      ftpHost: 'ftp.example.com',
-      ftpPath: '/results',
-      ftpPaths: { 'fleet-a': '/results/scratch.html', 'fleet-b': '/results/echo.html' },
-      includeJsonExport: false,
-      publishRatingCalculations: false,
-      showPerRaceRatingsInSummary: false,
-      enabledCompetitorFields: ['boatName', 'boatClass', 'helm', 'crewName', 'club'],
-      primaryPersonLabel: 'helm',
-      subdivisionAxes: [],
-      // JSONB, no FK — arbitrary uuids exercise the column round-trip.
-      prizes: [
-        {
-          id: uuid(),
-          name: 'Gold Fleet 1st, 2nd, 3rd',
-          recipientCount: 3,
-          clauses: [
-            { kind: 'axis', axisId: 'axis-div', value: 'Gold' },
-            { kind: 'fleet', fleetId: uuid() },
-            { kind: 'rank', max: 3 },
-          ],
-        },
-      ],
-    };
+    await repos.series.save(source.series);
+    await repos.fleets.saveMany(source.fleets);
+    await repos.competitors.saveMany(source.competitors);
+    for (const race of source.races) await repos.races.save(race);
+    await repos.subSeries.saveMany(source.subSeries);
+    await repos.raceStarts.saveMany(source.raceStarts);
+    await repos.finishes.saveMany(source.finishes);
+    await repos.raceRatingOverrides.saveMany(source.ratingOverrides);
 
-    await db.insert(schema.series).values({
-      id: seriesRow.id,
-      workspaceId,
-      name: seriesRow.name,
-      venue: seriesRow.venue,
-      startDate: seriesRow.startDate,
-      endDate: seriesRow.endDate,
-      venueLogoUrl: seriesRow.venueLogoUrl,
-      eventLogoUrl: seriesRow.eventLogoUrl,
-      venueUrl: seriesRow.venueUrl,
-      eventUrl: seriesRow.eventUrl,
-      createdAt: new Date(seriesRow.createdAt),
-      lastSavedAt: seriesRow.lastSavedAt ? new Date(seriesRow.lastSavedAt) : null,
-      lastModifiedAt: new Date(seriesRow.lastModifiedAt),
-      scoringMode: seriesRow.scoringMode,
-      defaultStartSequence: seriesRow.defaultStartSequence,
-      discardThresholds: seriesRow.discardThresholds,
-      proportionalDiscard: seriesRow.proportionalDiscard,
-      countBest: seriesRow.countBest,
-      dnfScoring: seriesRow.dnfScoring,
-      pointsSystem: seriesRow.pointsSystem,
-      highPointFormula: seriesRow.highPointFormula,
-      pointForComingToStart: seriesRow.pointForComingToStart,
-      raceFleetExclusions: seriesRow.raceFleetExclusions,
-      ftpHost: seriesRow.ftpHost,
-      ftpPath: seriesRow.ftpPath,
-      ftpPaths: seriesRow.ftpPaths,
-      includeJsonExport: seriesRow.includeJsonExport,
-      publishRatingCalculations: seriesRow.publishRatingCalculations,
-      showPerRaceRatingsInSummary: seriesRow.showPerRaceRatingsInSummary,
-      enabledCompetitorFields: seriesRow.enabledCompetitorFields,
-      primaryPersonLabel: seriesRow.primaryPersonLabel,
-      prizes: seriesRow.prizes,
-      displayOrder: 0,
+    const read = await loadSeriesSnapshot(seriesFileReposFor({ db, workspaceId }), source.series.id);
+    const VERSION = 'server-side concurrency token, counted by the database';
+    expectEveryFieldCarried('database', source, read!, {
+      series: {
+        asPublished: 'set only by the archive ingest, which writes the column itself',
+        previousSeriesId: 'set only by the follow-on copy, which writes the column itself',
+        displayOrder: 'assigned on insert: a new series joins the end of the list',
+        version: VERSION,
+      },
+      fleet: { version: VERSION },
+      competitor: { version: VERSION },
+      race: { version: VERSION },
+      raceStart: { version: VERSION },
+      finish: { version: VERSION },
+      subSeries: { version: VERSION },
+      ratingOverride: { version: VERSION },
     });
-
-    // Fleets — one per scoring system to exercise echoAlpha.
-    const fleets: Fleet[] = [
-      { id: uuid(), seriesId, name: 'Scratch', displayOrder: 0, scoringSystem: 'scratch' },
-      { id: uuid(), seriesId, name: 'IRC',     displayOrder: 1, scoringSystem: 'irc' },
-      { id: uuid(), seriesId, name: 'PY',      displayOrder: 2, scoringSystem: 'py' },
-      { id: uuid(), seriesId, name: 'NHC',     displayOrder: 3, scoringSystem: 'nhc' },
-      { id: uuid(), seriesId, name: 'ECHO',    displayOrder: 4, scoringSystem: 'echo', echoAlpha: 0.30 },
-    ];
-    for (const f of fleets) {
-      await db.insert(schema.fleets).values({
-        id: f.id,
-        seriesId,
-        workspaceId,
-        name: f.name,
-        displayOrder: f.displayOrder,
-        scoringSystem: f.scoringSystem,
-        echoAlpha: f.echoAlpha ?? null,
-      });
-    }
-
-    // Competitor in two fleets, every optional field populated.
-    const competitor: Competitor = {
-      id: uuid(),
-      seriesId,
-      fleetIds: [fleets[1].id, fleets[3].id],
-      sailNumber: 'IRL-1234',
-      boatName: 'The Big Picture',
-      boatClass: 'Half-Tonner',
-      names: ['Helm McHelmington'],
-      owners: ['Owner O\'Owner'],
-      helms: ['Helm McHelmington'],
-      crewNames: ['Crew'],
-      clubs: ['HYC'],
-      gender: 'M',
-      age: 42,
-      subdivisions: { 'axis-div': 'Gold' },
-      createdAt: now.getTime(),
-      ircTcc: 0.972,
-      pyNumber: 1034,
-      nhcStartingTcf: 0.95,
-      echoStartingTcf: 0.97,
-    };
-    await db.insert(schema.competitors).values({
-      id: competitor.id,
-      seriesId,
-      workspaceId,
-      fleetIds: competitor.fleetIds,
-      sailNumber: competitor.sailNumber,
-      boatName: competitor.boatName,
-      boatClass: competitor.boatClass,
-      names: competitor.names,
-      owners: competitor.owners,
-      helms: competitor.helms,
-      crewNames: competitor.crewNames,
-      clubs: competitor.clubs,
-      gender: competitor.gender,
-      age: competitor.age,
-      subdivisions: competitor.subdivisions,
-      createdAt: new Date(competitor.createdAt),
-      ircTcc: competitor.ircTcc,
-      pyNumber: competitor.pyNumber,
-      nhcStartingTcf: competitor.nhcStartingTcf,
-      echoStartingTcf: competitor.echoStartingTcf,
-    });
-
-    // Race + race start + finish (with redress) + NHC TCF record.
-    const race: Race = {
-      id: uuid(),
-      seriesId,
-      raceNumber: 1,
-      name: null,
-      date: '2026-04-05',
-      createdAt: now.getTime(),
-    };
-    await db.insert(schema.races).values({
-      id: race.id,
-      seriesId,
-      workspaceId,
-      raceNumber: race.raceNumber,
-      date: race.date,
-      createdAt: new Date(race.createdAt),
-    });
-
-    const start: RaceStart = {
-      id: uuid(),
-      raceId: race.id,
-      fleetIds: [fleets[1].id, fleets[3].id],
-      startTime: '11:00:00',
-    };
-    await db.insert(schema.raceStarts).values({
-      id: start.id,
-      raceId: start.raceId,
-      fleetIds: start.fleetIds,
-      startTime: start.startTime,
-    });
-
-    // Finish with RDG + redress configuration. Exercises every redress field.
-    const finish: Finish = {
-      id: uuid(),
-      raceId: race.id,
-      competitorId: competitor.id,
-      sortOrder: 3,
-      tiedWithPrevious: false,
-      finishTime: '12:34:56',
-      resultCode: 'RDG',
-      startPresent: true,
-      penaltyCode: 'SCP',
-      penaltyOverride: 30,
-      redressMethod: 'races_before',
-      redressExcludeRaceIds: [uuid(), uuid()],
-      redressIncludeRaceIds: [uuid(), uuid(), uuid()],
-      redressIncludeAllLater: true,
-      redressPoints: 4.5,
-    };
-    await db.insert(schema.finishes).values({
-      id: finish.id,
-      raceId: finish.raceId,
-      competitorId: finish.competitorId,
-      unknownSailNumber: finish.unknownSailNumber ?? null,
-      sortOrder: finish.sortOrder,
-      finishTime: finish.finishTime,
-      resultCode: finish.resultCode,
-      startPresent: finish.startPresent,
-      penaltyCode: finish.penaltyCode,
-      penaltyOverride: finish.penaltyOverride,
-      redressMethod: finish.redressMethod,
-      redressExcludeRaceIds: finish.redressExcludeRaceIds,
-      redressIncludeRaceIds: finish.redressIncludeRaceIds,
-      redressIncludeAllLater: finish.redressIncludeAllLater,
-      redressPoints: finish.redressPoints,
-    });
-
-    // ---- Read back and assert ----
-
-    const [readSeries] = await db
-      .select()
-      .from(schema.series)
-      .where(eq(schema.series.id, seriesId));
-
-    expect(readSeries).toMatchObject({
-      id: seriesRow.id,
-      workspaceId,
-      name: seriesRow.name,
-      venue: seriesRow.venue,
-      startDate: seriesRow.startDate,
-      endDate: seriesRow.endDate,
-      venueLogoUrl: seriesRow.venueLogoUrl,
-      eventLogoUrl: seriesRow.eventLogoUrl,
-      venueUrl: seriesRow.venueUrl,
-      eventUrl: seriesRow.eventUrl,
-      scoringMode: seriesRow.scoringMode,
-      defaultStartSequence: seriesRow.defaultStartSequence,
-      discardThresholds: seriesRow.discardThresholds,
-      proportionalDiscard: seriesRow.proportionalDiscard,
-      countBest: seriesRow.countBest,
-      dnfScoring: seriesRow.dnfScoring,
-      pointsSystem: seriesRow.pointsSystem,
-      highPointFormula: seriesRow.highPointFormula,
-      pointForComingToStart: seriesRow.pointForComingToStart,
-      raceFleetExclusions: seriesRow.raceFleetExclusions,
-      ftpHost: seriesRow.ftpHost,
-      ftpPath: seriesRow.ftpPath,
-      ftpPaths: seriesRow.ftpPaths,
-      includeJsonExport: seriesRow.includeJsonExport,
-      publishRatingCalculations: seriesRow.publishRatingCalculations,
-      showPerRaceRatingsInSummary: seriesRow.showPerRaceRatingsInSummary,
-      enabledCompetitorFields: seriesRow.enabledCompetitorFields,
-      primaryPersonLabel: seriesRow.primaryPersonLabel,
-      prizes: seriesRow.prizes,
-      version: 1,
-    });
-    // Timestamps survive the round-trip with millisecond precision.
-    expect(readSeries.createdAt.getTime()).toBe(seriesRow.createdAt);
-    expect(readSeries.lastSavedAt!.getTime()).toBe(seriesRow.lastSavedAt);
-    expect(readSeries.lastModifiedAt.getTime()).toBe(seriesRow.lastModifiedAt);
-
-    const readFleets = await db
-      .select()
-      .from(schema.fleets)
-      .where(eq(schema.fleets.seriesId, seriesId))
-      .orderBy(schema.fleets.displayOrder);
-    expect(readFleets).toHaveLength(5);
-    for (const [i, f] of fleets.entries()) {
-      expect(readFleets[i]).toMatchObject({
-        id: f.id,
-        seriesId,
-        workspaceId,
-        name: f.name,
-        displayOrder: f.displayOrder,
-        scoringSystem: f.scoringSystem,
-        echoAlpha: f.echoAlpha ?? null,
-      });
-    }
-
-    const [readCompetitor] = await db
-      .select()
-      .from(schema.competitors)
-      .where(eq(schema.competitors.id, competitor.id));
-    expect(readCompetitor).toMatchObject({
-      id: competitor.id,
-      seriesId,
-      workspaceId,
-      fleetIds: competitor.fleetIds,
-      sailNumber: competitor.sailNumber,
-      boatName: competitor.boatName,
-      boatClass: competitor.boatClass,
-      names: competitor.names,
-      owners: competitor.owners,
-      helms: competitor.helms,
-      crewNames: competitor.crewNames,
-      clubs: competitor.clubs,
-      gender: competitor.gender,
-      age: competitor.age,
-      subdivisions: competitor.subdivisions,
-      ircTcc: competitor.ircTcc,
-      pyNumber: competitor.pyNumber,
-      nhcStartingTcf: competitor.nhcStartingTcf,
-      echoStartingTcf: competitor.echoStartingTcf,
-    });
-
-    const [readStart] = await db
-      .select()
-      .from(schema.raceStarts)
-      .where(eq(schema.raceStarts.raceId, race.id));
-    expect(readStart).toMatchObject({
-      id: start.id,
-      raceId: race.id,
-      fleetIds: start.fleetIds,
-      startTime: start.startTime,
-    });
-
-    const [readFinish] = await db
-      .select()
-      .from(schema.finishes)
-      .where(eq(schema.finishes.id, finish.id));
-    expect(readFinish).toMatchObject({
-      id: finish.id,
-      raceId: finish.raceId,
-      competitorId: finish.competitorId,
-      sortOrder: finish.sortOrder,
-      finishTime: finish.finishTime,
-      resultCode: finish.resultCode,
-      startPresent: finish.startPresent,
-      penaltyCode: finish.penaltyCode,
-      penaltyOverride: finish.penaltyOverride,
-      redressMethod: finish.redressMethod,
-      redressExcludeRaceIds: finish.redressExcludeRaceIds,
-      redressIncludeRaceIds: finish.redressIncludeRaceIds,
-      redressIncludeAllLater: finish.redressIncludeAllLater,
-      redressPoints: finish.redressPoints,
-    });
-
   });
 
   test('CHECK constraints reject invalid enum values', async () => {
