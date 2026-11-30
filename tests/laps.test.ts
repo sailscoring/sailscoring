@@ -59,7 +59,7 @@ describe('a fleet the lap counts cannot apply to', () => {
       finish('r1', 'c1', 1, 2), finish('r1', 'c2', 2, 1), finish('r1', 'c3', 3, 2),
       finish('r2', 'c1', 1), finish('r2', 'c2', 2), finish('r2', 'c3', 3),
     ];
-    const { fleetStandings } = calculateFleetStandings([fleet], competitors, races, finishes, [], 'seriesEntries', starts);
+    const { fleetStandings } = calculateFleetStandings([fleet], competitors, races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: starts });
     expect(fleetStandings[0].raceGaps).toEqual([{ raceId: 'r1', fleetId: 'fl', reason: 'laps_not_applied' }]);
     // Scored on the order they crossed the line, as before.
     expect(fleetStandings[0].standings.find((s) => s.competitor.id === 'c2')!.racePoints[0]).toBe(2);

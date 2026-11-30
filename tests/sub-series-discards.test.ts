@@ -37,7 +37,19 @@ function block(discards: SubSeries['discards'], raceIds = ['r1', 'r2', 'r3', 'r4
 /** Scored inside a series counting its best 5 races. */
 function score(ss: SubSeries) {
   const [result] = calculateSubSeriesFleetStandings(
-    [ss], [fleet], competitors, races, finishes, [], 'seriesEntries', [], [], false, { countBest: 5 },
+    [ss],
+    [fleet],
+    competitors,
+    races,
+    finishes,
+    {
+      discardThresholds: [],
+      codes: 'seriesEntries',
+      raceStarts: [],
+      ratingOverrides: [],
+      excludeDncOnlyCompetitors: false,
+      discardRule: { countBest: 5 },
+    },
   );
   const standings = result.fleetStandings[0].standings;
   const of = (id: string) => standings.find((s) => s.competitor.id === id)!;

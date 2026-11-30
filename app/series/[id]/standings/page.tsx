@@ -205,12 +205,14 @@ export default function StandingsPage({
       competitors,
       races,
       allFinishes,
-      discardThresholds,
-      seriesCodeTable(series),
-      allRaceStarts,
-      data.ratingOverrides ?? [],
-      series.excludeDncOnlyCompetitors ?? false,
-      discardRule,
+      {
+        discardThresholds,
+        codes: seriesCodeTable(series),
+        raceStarts: allRaceStarts,
+        ratingOverrides: data.ratingOverrides ?? [],
+        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
+        discardRule,
+      },
     );
     const nonEmpty = blockResults.filter((b) => b.races.length > 0);
     blockTabs = nonEmpty.map((b) => ({ id: b.subSeries.id, name: b.subSeries.name }));
@@ -278,14 +280,15 @@ export default function StandingsPage({
       competitors,
       races,
       allFinishes,
-      discardThresholds,
-      seriesCodeTable(series),
-      allRaceStarts,
-      data.ratingOverrides ?? [],
-      undefined,
-      buildRaceFleetExclusionMap(series.raceFleetExclusions),
-      discardRule,
-      { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+      {
+        discardThresholds,
+        codes: seriesCodeTable(series),
+        raceStarts: allRaceStarts,
+        ratingOverrides: data.ratingOverrides ?? [],
+        excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
+        discardRule,
+        entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+      },
     );
     raceLabels = races;
     fleetResults = whole.fleetStandings;

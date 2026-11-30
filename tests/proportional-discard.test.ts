@@ -106,7 +106,14 @@ describe('proportional discards reach every scoring entry point', () => {
 
   it('calculateStandings', () => {
     const { standings } = calculateStandings(
-      competitors, races, finishes, thresholds, 'seriesEntries', undefined, undefined, oneEveryThree,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        discardRule: oneEveryThree,
+      },
     );
     const b = standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -115,8 +122,17 @@ describe('proportional discards reach every scoring entry point', () => {
 
   it('calculateFleetStandings', () => {
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, thresholds, 'seriesEntries',
-      [], [], undefined, undefined, oneEveryThree,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        raceStarts: [],
+        ratingOverrides: [],
+        discardRule: oneEveryThree,
+      },
     );
     const b = fleetStandings[0].standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -129,8 +145,19 @@ describe('proportional discards reach every scoring entry point', () => {
       continueFromSubSeriesId: null,
     }];
     const blocks = calculateSubSeriesFleetStandings(
-      subSeries, fleets, competitors, races, finishes, thresholds, 'seriesEntries',
-      [], [], false, oneEveryThree,
+      subSeries,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        raceStarts: [],
+        ratingOverrides: [],
+        excludeDncOnlyCompetitors: false,
+        discardRule: oneEveryThree,
+      },
     );
     const b = blocks[0].fleetStandings[0].standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -141,7 +168,14 @@ describe('proportional discards reach every scoring entry point', () => {
     const greedy: ProportionalDiscard = { firstAt: 0, everyRaces: 1 };
     expect(getDiscardCount(3, [], greedy)).toBe(4);
     const { standings } = calculateStandings(
-      competitors, races, finishes, [], 'seriesEntries', undefined, undefined, greedy,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        discardRule: greedy,
+      },
     );
     const b = standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(3);

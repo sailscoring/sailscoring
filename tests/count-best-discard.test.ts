@@ -73,7 +73,14 @@ describe('count-best discards reach every scoring entry point', () => {
 
   it('calculateStandings', () => {
     const { standings } = calculateStandings(
-      competitors, races, finishes, thresholds, 'seriesEntries', undefined, undefined, bestThree,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        discardRule: bestThree,
+      },
     );
     const b = standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -82,8 +89,17 @@ describe('count-best discards reach every scoring entry point', () => {
 
   it('calculateFleetStandings', () => {
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, thresholds, 'seriesEntries',
-      [], [], undefined, undefined, bestThree,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        raceStarts: [],
+        ratingOverrides: [],
+        discardRule: bestThree,
+      },
     );
     const b = fleetStandings[0].standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -96,8 +112,19 @@ describe('count-best discards reach every scoring entry point', () => {
       continueFromSubSeriesId: null,
     }];
     const blocks = calculateSubSeriesFleetStandings(
-      subSeries, fleets, competitors, races, finishes, thresholds, 'seriesEntries',
-      [], [], false, bestThree,
+      subSeries,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: thresholds,
+        codes: 'seriesEntries',
+        raceStarts: [],
+        ratingOverrides: [],
+        excludeDncOnlyCompetitors: false,
+        discardRule: bestThree,
+      },
     );
     const b = blocks[0].fleetStandings[0].standings.find((s) => s.competitor.id === 'B')!;
     expect(b.raceDiscards.filter(Boolean)).toHaveLength(1);
@@ -146,7 +173,17 @@ describe('each fleet counts its own races', () => {
 
   it('discards (races the fleet sailed − N)', () => {
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, [], 'seriesEntries', raceStarts, [], undefined, undefined, bestThree,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts,
+        ratingOverrides: [],
+        discardRule: bestThree,
+      },
     );
     const byFleet = new Map(fleetStandings.map((fs) => [fs.fleet.id, fs.standings]));
     const c2 = byFleet.get('crewed')!.find((s) => s.competitor.id === 'C2')!;

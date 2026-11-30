@@ -42,7 +42,7 @@ describe('a boat out of a fleet for a race', () => {
     const codes = buildCodeTable('seriesEntries', [], highPointOf({ pointsSystem: 'highPoint', highPointFormula: 'boatsBeaten' }));
     const races = [race(1, crewed('A')), race(2)];
     const finishes = [finish('r1', 'A', 1), finish('r1', 'B', 2), finish('r1', 'C', 3)];
-    const result = calculateFleetStandings([overall, twoHanded], boats, races, finishes, [], codes);
+    const result = calculateFleetStandings([overall, twoHanded], boats, races, finishes, { discardThresholds: [], codes });
     const ov = standingsOf(result, 'ov');
     const th = standingsOf(result, '2h');
     // Overall: n = 3, so 3, 2, 1. Two-Handed: n = 2, B 1st and C 2nd.
@@ -63,7 +63,7 @@ describe('a boat out of a fleet for a race', () => {
       finish('r1', 'B', null, { finishTime: '11:05:00' }),
       finish('r1', 'C', null, { finishTime: '11:10:00' }),
     ];
-    const result = calculateFleetStandings([irc], rated, [race(1, crewed('A')), race(2)], finishes, [], 'seriesEntries', starts);
+    const result = calculateFleetStandings([irc], rated, [race(1, crewed('A')), race(2)], finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: starts });
     const th = standingsOf(result, '2h');
     expect([th('B'), th('C')].map((s) => s.racePoints[0])).toEqual([1, 2]);
     // Entries + 1: A is still one of the fleet's three entries.
@@ -79,7 +79,7 @@ describe('a boat out of a fleet for a race', () => {
       finish('r3', 'B', 1), finish('r3', 'C', 2),
       finish('r3', 'A', null, { resultCode: 'RDG', redressMethod: 'all_races' }),
     ];
-    const result = calculateFleetStandings([twoHanded], boats, races, finishes, [{ minRaces: 3, discardCount: 1 }]);
+    const result = calculateFleetStandings([twoHanded], boats, races, finishes, { discardThresholds: [{ minRaces: 3, discardCount: 1 }] });
     const a = standingsOf(result, '2h')('A');
     // Race 2 is not sailed in the fleet: entries + 1 = 4, and the discard.
     expect(a.racePoints[1]).toBe(4);
@@ -92,7 +92,7 @@ describe('a boat out of a fleet for a race', () => {
   it("is left off a fleet's standings when it is out of the fleet for every race", () => {
     const races = [race(1, crewed('A')), race(2, crewed('A'))];
     const finishes = [finish('r1', 'A', 1), finish('r1', 'B', 2), finish('r2', 'A', 1), finish('r2', 'B', 2)];
-    const result = calculateFleetStandings([overall, twoHanded], boats, races, finishes, []);
+    const result = calculateFleetStandings([overall, twoHanded], boats, races, finishes, { discardThresholds: [] });
     const th = result.fleetStandings.find((f) => f.fleet.id === '2h')!;
     expect(th.standings.map((s) => s.competitor.id).sort()).toEqual(['B', 'C']);
     // B and C both sailed in Two-Handed; C is DNC, and two entries make 3.

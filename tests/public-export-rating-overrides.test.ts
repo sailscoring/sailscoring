@@ -84,8 +84,16 @@ function racePoints(data: {
   raceStarts: RaceStart[]; ratingOverrides: RaceRatingOverride[];
 }): Record<string, number[]> {
   const { fleetStandings } = calculateFleetStandings(
-    data.fleets, data.competitors, data.races, data.finishes, [], 'seriesEntries',
-    data.raceStarts, data.ratingOverrides,
+    data.fleets,
+    data.competitors,
+    data.races,
+    data.finishes,
+    {
+      discardThresholds: [],
+      codes: 'seriesEntries',
+      raceStarts: data.raceStarts,
+      ratingOverrides: data.ratingOverrides,
+    },
   );
   return Object.fromEntries(
     fleetStandings[0].standings.map((s) => [s.competitor.sailNumber, s.racePoints]),

@@ -56,7 +56,17 @@ describe('calculateFleetStandings with whole-series raceFleetExclusions', () => 
 
   const excluded = buildRaceFleetExclusionMap([{ raceId: 'r2', fleetId: 'f1' }]);
   const { fleetStandings } = calculateFleetStandings(
-    [f1, f2], competitors, races, finishes, [], 'seriesEntries', [], [], undefined, excluded,
+    [f1, f2],
+    competitors,
+    races,
+    finishes,
+    {
+      discardThresholds: [],
+      codes: 'seriesEntries',
+      raceStarts: [],
+      ratingOverrides: [],
+      excludedRaceIdsByFleet: excluded,
+    },
   );
   const fleet1 = fleetStandings.find((fs) => fs.fleet.id === 'f1')!;
   const fleet2 = fleetStandings.find((fs) => fs.fleet.id === 'f2')!;

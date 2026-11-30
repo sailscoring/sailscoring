@@ -187,7 +187,15 @@ describe('sample series files', () => {
     expect(file.competitors.every((c) => ['Gold', 'Silver', 'Bronze'].includes(c.subdivision ?? ''))).toBe(true);
 
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, file.series.discardThresholds, file.series.dnfScoring, raceStarts,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: file.series.discardThresholds,
+        codes: file.series.dnfScoring,
+        raceStarts,
+      },
     );
 
     // No "Unknown" orphan fleet (every competitor mapped to a real fleet).
@@ -209,7 +217,15 @@ describe('sample series files', () => {
     expect(competitors.every((c) => c.ircTcc != null && c.echoStartingTcf != null)).toBe(true);
 
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, file.series.discardThresholds, file.series.dnfScoring, raceStarts,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: file.series.discardThresholds,
+        codes: file.series.dnfScoring,
+        raceStarts,
+      },
     );
 
     expect(fleetStandings.some((fs) => fs.fleet.id === '__unknown__')).toBe(false);
@@ -240,7 +256,15 @@ describe('sample series files', () => {
     expect(competitors.filter((c) => c.fleetIds.includes(ircFleet.id))).toHaveLength(3);
 
     const { fleetStandings } = calculateFleetStandings(
-      fleets, competitors, races, finishes, file.series.discardThresholds, file.series.dnfScoring, raceStarts,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: file.series.discardThresholds,
+        codes: file.series.dnfScoring,
+        raceStarts,
+      },
     );
     const orc = fleetStandings.find((fs) => fs.fleet.id === orcFleet.id)!;
     const irc = fleetStandings.find((fs) => fs.fleet.id === ircFleet.id)!;
@@ -411,8 +435,16 @@ describe('sample series files', () => {
 
     // Every sub-series scores with no rating rejections.
     const standings = calculateSubSeriesFleetStandings(
-      subSeries, fleets, competitors, races, finishes,
-      file.series.discardThresholds, file.series.dnfScoring, raceStarts,
+      subSeries,
+      fleets,
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: file.series.discardThresholds,
+        codes: file.series.dnfScoring,
+        raceStarts,
+      },
     );
     expect(standings).toHaveLength(4);
     for (const s of standings) {

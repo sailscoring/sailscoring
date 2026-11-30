@@ -359,7 +359,15 @@ function rowsOf(file: SeriesFile) {
     redressIncludeAllLater: false, redressPoints: null,
   }))) as Finish[];
   const { fleetStandings } = calculateFleetStandings(
-    fleets, competitors, races, finishes, file.series.discardThresholds, file.series.dnfScoring, raceStarts,
+    fleets,
+    competitors,
+    races,
+    finishes,
+    {
+      discardThresholds: file.series.discardThresholds,
+      codes: file.series.dnfScoring,
+      raceStarts,
+    },
   );
   return {
     raceStarts,

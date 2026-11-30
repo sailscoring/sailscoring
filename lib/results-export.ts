@@ -962,14 +962,15 @@ export async function buildFleetHtmlFiles(
     competitors,
     races,
     allFinishes,
-    series.discardThresholds ?? [],
-    seriesCodeTable(series),
-    allRaceStarts,
-    allRatingOverrides,
-    undefined,
-    seriesStruckByFleet,
-    discardRuleOf(series),
-    { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+    {
+      discardThresholds: series.discardThresholds ?? [],
+      codes: seriesCodeTable(series),
+      raceStarts: allRaceStarts,
+      ratingOverrides: allRatingOverrides,
+      excludedRaceIdsByFleet: seriesStruckByFleet,
+      discardRule: discardRuleOf(series),
+      entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+    },
   );
 
   // Races no fleet could score. Reported off the whole-series scoring rather
@@ -1690,12 +1691,14 @@ export async function buildFleetHtmlFiles(
       competitors,
       races,
       allFinishes,
-      series.discardThresholds ?? [],
-      seriesCodeTable(series),
-      allRaceStarts,
-      allRatingOverrides,
-      series.excludeDncOnlyCompetitors ?? false,
-      discardRuleOf(series),
+      {
+        discardThresholds: series.discardThresholds ?? [],
+        codes: seriesCodeTable(series),
+        raceStarts: allRaceStarts,
+        ratingOverrides: allRatingOverrides,
+        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
+        discardRule: discardRuleOf(series),
+      },
     );
     // With nothing sailed, no block has a race to its name and each would be
     // skipped; the placeholder is the whole series' entrants instead.

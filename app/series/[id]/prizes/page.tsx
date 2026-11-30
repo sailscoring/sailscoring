@@ -144,13 +144,14 @@ export default function PrizesPage({
     competitors,
     races,
     data.finishes ?? [],
-    series.discardThresholds ?? [],
-    seriesCodeTable(series),
-    data.raceStarts ?? [],
-    data.ratingOverrides ?? [],
-    undefined,
-    buildRaceFleetExclusionMap(series.raceFleetExclusions),
-    discardRuleOf(series),
+    {
+      discardThresholds: series.discardThresholds ?? [],
+      codes: seriesCodeTable(series),
+      raceStarts: data.raceStarts ?? [],
+      ratingOverrides: data.ratingOverrides ?? [],
+      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
+      discardRule: discardRuleOf(series),
+    },
   );
   const allocations = allocatePrizes(localPrizes, fleetStandings, axes);
   const multiFleet = fleets.length > 1;

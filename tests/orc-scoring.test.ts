@@ -50,7 +50,7 @@ describe('ORC time-on-time scoring (APHT default)', () => {
   it('scores CT = APHT × ET, so a slower-rated boat can correct out ahead', () => {
     // Mojo crosses two minutes ahead; Impetuous wins on corrected time.
     const finishes = [finish('mojo', 1, '14:58:00'), finish('imp', 2, '15:00:00')];
-    const result = calculateFleetStandings([fleet], [impetuous, mojo], races, finishes, [], 'seriesEntries', [start]);
+    const result = calculateFleetStandings([fleet], [impetuous, mojo], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [start] });
     const standings = result.fleetStandings[0].standings;
     const byRank = [...standings].sort((a, b) => a.rank - b.rank).map((s) => s.competitor.id);
     expect(byRank).toEqual(['imp', 'mojo']);
@@ -72,7 +72,7 @@ describe('ORC time-on-time scoring (APHT default)', () => {
 
   it('rejects a competitor with no certificate as unrated', () => {
     const finishes = [finish('imp', 1, '15:00:00'), finish('none', 2, '15:01:00')];
-    const result = calculateFleetStandings([fleet], [impetuous, uncertified], races, finishes, [], 'seriesEntries', [start]);
+    const result = calculateFleetStandings([fleet], [impetuous, uncertified], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [start] });
     const ids = result.fleetStandings[0].standings.map((s) => s.competitor.id);
     expect(ids).toContain('imp');
     expect(ids).not.toContain('none');
@@ -113,7 +113,7 @@ describe('ORC time-on-distance scoring (403.2)', () => {
     // 28.3 × 3.24 = 2117.308 → 2117 — wins on corrected time.
     const todStart: RaceStart = { ...start, startTime: '15:15:00', distanceNm: 3.24 };
     const finishes = [finish('mojo', 1, '15:50:51'), finish('imp', 2, '15:51:49')];
-    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, [], 'seriesEntries', [todStart]);
+    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [todStart] });
     const byRank = [...result.fleetStandings[0].standings].sort((a, b) => a.rank - b.rank).map((s) => s.competitor.id);
     expect(byRank).toEqual(['imp', 'mojo']);
   });
@@ -128,7 +128,7 @@ describe('ORC time-on-distance scoring (403.2)', () => {
       finish('mojo', 1, '15:50:51'), finish('imp', 2, '15:51:49'),
       { ...retired, resultCode: 'RET' },
     ];
-    const result = calculateFleetStandings([todFleet], [impetuous, mojo, fast], races, finishes, [], 'seriesEntries', [todStart]);
+    const result = calculateFleetStandings([todFleet], [impetuous, mojo, fast], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [todStart] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     expect(scores.get('mojo')?.orc?.scratchTod).toBe(594.7);
     expect(scores.get('mojo')?.correctedTime).toBe(2151);
@@ -139,7 +139,7 @@ describe('ORC time-on-distance scoring (403.2)', () => {
     // 3.244 NM is scored as 3.24, so the race is the one above.
     const todStart: RaceStart = { ...start, startTime: '15:15:00', distanceNm: 3.244 };
     const finishes = [finish('mojo', 1, '15:50:51'), finish('imp', 2, '15:51:49')];
-    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, [], 'seriesEntries', [todStart]);
+    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [todStart] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     expect(scores.get('imp')?.orc?.distanceNm).toBe(3.24);
     expect(scores.get('imp')?.correctedTime).toBe(2117);
@@ -147,7 +147,7 @@ describe('ORC time-on-distance scoring (403.2)', () => {
 
   it('standings: a ToD race with no recorded distance scores nobody and reports the gap', () => {
     const finishes = [finish('mojo', 1, '15:50:51'), finish('imp', 2, '15:51:49')];
-    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, [], 'seriesEntries', [{ ...start, startTime: '15:15:00' }]);
+    const result = calculateFleetStandings([todFleet], [impetuous, mojo], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [{ ...start, startTime: '15:15:00' }] });
     // Scoring it on crossing order would publish a scratch race under an ORC
     // fleet's name, so it isn't scored at all.
     const entry = result.fleetStandings[0];
@@ -168,8 +168,15 @@ describe('ORC time-on-distance scoring (403.2)', () => {
       { ...finish('imp', 2, '15:51:49'), id: 'r2-imp', raceId: 'r2' },
     ];
     const result = calculateFleetStandings(
-      [todFleet], [impetuous, mojo], races2, finishes, [], 'seriesEntries',
-      [{ ...start, startTime: '15:15:00' }, scored],
+      [todFleet],
+      [impetuous, mojo],
+      races2,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...start, startTime: '15:15:00' }, scored],
+      },
     );
     const entry = result.fleetStandings[0];
     for (const s of entry.standings) {
@@ -197,9 +204,11 @@ describe('ORC time-on-distance scoring (403.2)', () => {
       [impetuous, mojo, ns4Boat],
       races,
       finishes,
-      [],
-      'seriesEntries',
-      [sharedStart],
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [sharedStart],
+      },
     );
     const sailed = result.fleetStandings.find((f) => f.fleet.id === 'f1')!;
     const didNot = result.fleetStandings.find((f) => f.fleet.id === 'f2')!;
@@ -212,8 +221,15 @@ describe('ORC time-on-distance scoring (403.2)', () => {
     // has laid a start and not yet a course, and nobody has finished anything.
     // That is unstarted work, and the moment the warning is worth having.
     const result = calculateFleetStandings(
-      [todFleet], [impetuous, mojo], races, [], [], 'seriesEntries',
-      [{ ...start, startTime: '15:15:00' }],
+      [todFleet],
+      [impetuous, mojo],
+      races,
+      [],
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...start, startTime: '15:15:00' }],
+      },
     );
     expect(result.fleetStandings[0].raceGaps.map((g) => g.reason)).toEqual(['orc_course_missing']);
   });
@@ -221,7 +237,7 @@ describe('ORC time-on-distance scoring (403.2)', () => {
   it('a certificate lacking the ToD field leaves the boat unrated', () => {
     const noField: Competitor = { ...baseComp, id: 'nf', sailNumber: 'X', orcCert: { record: { APHT: 0.95 }, importedAt: 0 } };
     const todStart: RaceStart = { ...start, distanceNm: 3.24 };
-    const result = calculateFleetStandings([todFleet], [impetuous, noField], races, [finish('imp', 1, '15:00:00')], [], 'seriesEntries', [todStart]);
+    const result = calculateFleetStandings([todFleet], [impetuous, noField], races, [finish('imp', 1, '15:00:00')], { discardThresholds: [], codes: 'seriesEntries', raceStarts: [todStart] });
     expect(result.fleetStandings[0].rejections.some((r) => r.competitorId === 'nf')).toBe(true);
   });
 });
@@ -244,7 +260,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
   const finishes = [finish('mojo', 1, '14:56:30'), finish('imp', 2, '14:58:00')];
 
   it('per-race scores match the PCS module, scratch anchored at its elapsed time', () => {
-    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [pcsStart]);
+    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [pcsStart] });
     const entry = result.fleetStandings[0];
     const scores = entry.orcRaceScoresByRaceId?.get('r1');
     expect(scores).toBeDefined();
@@ -274,7 +290,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
 
   it('the start-level scoring-wind override (402.12) is applied and flagged', () => {
     const overridden: RaceStart = { ...pcsStart, orcScoringWind: 12 };
-    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [overridden]);
+    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [overridden] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1');
     const imp = scores?.get('imp');
     expect(imp?.orc?.scoringWind).toBe(12);
@@ -282,7 +298,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
   });
 
   it('a PCS race with no recorded distance scores nobody and reports the gap', () => {
-    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [start]);
+    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [start] });
     const entry = result.fleetStandings[0];
     expect(entry.raceGaps.map((g) => g.reason)).toEqual(['orc_course_missing']);
     expect(entry.standings.every((s) => s.raceRanks[0] === null)).toBe(true);
@@ -304,7 +320,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
     // Elapsed: Impetuous 1:28:11, Mojo 1:26:30 (the parity fixture's times).
     const ccFinishes = [finish('mojo', 1, '15:26:30'), finish('imp', 2, '15:28:11')];
     const ccStartTimed = { ...ccStart, startTime: '14:00:00' };
-    const result = calculateFleetStandings([ccFleet], [impFull, mojoFull], races, ccFinishes, [], 'seriesEntries', [ccStartTimed]);
+    const result = calculateFleetStandings([ccFleet], [impFull, mojoFull], races, ccFinishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [ccStartTimed] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1');
     expect(scores).toBeDefined();
 
@@ -336,8 +352,15 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
     ];
     const ccFinishes = [finish('mojo', 1, '14:15:30'), finish('imp', 2, '14:16:11')];
     const result = calculateFleetStandings(
-      [ccFleet], [impFull, mojoFull], races, ccFinishes, [], 'seriesEntries',
-      [{ ...start, startTime: '14:00:00', courseLegs: legs }],
+      [ccFleet],
+      [impFull, mojoFull],
+      races,
+      ccFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...start, startTime: '14:00:00', courseLegs: legs }],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     const reference = scorePcsRace({
@@ -365,9 +388,15 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
       distanceNm, bearingDeg: [317, 187, 89, 239][i], windDirectionDeg: 315, windSpeedKts: 14,
     }));
     const result = calculateFleetStandings(
-      [{ ...fleet, orcProfile: { option: 'CC_TOD', kind: 'tod' } }], [impFull, mojoFull], races,
-      [finish('mojo', 1, '14:25:30'), finish('imp', 2, '14:26:11')], [], 'seriesEntries',
-      [{ ...start, startTime: '14:00:00', courseLegs: legs }],
+      [{ ...fleet, orcProfile: { option: 'CC_TOD', kind: 'tod' } }],
+      [impFull, mojoFull],
+      races,
+      [finish('mojo', 1, '14:25:30'), finish('imp', 2, '14:26:11')],
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...start, startTime: '14:00:00', courseLegs: legs }],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     expect(scores.get('imp')?.orc?.distanceNm).toBe(2.54);
@@ -375,7 +404,15 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
 
   it('a recorded course length is scored to 0.01 NM', () => {
     const result = calculateFleetStandings(
-      [pcsFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [{ ...pcsStart, distanceNm: 3.896 }],
+      [pcsFleet],
+      [impFull, mojoFull],
+      races,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...pcsStart, distanceNm: 3.896 }],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     expect(scores.get('imp')?.orc?.distanceNm).toBe(3.9);
@@ -384,7 +421,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
   it('a constructed-course race with no recorded legs scores nobody and reports the gap', () => {
     const ccFleet: Fleet = { ...fleet, orcProfile: { option: 'CC', kind: 'pcs' } };
     // A distance alone is not a constructed course.
-    const result = calculateFleetStandings([ccFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [pcsStart]);
+    const result = calculateFleetStandings([ccFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [pcsStart] });
     const entry = result.fleetStandings[0];
     expect(entry.raceGaps).toEqual([{ raceId: 'r1', fleetId: ccFleet.id, reason: 'orc_course_missing', option: 'CC' }]);
     expect(entry.standings.every((s) => s.raceRanks[0] === null)).toBe(true);
@@ -392,7 +429,7 @@ describe('ORC Performance Curve Scoring in the standings engine', () => {
 
   it('a certificate without the allowance matrix is rejected on a PCS fleet', () => {
     const bare: Competitor = { ...baseComp, id: 'bare', sailNumber: 'X', orcCert: { record: { APHT: 0.95 }, importedAt: 0 } };
-    const result = calculateFleetStandings([pcsFleet], [impFull, bare], races, [finish('imp', 1, '14:58:00')], [], 'seriesEntries', [pcsStart]);
+    const result = calculateFleetStandings([pcsFleet], [impFull, bare], races, [finish('imp', 1, '14:58:00')], { discardThresholds: [], codes: 'seriesEntries', raceStarts: [pcsStart] });
     expect(result.fleetStandings[0].rejections.some((r) => r.competitorId === 'bare')).toBe(true);
   });
 });
@@ -447,7 +484,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
 
   it("reproduces ORC Scorer's published ratings, corrected times and order", () => {
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOT')], corkCompetitors, races, corkFinishes, [], 'seriesEntries', [corkStart],
+      [corkFleet('CC_TOT')],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [corkStart],
+      },
     );
     const entry = result.fleetStandings[0];
     expect(entry.raceGaps).toEqual([]);
@@ -490,9 +535,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
       orcCert: { record: { YachtName: boat.boatName, Allowances: boat.allowances }, importedAt: 0 },
     }));
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOT')], competitors, races,
-      r2.boats.map((boat, i) => finish(boat.sailNumber, i, boat.finishTime)), [], 'seriesEntries',
-      [{ ...start, startTime: r2.startTime, courseLegs: r2.legs }],
+      [corkFleet('CC_TOT')],
+      competitors,
+      races,
+      r2.boats.map((boat, i) => finish(boat.sailNumber, i, boat.finishTime)),
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...start, startTime: r2.startTime, courseLegs: r2.legs }],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     for (const boat of r2.boats) {
@@ -512,9 +563,14 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
   it('performance curves over the same course and finishes rank the fleet differently', () => {
     const pcs = calculateFleetStandings(
       [{ ...fleet, orcProfile: { option: 'CC', kind: 'pcs' } }],
-      corkCompetitors, races, corkFinishes, [], 'seriesEntries',
-      // PCS derives the wind, so the legs carry none.
-      [{ ...corkStart, courseLegs: corkLegs.map(({ windSpeedKts: _drop, ...leg }) => leg) }],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...corkStart, courseLegs: corkLegs.map(({ windSpeedKts: _drop, ...leg }) => leg) }],
+      },
     );
     const order = [...pcs.fleetStandings[0].standings]
       .sort((a, b) => a.rank - b.rank)
@@ -524,7 +580,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
 
   it('the time-on-distance form corrects against the scratch allowance over the course', () => {
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOD')], corkCompetitors, races, corkFinishes, [], 'seriesEntries', [corkStart],
+      [corkFleet('CC_TOD')],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [corkStart],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     const calcs = [...scores.values()].map((s) => s.orc!);
@@ -542,8 +606,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
   it('a leg with no wind speed leaves the race unscored and reports the gap', () => {
     const short = corkLegs.map((leg, i) => (i === 3 ? { ...leg, windSpeedKts: undefined } : leg));
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOT')], corkCompetitors, races, corkFinishes, [], 'seriesEntries',
-      [{ ...corkStart, courseLegs: short }],
+      [corkFleet('CC_TOT')],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...corkStart, courseLegs: short }],
+      },
     );
     const entry = result.fleetStandings[0];
     expect(entry.raceGaps).toEqual([
@@ -554,8 +625,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
 
   it('the rule 402.12 override does not touch a wind that was recorded', () => {
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOT')], corkCompetitors, races, corkFinishes, [], 'seriesEntries',
-      [{ ...corkStart, orcScoringWind: 20 }],
+      [corkFleet('CC_TOT')],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [{ ...corkStart, orcScoringWind: 20 }],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     for (const boat of cork.boats) {
@@ -572,7 +650,15 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
       orcCert: { record: { APHT: 0.95 }, importedAt: 0 },
     };
     const result = calculateFleetStandings(
-      [corkFleet('CC_TOT')], [...corkCompetitors, bare], races, corkFinishes, [], 'seriesEntries', [corkStart],
+      [corkFleet('CC_TOT')],
+      [...corkCompetitors, bare],
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [corkStart],
+      },
     );
     expect(result.fleetStandings[0].rejections.some((r) => r.competitorId === 'bare')).toBe(true);
   });
@@ -581,7 +667,14 @@ describe("ORC constructed course at the recorded wind (ORC Scorer's ToT/ToD - Co
     const perRace: RaceStart = { ...corkStart, orcOption: 'CC_TOT' };
     const result = calculateFleetStandings(
       [{ ...fleet, orcProfile: { option: 'CC', kind: 'pcs' } }],
-      corkCompetitors, races, corkFinishes, [], 'seriesEntries', [perRace],
+      corkCompetitors,
+      races,
+      corkFinishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [perRace],
+      },
     );
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId!.get('r1')!;
     const got = scores.get(cork.boats[0].sailNumber)!;
@@ -607,7 +700,7 @@ describe('ORC wind-band selection (per-start option)', () => {
   const finishes = [finish('mojo', 1, '14:58:00'), finish('imp', 2, '15:00:00')];
 
   function rankOrder(fleetUnderTest: Fleet, raceStart: RaceStart): string[] {
-    const result = calculateFleetStandings([fleetUnderTest], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [raceStart]);
+    const result = calculateFleetStandings([fleetUnderTest], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [raceStart] });
     return [...result.fleetStandings[0].standings].sort((a, b) => a.rank - b.rank).map((s) => s.competitor.id);
   }
 
@@ -619,7 +712,7 @@ describe('ORC wind-band selection (per-start option)', () => {
     const banded: RaceStart = { ...start, orcOption: 'IRL_5B_WL_M_TOT' };
     expect(rankOrder(fleet, banded)).toEqual(['mojo', 'imp']);
     // The audit block names the applied band.
-    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [banded]);
+    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [banded] });
     const score = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1')?.get('imp');
     expect(score?.orc?.option).toBe('IRL_5B_WL_M_TOT');
     expect(score?.tcfApplied).toBe(0.8211);
@@ -629,7 +722,7 @@ describe('ORC wind-band selection (per-start option)', () => {
     // A ToD option on a ToT-default fleet scores the race time-on-distance —
     // the option decides the method, not the fleet default.
     const todStart: RaceStart = { ...start, distanceNm: 3.9, orcOption: 'IRL_5B_WL_M_TOD' };
-    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [todStart]);
+    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [todStart] });
     const imp = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1')?.get('imp');
     expect(imp?.orc?.option).toBe('IRL_5B_WL_M_TOD');
     expect(imp?.tcfApplied).toBe(impFull.orcCert!.record.IRL_5B_WL_M_TOD as number);
@@ -638,7 +731,7 @@ describe('ORC wind-band selection (per-start option)', () => {
 
   it('a race switched to time-on-distance without a course distance scores nobody', () => {
     const mismatched: RaceStart = { ...start, orcOption: 'IRL_5B_WL_M_TOD' };
-    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [mismatched]);
+    const result = calculateFleetStandings([fleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [mismatched] });
     const entry = result.fleetStandings[0];
     expect(entry.raceGaps.map((g) => g.option)).toEqual(['IRL_5B_WL_M_TOD']);
     expect(entry.standings.every((s) => s.raceRanks[0] === null)).toBe(true);
@@ -647,7 +740,7 @@ describe('ORC wind-band selection (per-start option)', () => {
   it('a time-on-distance fleet takes ToD bands, scratch per race', () => {
     const todFleet: Fleet = { ...fleet, orcProfile: { option: 'APHD', kind: 'tod' } };
     const banded: RaceStart = { ...start, distanceNm: 3.9, orcOption: 'IRL_5B_WL_M_TOD' };
-    const result = calculateFleetStandings([todFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [banded]);
+    const result = calculateFleetStandings([todFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [banded] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1');
     const imp = scores?.get('imp');
     expect(imp?.orc?.option).toBe('IRL_5B_WL_M_TOD');
@@ -848,7 +941,7 @@ describe('ORC per-race scoring options (the method is a per-fleet-per-race choic
       raceFinish('r1', 'mojo', 1, '14:58:00'), raceFinish('r1', 'imp', 2, '15:00:00'),
       raceFinish('r2', 'mojo', 1, '15:26:30'), raceFinish('r2', 'imp', 2, '15:28:11'),
     ];
-    const result = calculateFleetStandings([fleet], [impFull, mojoFull], twoRaces, finishes, [], 'seriesEntries', starts);
+    const result = calculateFleetStandings([fleet], [impFull, mojoFull], twoRaces, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: starts });
     const byRace = result.fleetStandings[0].orcRaceScoresByRaceId;
 
     // Race 1: the fleet default (APHT time-on-time), named in the audit.
@@ -880,7 +973,7 @@ describe('ORC per-race scoring options (the method is a per-fleet-per-race choic
     const pcsFleet: Fleet = { ...fleet, orcProfile: { option: 'WL', kind: 'pcs' } };
     const aphtStart: RaceStart = { ...start, orcOption: 'APHT' };
     const finishes = [finish('mojo', 1, '14:58:00'), finish('imp', 2, '15:00:00')];
-    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, [], 'seriesEntries', [aphtStart]);
+    const result = calculateFleetStandings([pcsFleet], [impFull, mojoFull], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [aphtStart] });
     const scores = result.fleetStandings[0].orcRaceScoresByRaceId?.get('r1');
     const imp = scores?.get('imp');
     // Plain APHT time-on-time: 3600 × 0.9631 → 3467, beating Mojo's 3511.
@@ -898,7 +991,7 @@ describe('ORC per-race scoring options (the method is a per-fleet-per-race choic
     const mojoTrimmed: Competitor = { ...baseComp, id: 'mojo', sailNumber: 'IRL 1551', orcCert: mojoCert };
     const banded: RaceStart = { ...start, orcOption: 'IRL_5B_WL_M_TOT' };
     const finishes = [finish('mojo', 1, '14:58:00'), finish('imp', 2, '15:00:00')];
-    const result = calculateFleetStandings([fleet], [impFull, mojoTrimmed], races, finishes, [], 'seriesEntries', [banded]);
+    const result = calculateFleetStandings([fleet], [impFull, mojoTrimmed], races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [banded] });
     const entry = result.fleetStandings[0];
     // Rated for the series (APHT default), so not rejected…
     expect(entry.rejections).toEqual([]);

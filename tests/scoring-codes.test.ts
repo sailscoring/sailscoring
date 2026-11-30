@@ -109,7 +109,7 @@ describe('a series code that replaces the result', () => {
       { ...makeFinish('B', 2), id: `${r.id}-B`, raceId: r.id },
     ]);
     const xpa: SeriesScoringCode = { code: 'XPA', description: 'Penalty accepted', kind: 'replace', rule: { type: 'fixedPoints', points: 9 }, discardable: false };
-    const { standings } = calculateStandings(boats, races, finishes, [{ minRaces: 3, discardCount: 1 }], buildCodeTable('seriesEntries', [xpa]));
+    const { standings } = calculateStandings(boats, races, finishes, { discardThresholds: [{ minRaces: 3, discardCount: 1 }], codes: buildCodeTable('seriesEntries', [xpa]) });
     const a = standings.find((s) => s.competitor.id === 'A')!;
     expect(a.raceDiscards[2]).toBe(false);
     expect(a.netPoints).toBe(10);

@@ -198,14 +198,15 @@ export async function computeRankingStandings(
       snap.competitors,
       snap.races,
       snap.finishes,
-      snap.series.discardThresholds ?? [],
-      seriesCodeTable(snap.series),
-      snap.raceStarts,
-      snap.ratingOverrides,
-      undefined,
-      buildRaceFleetExclusionMap(snap.series.raceFleetExclusions),
-      discardRuleOf(snap.series),
-      { excludeDncOnlyCompetitors: snap.series.excludeDncOnlyCompetitors },
+      {
+        discardThresholds: snap.series.discardThresholds ?? [],
+        codes: seriesCodeTable(snap.series),
+        raceStarts: snap.raceStarts,
+        ratingOverrides: snap.ratingOverrides,
+        excludedRaceIdsByFleet: buildRaceFleetExclusionMap(snap.series.raceFleetExclusions),
+        discardRule: discardRuleOf(snap.series),
+        entry: { excludeDncOnlyCompetitors: snap.series.excludeDncOnlyCompetitors },
+      },
     );
     for (const fs of fleetStandings) {
       if (!matchesFleetFilter(fs.fleet.name, config.fleet)) continue;

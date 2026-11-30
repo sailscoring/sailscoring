@@ -146,7 +146,7 @@ function generateScratchFixtureHtml(fixture: Fixture, yamlSource: string): strin
   const preamble = buildPreamble(fixture, yamlSource);
 
   if (isMultiFleet) {
-    const { fleetStandings: fleetResults } = calculateFleetStandings(fleets, competitors, races, finishes, discardThresholds, codes, raceStarts, [], undefined, undefined, discardRule);
+    const { fleetStandings: fleetResults } = calculateFleetStandings(fleets, competitors, races, finishes, { discardThresholds, codes, raceStarts, ratingOverrides: [], discardRule });
     const sections: string[] = [];
 
     for (const { fleet, standings } of fleetResults) {
@@ -205,7 +205,7 @@ function generateScratchFixtureHtml(fixture: Fixture, yamlSource: string): strin
     return shell + sections.map(extractFleetContent).join('\n') + '\n' + footer;
   }
 
-  const { standings } = calculateStandings(competitors, races, finishes, discardThresholds, codes, undefined, undefined, discardRule);
+  const { standings } = calculateStandings(competitors, races, finishes, { discardThresholds, codes, discardRule });
 
   const raceScoresByRaceId = new Map<
     string,
@@ -502,10 +502,12 @@ function generateNhcFixtureHtml(fixture: Fixture, yamlSource: string): string {
     competitors,
     races,
     finishes,
-    discardThresholds,
-    codes,
-    raceStarts,
-    ratingOverrides,
+    {
+      discardThresholds,
+      codes,
+      raceStarts,
+      ratingOverrides,
+    },
   );
   const fleetResult = fleetStandings[0];
   const nhcRaceScoresByRaceId = fleetResult.nhcRaceScoresByRaceId!;
@@ -652,10 +654,12 @@ function generateEchoFixtureHtml(fixture: Fixture, yamlSource: string): string {
     competitors,
     races,
     finishes,
-    discardThresholds,
-    codes,
-    raceStarts,
-    ratingOverrides,
+    {
+      discardThresholds,
+      codes,
+      raceStarts,
+      ratingOverrides,
+    },
   );
   const fleetResult = fleetStandings[0];
   const echoRaceScoresByRaceId = fleetResult.echoRaceScoresByRaceId!;

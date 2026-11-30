@@ -95,8 +95,17 @@ describe('calculateFleetStandings with excluded competitors', () => {
 
   it('honours the automatic rule when asked', () => {
     const auto = calculateFleetStandings(
-      [fleet], competitors, races, finishes, [], 'seriesEntries', [], [], undefined, undefined, undefined,
-      { excludeDncOnlyCompetitors: true },
+      [fleet],
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [],
+        ratingOverrides: [],
+        entry: { excludeDncOnlyCompetitors: true },
+      },
     ).fleetStandings[0].standings;
     expect(auto.map((s) => s.competitor.id).sort()).toEqual(['A', 'B', 'C']);
   });

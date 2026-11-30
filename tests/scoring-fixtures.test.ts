@@ -87,14 +87,14 @@ describe('scoring fixtures', () => {
             competitors,
             races,
             finishes,
-            discardThresholds,
-            codes,
-            raceStarts,
-            ratingOverrides,
-            undefined,
-            undefined,
-            discardRule,
-            { excludeDncOnlyCompetitors },
+            {
+              discardThresholds,
+              codes,
+              raceStarts,
+              ratingOverrides,
+              discardRule,
+              entry: { excludeDncOnlyCompetitors },
+            },
           );
           assertExpectedStandings(fixture.expected.standings, fleetStandings, 'series');
         }
@@ -106,12 +106,14 @@ describe('scoring fixtures', () => {
             competitors,
             races,
             finishes,
-            discardThresholds,
-            codes,
-            raceStarts,
-            ratingOverrides,
-            excludeDncOnlyCompetitors,
-            discardRule,
+            {
+              discardThresholds,
+              codes,
+              raceStarts,
+              ratingOverrides,
+              excludeDncOnlyCompetitors,
+              discardRule,
+            },
           );
           for (const expectedBlock of fixture.expected.subSeries) {
             const block = blocks.find((b) => b.subSeries.name === expectedBlock.name);

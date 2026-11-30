@@ -129,7 +129,7 @@ describe('high-point standings', () => {
       finish('r2', 'b', { place: 1 }), finish('r2', 'a', { place: 2 }), finish('r2', 'c', { place: 3 }),
       finish('r3', 'a', { place: 1 }), finish('r3', 'c', { place: 2 }),
     ];
-    const { standings } = calculateStandings(boats, races, finishes, [{ minRaces: 3, discardCount: 1 }], codes);
+    const { standings } = calculateStandings(boats, races, finishes, { discardThresholds: [{ minRaces: 3, discardCount: 1 }], codes });
     expect(standings.map((s) => s.competitor.id)).toEqual(['a', 'b', 'c']);
     const a = standings[0];
     expect(a.racePoints).toEqual([3, 2, 2]);
@@ -147,7 +147,7 @@ describe('high-point standings', () => {
       finish('r1', 'a', { place: 1 }), finish('r1', 'b', { place: 2 }), finish('r1', 'c', { place: 3 }),
       finish('r2', 'b', { place: 1 }), finish('r2', 'a', { place: 2 }), finish('r2', 'c', { place: 3 }),
     ];
-    const { standings } = calculateStandings(boats, races, finishes, [], codes);
+    const { standings } = calculateStandings(boats, races, finishes, { discardThresholds: [], codes });
     // a and b are 5 each with a 3 and a 2: A8.1 can't part them, and b won
     // the last race.
     expect(standings.map((s) => [s.competitor.id, s.netPoints, s.rank])).toEqual([['b', 5, 1], ['a', 5, 2], ['c', 2, 3]]);
@@ -156,7 +156,7 @@ describe('high-point standings', () => {
   it('rounds each race once, after its weighting', () => {
     const chipsCodes = buildCodeTable('seriesEntries', [], CHIPS3);
     const finishes = [finish('r1', 'a', { place: 1 }), finish('r1', 'b', { place: 2 }), finish('r1', 'c', { place: 3 })];
-    const { standings } = calculateStandings(boats, [race(1, 0.7)], finishes, [], chipsCodes);
+    const { standings } = calculateStandings(boats, [race(1, 0.7)], finishes, { discardThresholds: [], codes: chipsCodes });
     // 2nd of 3 is 77.4996 × 0.7 = 54.25 → 54.2. Rounding CHIPS3 to 77.5
     // first would give 54.3.
     expect(standings.find((s) => s.competitor.id === 'b')!.racePoints[0]).toBe(54.2);
@@ -166,12 +166,12 @@ describe('high-point standings', () => {
     const dtp: SeriesScoringCode = { code: 'DTP', description: 'Declared, did not race', kind: 'replace', rule: { type: 'fixedPoints', points: 8 }, discardable: true, countsInFleetSize: true };
     const dtpCodes = buildCodeTable('seriesEntries', [dtp], CHIPS3);
     const finishes = [finish('r1', 'a', { code: 'DTP' }), finish('r1', 'b', { code: 'DTP' })];
-    const { standings } = calculateStandings(boats, [race(1, 1.2)], finishes, [], dtpCodes);
+    const { standings } = calculateStandings(boats, [race(1, 1.2)], finishes, { discardThresholds: [], codes: dtpCodes });
     const a = standings.find((s) => s.competitor.id === 'a')!;
     expect(a.raceExcluded).toEqual([false]);
     expect(a.racePoints).toEqual([9.6]);
     // A race with nothing but DNCs in it is struck, as an abandoned one is.
-    const struck = calculateStandings(boats, [race(1)], [finish('r1', 'a', { code: 'DNC' })], [], dtpCodes).standings[0];
+    const struck = calculateStandings(boats, [race(1)], [finish('r1', 'a', { code: 'DNC' })], { discardThresholds: [], codes: dtpCodes }).standings[0];
     expect(struck.raceExcluded).toEqual([true]);
   });
 
@@ -181,7 +181,7 @@ describe('high-point standings', () => {
       finish('r1', 'a', { place: 1 }), finish('r1', 'b', { place: 2 }), finish('r1', 'c', { place: 3 }),
       finish('r1', 'd', { code: 'RDG', redressPoints: 2.7 }),
     ];
-    const { standings } = calculateStandings(four, [race(1)], finishes, [], buildCodeTable('seriesEntries', [], HP_SCORING));
+    const { standings } = calculateStandings(four, [race(1)], finishes, { discardThresholds: [], codes: buildCodeTable('seriesEntries', [], HP_SCORING) });
     expect(standings.map((s) => [s.competitor.id, s.racePoints[0]])).toEqual([['a', 4], ['b', 3], ['d', 2.7], ['c', 2]]);
   });
 });

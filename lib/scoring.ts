@@ -1780,6 +1780,66 @@ function sortAndRank(standings: Standing[], codes: ScoringCodeTable): void {
 }
 
 /**
+ * What scores a fleet beyond its boats, races and finishes. Every field may
+ * be left out: absent means none — no discards, no starts, no overrides —
+ * and the built-in RRS codes under A5.2.
+ */
+export interface FleetScoringOptions {
+  /** The discard ladder; a `discardRule` supersedes it. */
+  discardThresholds?: DiscardThreshold[];
+  /** A count-best or proportional rule, superseding the thresholds. */
+  discardRule?: DiscardRule;
+  /** The code table races are scored by (`seriesCodeTable`), or just the A5
+   *  rule for the built-in codes. */
+  codes?: CodeScoring;
+  /** The series' race starts: gun times, and which fleets each start is for. */
+  raceStarts?: RaceStart[];
+  /** Per-race rating overrides. */
+  ratingOverrides?: RaceRatingOverride[];
+  /** fleetId → competitorId → the TCF a progressive chain starts from, in
+   *  place of the boat's own starting TCF (a sub-series continuing another). */
+  progressiveSeedTcfs?: Map<string, Map<string, number>>;
+  /** fleetId → the races struck from that fleet's scoring. */
+  excludedRaceIdsByFleet?: Map<string, Set<string>>;
+  /** Who counts as an entrant: the all-DNC rule and per-boat overrides. */
+  entry?: EntryResolutionOptions;
+}
+
+/** {@link calculateStandings}' options: one fleet's, scored on finishing order. */
+export interface StandingsOptions {
+  discardThresholds?: DiscardThreshold[];
+  discardRule?: DiscardRule;
+  codes?: CodeScoring;
+  /** The fleet being scored, for per-fleet RDG and DPI points. */
+  fleetId?: string;
+  /** Races struck from this fleet's scoring. */
+  excludedRaceIds?: Set<string>;
+  /** The series' race starts. Only needed to tell which gun an elapsed time
+   *  was measured from, when deciding whether two boats crossed together —
+   *  omitted, an elapsed-time tie needs the scorer's own flag. */
+  raceStarts?: readonly RaceStart[];
+  /** Race id → the boats on this fleet's list that were not in the fleet for
+   *  that race (see {@link notInFleetByRace}). */
+  notInFleet?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** {@link calculateHandicapStandings}' options: one time-corrected fleet's. */
+interface HandicapStandingsOptions {
+  raceStarts?: RaceStart[];
+  discardThresholds?: DiscardThreshold[];
+  discardRule?: DiscardRule;
+  codes?: CodeScoring;
+  ratingOverrides?: RaceRatingOverride[];
+  /** competitorId → the TCF a progressive chain starts from. */
+  startingTcfOverrides?: Map<string, number>;
+  /** Races struck from this fleet's scoring. */
+  excludedRaceIds?: Set<string>;
+  /** Race id → the boats on this fleet's list that were not in the fleet for
+   *  that race (see {@link notInFleetByRace}). */
+  notInFleet?: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
  * Calculate series standings.
  *
  * Races and finishes must cover the same series. Standings are sorted
@@ -1795,27 +1855,23 @@ function sortAndRank(standings: Standing[], codes: ScoringCodeTable): void {
  * @param competitors  All competitors in the series
  * @param races  All races in the series, sorted by raceNumber ascending
  * @param allFinishes  All finishes in the series
- * @param discardThresholds  Discard rules for this series (default: none)
- * @param discardRule  A count-best or proportional rule, superseding the thresholds
  * @returns  Standings array sorted by rank
  */
 export function calculateStandings(
   competitors: Competitor[],
   races: Race[],
   allFinishes: Finish[],
-  discardThresholds: DiscardThreshold[] = [],
-  dnfScoring: CodeScoring = 'seriesEntries',
-  fleetId?: string,
-  excludedRaceIds?: Set<string>,
-  discardRule?: DiscardRule,
-  /** The series' race starts. Only needed to tell which gun an elapsed time
-   *  was measured from, when deciding whether two boats crossed together —
-   *  omitted, an elapsed-time tie needs the scorer's own flag. */
-  raceStarts: readonly RaceStart[] = [],
-  /** Race id → the boats on this fleet's list that were not in the fleet for
-   *  that race (see {@link notInFleetByRace}). */
-  notInFleet?: ReadonlyMap<string, ReadonlySet<string>>,
+  opts: StandingsOptions = {},
 ): { standings: Standing[]; circularRedressRaces: number[] } {
+  const {
+    discardThresholds = [],
+    discardRule,
+    codes: codeScoring = 'seriesEntries',
+    fleetId,
+    excludedRaceIds,
+    raceStarts = [],
+    notInFleet,
+  } = opts;
   const competitorIds = new Set(competitors.map((c) => c.id));
 
   if (competitors.length === 0 || races.length === 0) {
@@ -1825,7 +1881,7 @@ export function calculateStandings(
   const finishesByRace = groupFinishesByRace(allFinishes);
   const per = initPerCompetitorSeries(competitors);
   const raceExcluded = new Array<boolean>(races.length).fill(false);
-  const codes = codeTableOf(dnfScoring);
+  const codes = codeTableOf(codeScoring);
   const missing = codes.missingPoints({ entries: competitors.length, startingArea: 0, finishers: 0 });
 
   // Race loop: per-race scratch scores into the per-competitor accumulators.
@@ -1916,17 +1972,8 @@ function calculateHandicapStandings(
   competitors: Competitor[],
   races: Race[],
   allFinishes: Finish[],
-  raceStarts: RaceStart[],
   fleet: Fleet,
-  discardThresholds: DiscardThreshold[] = [],
-  dnfScoring: CodeScoring = 'seriesEntries',
-  ratingOverrides: RaceRatingOverride[] = [],
-  startingTcfOverrides?: Map<string, number>,
-  excludedRaceIds?: Set<string>,
-  discardRule?: DiscardRule,
-  /** Race id → the boats on this fleet's list that were not in the fleet for
-   *  that race (see {@link notInFleetByRace}). */
-  notInFleet?: ReadonlyMap<string, ReadonlySet<string>>,
+  opts: HandicapStandingsOptions = {},
 ): {
   standings: Standing[];
   rejections: ScoringRejection[];
@@ -1944,7 +1991,17 @@ function calculateHandicapStandings(
   tcfHistory?: TcfRecord[];
   circularRedressRaces: number[];
 } {
-  const codes = codeTableOf(dnfScoring);
+  const {
+    raceStarts = [],
+    discardThresholds = [],
+    discardRule,
+    codes: codeScoring = 'seriesEntries',
+    ratingOverrides = [],
+    startingTcfOverrides,
+    excludedRaceIds,
+    notInFleet,
+  } = opts;
+  const codes = codeTableOf(codeScoring);
   const config = deriveProgressiveHandicapConfig(fleet);
   const isProgressive = config !== null;
   const isNhc = fleet.scoringSystem === 'nhc';
@@ -2178,7 +2235,7 @@ function calculateHandicapStandings(
         }
       }
       correctedOverDistance = todContext != null;
-      const phaseA = calculateHandicapRaceScores(raceFinishes, ratedCompetitors, raceStart, effectiveTcfMap, dnfScoring, todContext);
+      const phaseA = calculateHandicapRaceScores(raceFinishes, ratedCompetitors, raceStart, effectiveTcfMap, codeScoring, todContext);
       let raceScores = phaseA.scores;
       for (const competitorId of phaseA.finishedBeforeStart) {
         allRejections.push({ competitorId, raceId: race.id, reason: 'finish_before_start' });
@@ -2266,7 +2323,7 @@ function calculateHandicapStandings(
       const scratchScores = calculateRaceScores(
         raceFinishes,
         competitors,
-        dnfScoring,
+        codeScoring,
         fleet.id,
         startKeyResolver(withRaceFleets(competitors, race), raceStarts.filter((rs) => rs.raceId === race.id)),
       );
@@ -2676,20 +2733,29 @@ export function notInFleetByRace(
   return out;
 }
 
+/**
+ * Standings for every fleet of a series: each fleet scored on its own — on
+ * finishing order, or time-corrected under its handicap system — over the
+ * series' entrants, with competitors in no known fleet scored together under
+ * {@link UNKNOWN_FLEET_ID}.
+ */
 export function calculateFleetStandings(
   fleets: Fleet[],
   competitors: Competitor[],
   races: Race[],
   allFinishes: Finish[],
-  discardThresholds: DiscardThreshold[] = [],
-  dnfScoring: CodeScoring = 'seriesEntries',
-  raceStarts: RaceStart[] = [],
-  ratingOverrides: RaceRatingOverride[] = [],
-  progressiveSeedTcfs?: Map<string, Map<string, number>>,
-  excludedRaceIdsByFleet?: Map<string, Set<string>>,
-  discardRule?: DiscardRule,
-  entry?: EntryResolutionOptions,
+  opts: FleetScoringOptions = {},
 ): FleetStandingsResult {
+  const {
+    discardThresholds = [],
+    discardRule,
+    codes = 'seriesEntries',
+    raceStarts = [],
+    ratingOverrides = [],
+    progressiveSeedTcfs,
+    excludedRaceIdsByFleet,
+    entry,
+  } = opts;
   const sorted = [...fleets].sort((a, b) => a.displayOrder - b.displayOrder);
   const knownFleetIds = new Set(fleets.map((f) => f.id));
 
@@ -2730,15 +2796,17 @@ export function calculateFleetStandings(
         fleetCompetitors,
         races,
         allFinishes,
-        raceStarts,
         fleet,
-        discardThresholds,
-        dnfScoring,
-        ratingOverrides,
-        progressiveSeedTcfs?.get(fleet.id),
-        excluded,
-        discardRule,
-        outOfFleet,
+        {
+          raceStarts,
+          discardThresholds,
+          codes,
+          ratingOverrides,
+          startingTcfOverrides: progressiveSeedTcfs?.get(fleet.id),
+          excludedRaceIds: excluded,
+          discardRule,
+          notInFleet: outOfFleet,
+        },
       );
       allCircular.push(...circularRedressRaces);
       return { fleet, standings, rejections: [...rejections, ...detectPerFleetGaps(fleet, fleetCompetitors, allFinishes)], raceGaps, nhcRaceScoresByRaceId, nhcAggregatesByRaceId, echoRaceScoresByRaceId, echoAggregatesByRaceId, orcRaceScoresByRaceId, tcfHistory };
@@ -2751,13 +2819,15 @@ export function calculateFleetStandings(
       fleetCompetitors,
       races,
       allFinishes,
-      discardThresholds,
-      dnfScoring,
-      fleet.id,
-      notIn.size > 0 ? new Set([...(excluded ?? []), ...notIn]) : excluded,
-      discardRule,
-      raceStarts,
-      outOfFleet,
+      {
+        discardThresholds,
+        codes,
+        fleetId: fleet.id,
+        excludedRaceIds: notIn.size > 0 ? new Set([...(excluded ?? []), ...notIn]) : excluded,
+        discardRule,
+        raceStarts,
+        notInFleet: outOfFleet,
+      },
     );
     allCircular.push(...circularRedressRaces);
     const raceGaps = scratchLapsGaps(fleet, fleetCompetitors, races, allFinishes, notIn, excluded, outOfFleet);
@@ -2767,7 +2837,14 @@ export function calculateFleetStandings(
   if (orphans.length > 0) {
     const unknownFleet: Fleet = { id: UNKNOWN_FLEET_ID, seriesId: '', name: 'Unknown', displayOrder: 9999, scoringSystem: 'scratch' };
     const { standings, circularRedressRaces } = calculateStandings(
-      orphans, races, allFinishes, discardThresholds, dnfScoring, undefined, undefined, discardRule,
+      orphans,
+      races,
+      allFinishes,
+      {
+        discardThresholds,
+        codes,
+        discardRule,
+      },
     );
     allCircular.push(...circularRedressRaces);
     fleetStandings.push({ fleet: unknownFleet, standings, rejections: [], raceGaps: [] });
@@ -2844,6 +2921,18 @@ function orderSubSeriesForComputation(subSeriesList: SubSeries[]): SubSeries[] {
   return out;
 }
 
+/** {@link calculateSubSeriesFleetStandings}' options: the series' own, which
+ *  each sub-series applies over its races unless it has its own. */
+export interface SubSeriesScoringOptions {
+  discardThresholds?: DiscardThreshold[];
+  discardRule?: DiscardRule;
+  codes?: CodeScoring;
+  raceStarts?: RaceStart[];
+  ratingOverrides?: RaceRatingOverride[];
+  /** The series' all-DNC rule, for a sub-series that doesn't set its own. */
+  excludeDncOnlyCompetitors?: boolean;
+}
+
 /** Standings for one sub-series: the block's races scored independently. */
 export interface SubSeriesStandings {
   subSeries: SubSeries;
@@ -2883,13 +2972,16 @@ export function calculateSubSeriesFleetStandings(
   competitors: Competitor[],
   races: Race[],
   allFinishes: Finish[],
-  discardThresholds: DiscardThreshold[] = [],
-  dnfScoring: CodeScoring = 'seriesEntries',
-  raceStarts: RaceStart[] = [],
-  ratingOverrides: RaceRatingOverride[] = [],
-  excludeDncOnlyCompetitors = false,
-  discardRule?: DiscardRule,
+  opts: SubSeriesScoringOptions = {},
 ): SubSeriesStandings[] {
+  const {
+    discardThresholds = [],
+    discardRule,
+    codes,
+    raceStarts = [],
+    ratingOverrides = [],
+    excludeDncOnlyCompetitors = false,
+  } = opts;
   const racesById = new Map(races.map((r) => [r.id, r]));
   const memberRaces = (ss: SubSeries): Race[] =>
     ss.raceIds
@@ -2957,14 +3049,16 @@ export function calculateSubSeriesFleetStandings(
       inScope,
       blockRaces,
       blockFinishes,
-      discards.thresholds,
-      dnfScoring,
-      raceStarts,
-      ratingOverrides,
-      seedTcfs,
-      excludedByFleet,
-      discards.rule,
-      entry,
+      {
+        discardThresholds: discards.thresholds,
+        codes,
+        raceStarts,
+        ratingOverrides,
+        progressiveSeedTcfs: seedTcfs,
+        excludedRaceIdsByFleet: excludedByFleet,
+        discardRule: discards.rule,
+        entry,
+      },
     );
 
     const endByFleet = new Map<string, Map<string, number>>();

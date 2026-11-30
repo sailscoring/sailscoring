@@ -210,12 +210,12 @@ describe('the progressive score maps cover every race', () => {
       competitors,
       [race],
       FINISHES.slice(0, 3),
-      [],
-      'seriesEntries',
-      starts,
-      undefined,
-      undefined,
-      struckRaceIds,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: starts,
+        excludedRaceIdsByFleet: struckRaceIds,
+      },
     ).fleetStandings[0];
   }
 

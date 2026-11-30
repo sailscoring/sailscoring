@@ -1175,14 +1175,15 @@ export function buildPublicExportFromSnapshot(
         competitors,
         races,
         allFinishes,
-        series.discardThresholds,
-        seriesCodeTable(series),
-        allRaceStarts,
-        allRatingOverrides,
-        undefined,
-        buildRaceFleetExclusionMap(series.raceFleetExclusions),
-        discardRuleOf(series),
-        { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+        {
+          discardThresholds: series.discardThresholds,
+          codes: seriesCodeTable(series),
+          raceStarts: allRaceStarts,
+          ratingOverrides: allRatingOverrides,
+          excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
+          discardRule: discardRuleOf(series),
+          entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+        },
       ).fleetStandings);
 
   // Fleets are referred to by name throughout the export — the portable

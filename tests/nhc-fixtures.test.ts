@@ -36,9 +36,11 @@ describe('NHC handicap scoring fixtures', () => {
         competitors,
         races,
         finishes,
-        discardThresholds,
-        codes,
-        raceStarts,
+        {
+          discardThresholds,
+          codes,
+          raceStarts,
+        },
       );
       const result = fleetStandings[0];
       const { standings, rejections } = result;

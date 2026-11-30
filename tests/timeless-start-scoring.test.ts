@@ -31,7 +31,7 @@ const timelessStart: RaceStart = { id: 'rs1', raceId: 'r1', fleetIds: ['f1'] };
 const timedStart: RaceStart = { id: 'rs1', raceId: 'r1', fleetIds: ['f1'], startTime: '14:00:00' };
 
 function rankOrder(starts: RaceStart[]): string[] {
-  const result = calculateFleetStandings([fleet], competitors, races, finishes, [], 'seriesEntries', starts);
+  const result = calculateFleetStandings([fleet], competitors, races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: starts });
   return result.fleetStandings[0].standings
     .slice()
     .sort((x, y) => x.rank - y.rank)
@@ -56,7 +56,7 @@ describe('membership-only (timeless) starts in scoring', () => {
 });
 
 function gaps(starts: RaceStart[], fleets = [fleet], allFinishes = finishes) {
-  const result = calculateFleetStandings(fleets, competitors, races, allFinishes, [], 'seriesEntries', starts);
+  const result = calculateFleetStandings(fleets, competitors, races, allFinishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: starts });
   return result.fleetStandings[0].raceGaps;
 }
 
@@ -106,7 +106,15 @@ describe('a fleet in none of a race\'s starts, where other fleets have one', () 
 
   it('scores the race for nobody in the fleet — no points, and no DNCs', () => {
     const result = calculateFleetStandings(
-      [fleet, other], competitors, races, finishes, [], 'seriesEntries', [othersStart],
+      [fleet, other],
+      competitors,
+      races,
+      finishes,
+      {
+        discardThresholds: [],
+        codes: 'seriesEntries',
+        raceStarts: [othersStart],
+      },
     );
     const standings = result.fleetStandings.find((f) => f.fleet.id === 'f1')!.standings;
     for (const s of standings) {

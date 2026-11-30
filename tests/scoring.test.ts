@@ -380,7 +380,7 @@ describe('calculateStandings', () => {
       // R3: C 1st, D 2nd, A 3rd, B 4th
       makeFinish('r3', 'C', 1), makeFinish('r3', 'D', 2), makeFinish('r3', 'A', 3), makeFinish('r3', 'B', 4),
     ];
-    const { standings } = calculateStandings(fourBoats, r, finishes, discardThresholds);
+    const { standings } = calculateStandings(fourBoats, r, finishes, { discardThresholds });
     const alice = standings.find((s) => s.competitor.id === 'A')!;
     const bob = standings.find((s) => s.competitor.id === 'B')!;
     expect(alice.netPoints).toBe(5);
@@ -410,7 +410,7 @@ describe('calculateStandings', () => {
       makeFinish('r3', 'F1', 1), makeFinish('r3', 'F2', 2), makeFinish('r3', 'F3', 3), makeFinish('r3', 'F4', 4),
       makeFinish('r3', 'F5', 5), makeFinish('r3', 'P', null, 'DNC'), makeFinish('r3', 'Q', null, 'DNC'),
     ];
-    const { standings } = calculateStandings(boats, r, finishes, discardThresholds);
+    const { standings } = calculateStandings(boats, r, finishes, { discardThresholds });
     const pat = standings.find((s) => s.competitor.id === 'P')!;
     const quinn = standings.find((s) => s.competitor.id === 'Q')!;
     expect(pat.netPoints).toBe(12);
@@ -498,7 +498,7 @@ describe('calculateStandings', () => {
       makeFinish('r3', 'A', 1), makeFinish('r3', 'B', 2), makeFinish('r3', 'C', 3),
     ];
     const thresholds: DiscardThreshold[] = [{ minRaces: 3, discardCount: 1 }];
-    const { standings } = calculateStandings(competitors, threeRaces, finishes, thresholds);
+    const { standings } = calculateStandings(competitors, threeRaces, finishes, { discardThresholds: thresholds });
     const aStanding = standings.find((s) => s.competitor.id === 'A')!;
     // DNE (R2) must not be discarded; R1 (=1pt) is discarded instead
     expect(aStanding.raceDiscards).toEqual([true, false, false]);
@@ -627,7 +627,7 @@ describe('calculateStandings with discards', () => {
     expect(noDiscard.find(s => s.competitor.id === 'A')!.totalPoints).toBe(8);
 
     // With 1 discard: A drops 6→net 2, B drops 2→net 3. A wins.
-    const { standings: withDiscard } = calculateStandings(five, threeRaces, finishes, [{ minRaces: 3, discardCount: 1 }]);
+    const { standings: withDiscard } = calculateStandings(five, threeRaces, finishes, { discardThresholds: [{ minRaces: 3, discardCount: 1 }] });
     const aStanding = withDiscard.find(s => s.competitor.id === 'A')!;
     const bStanding = withDiscard.find(s => s.competitor.id === 'B')!;
     expect(aStanding.rank).toBe(1);
@@ -649,7 +649,7 @@ describe('calculateStandings with discards', () => {
       makeFinish('r3', 'A', 1), makeFinish('r3', 'B', 2), makeFinish('r3', 'C', 3), makeFinish('r3', 'D', 4),
       makeFinish('r4', 'A', 1), makeFinish('r4', 'B', 2), makeFinish('r4', 'C', 3), makeFinish('r4', 'D', 4),
     ];
-    const { standings } = calculateStandings(abcd, fourRaces, finishes, [{ minRaces: 4, discardCount: 1 }]);
+    const { standings } = calculateStandings(abcd, fourRaces, finishes, { discardThresholds: [{ minRaces: 4, discardCount: 1 }] });
     const aStanding = standings.find(s => s.competitor.id === 'A')!;
     expect(aStanding.raceDiscards).toEqual([true, false, false, false]);
     expect(aStanding.netPoints).toBe(6); // 4+1+1 = 6
@@ -662,7 +662,7 @@ describe('calculateStandings with discards', () => {
       makeFinish('r1', 'A', 1), makeFinish('r1', 'B', 2),
       makeFinish('r2', 'A', 2), makeFinish('r2', 'B', 1),
     ];
-    const { standings } = calculateStandings(ab, twoRaces, finishes, [{ minRaces: 3, discardCount: 1 }]);
+    const { standings } = calculateStandings(ab, twoRaces, finishes, { discardThresholds: [{ minRaces: 3, discardCount: 1 }] });
     for (const s of standings) {
       expect(s.netPoints).toBe(s.totalPoints);
       expect(s.raceDiscards.every(d => !d)).toBe(true);
@@ -801,7 +801,7 @@ describe('calculateFleetStandings', () => {
       { ...makeFinish('r2', 'A', 1), finishTime: '15:00:00', startPresent: true },
       { ...makeFinish('r2', 'B', 2), finishTime: '15:10:00', startPresent: true },
     ];
-    const { fleetStandings } = calculateFleetStandings([fleet], comps, racesAB, finishes, [{ minRaces: 2, discardCount: 1 }], 'startingArea', starts);
+    const { fleetStandings } = calculateFleetStandings([fleet], comps, racesAB, finishes, { discardThresholds: [{ minRaces: 2, discardCount: 1 }], codes: 'startingArea', raceStarts: starts });
     const a = fleetStandings[0].standings.find((s) => s.competitor.id === 'A')!;
     expect(a.racePoints).toEqual([1.6, 1]);
     expect(a.totalPoints).toBe(2.6);
@@ -1317,7 +1317,7 @@ describe('calculateFleetStandings — NHC progressive handicap', () => {
       fin('r2', 'A', '14:50:00'), fin('r2', 'B', '15:00:00'),
       fin('r2', 'C', '15:10:00'), fin('r2', 'D', '15:20:00'),
     ];
-    const { fleetStandings } = calculateFleetStandings([fleet], comps, races, finishes, [], 'seriesEntries', [rs('r1'), rs('r2')]);
+    const { fleetStandings } = calculateFleetStandings([fleet], comps, races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [rs('r1'), rs('r2')] });
     const fr = fleetStandings[0];
     const r1Scores = fr.nhcRaceScoresByRaceId!.get('r1')!;
     const r2Scores = fr.nhcRaceScoresByRaceId!.get('r2')!;
@@ -1338,7 +1338,7 @@ describe('calculateFleetStandings — NHC progressive handicap', () => {
       fin('r1', 'A', '14:50:00'), fin('r1', 'B', '15:00:00'),
       fin('r2', 'A', '14:50:00'), fin('r2', 'B', '15:00:00'),
     ];
-    const { fleetStandings } = calculateFleetStandings([fleet], comps, races, finishes, [], 'seriesEntries', [rs('r1'), rs('r2')]);
+    const { fleetStandings } = calculateFleetStandings([fleet], comps, races, finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [rs('r1'), rs('r2')] });
     const history = fleetStandings[0].tcfHistory!;
     expect(history.length).toBe(4);
     const r1A = history.find((h) => h.raceId === 'r1' && h.competitorId === 'A');
@@ -1363,8 +1363,8 @@ describe('calculateFleetStandings — NHC progressive handicap', () => {
       fin('r1', 'A', '15:10:00'), fin('r1', 'B', '15:00:00'), fin('r1', 'C', '14:50:00'),
       fin('r2', 'A', '14:50:00'), fin('r2', 'B', '15:00:00'), fin('r2', 'C', '15:10:00'),
     ];
-    const v1 = calculateFleetStandings([fleet], comps, races, finishesV1, [], 'seriesEntries', [rs('r1'), rs('r2')]);
-    const v2 = calculateFleetStandings([fleet], comps, races, finishesV2, [], 'seriesEntries', [rs('r1'), rs('r2')]);
+    const v1 = calculateFleetStandings([fleet], comps, races, finishesV1, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [rs('r1'), rs('r2')] });
+    const v2 = calculateFleetStandings([fleet], comps, races, finishesV2, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [rs('r1'), rs('r2')] });
 
     const a_r2_v1 = v1.fleetStandings[0].nhcRaceScoresByRaceId!.get('r2')!.get('A')!.tcfApplied!;
     const a_r2_v2 = v2.fleetStandings[0].nhcRaceScoresByRaceId!.get('r2')!.get('A')!.tcfApplied!;
@@ -1374,7 +1374,7 @@ describe('calculateFleetStandings — NHC progressive handicap', () => {
   it('rejects competitors without nhcStartingTcf even with no races', () => {
     const fleet = nhcFleet();
     const comps = [nhcComp('A', 1.0), nhcComp('B')]; // B has no starting TCF
-    const { fleetStandings } = calculateFleetStandings([fleet], comps, [], [], [], 'seriesEntries', []);
+    const { fleetStandings } = calculateFleetStandings([fleet], comps, [], [], { discardThresholds: [], codes: 'seriesEntries', raceStarts: [] });
     const r = fleetStandings[0];
     expect(r.rejections.length).toBe(1);
     expect(r.rejections[0].competitorId).toBe('B');
@@ -1404,7 +1404,7 @@ describe('a finish recorded at or before its start', () => {
       fin('r1', 'B', { finishTime: '12:58:30' }),
       fin('r1', 'C', { finishTime: '13:02:00' }),
     ];
-    const { fleetStandings } = calculateFleetStandings([fleet('irc')], comps, [race('r1', 1)], finishes, [], 'seriesEntries', [start('r1')]);
+    const { fleetStandings } = calculateFleetStandings([fleet('irc')], comps, [race('r1', 1)], finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [start('r1')] });
     const r = fleetStandings[0];
     const a = r.standings.find((s) => s.competitor.id === 'A')!;
     expect(a.raceCodes[0]).toBe('DNF');
@@ -1436,7 +1436,7 @@ describe('a finish recorded at or before its start', () => {
     const withError = [fin('r1', 'A', { finishTime: '12:15:30' }), ...clean];
     const withoutA = [fin('r1', 'A', { resultCode: 'DNF' }), ...clean];
     const score = (finishes: Finish[]) =>
-      calculateFleetStandings([fleet('echo')], comps, [race('r1', 1)], finishes, [], 'seriesEntries', [start('r1')]).fleetStandings[0];
+      calculateFleetStandings([fleet('echo')], comps, [race('r1', 1)], finishes, { discardThresholds: [], codes: 'seriesEntries', raceStarts: [start('r1')] }).fleetStandings[0];
     const bad = score(withError);
     const ref = score(withoutA);
     const aggregates = bad.echoAggregatesByRaceId!.get('r1')!;
@@ -1584,7 +1584,7 @@ describe('RDG pool is reorder-stable', () => {
   ];
 
   const rdgValue = (races: Race[]): number => {
-    const { standings } = calculateStandings(competitors, races, finishes, []);
+    const { standings } = calculateStandings(competitors, races, finishes, { discardThresholds: [] });
     const alice = standings.find((s) => s.competitor.id === 'a')!;
     const rdgIdx = alice.raceCodes.findIndex((code) => code === 'RDG');
     return alice.racePoints[rdgIdx];
@@ -1609,7 +1609,7 @@ describe('RDG pool is reorder-stable', () => {
       makeRace('r1', 2), makeRace('r2', 3), makeRace('r3', 4), makeRace('r4', 5),
     ];
     const withInsertFinishes = [...finishes, makeFinish('r-new', 'a', 1), makeFinish('r-new', 'b', 2), makeFinish('r-new', 'c', 3)];
-    const { standings } = calculateStandings(competitors, withInsert, withInsertFinishes, []);
+    const { standings } = calculateStandings(competitors, withInsert, withInsertFinishes, { discardThresholds: [] });
     const alice = standings.find((s) => s.competitor.id === 'a')!;
     const rdgIdx = alice.raceCodes.findIndex((code) => code === 'RDG');
     expect(alice.racePoints[rdgIdx]).toBe(1.0);

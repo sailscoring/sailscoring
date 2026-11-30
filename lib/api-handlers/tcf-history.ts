@@ -48,12 +48,14 @@ export async function listTcfHistory(
       competitors,
       races,
       finishes,
-      discardThresholds,
-      dnfScoring,
-      raceStarts,
-      ratingOverrides,
-      series.excludeDncOnlyCompetitors ?? false,
-      discardRuleOf(series),
+      {
+        discardThresholds,
+        codes: dnfScoring,
+        raceStarts,
+        ratingOverrides,
+        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
+        discardRule: discardRuleOf(series),
+      },
     );
     return blocks.flatMap((b) => b.fleetStandings.flatMap((fr) => fr.tcfHistory ?? []));
   }
@@ -63,14 +65,15 @@ export async function listTcfHistory(
     competitors,
     races,
     finishes,
-    discardThresholds,
-    dnfScoring,
-    raceStarts,
-    ratingOverrides,
-    undefined,
-    buildRaceFleetExclusionMap(series.raceFleetExclusions),
-    discardRuleOf(series),
-    { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+    {
+      discardThresholds,
+      codes: dnfScoring,
+      raceStarts,
+      ratingOverrides,
+      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
+      discardRule: discardRuleOf(series),
+      entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
+    },
   );
   return fleetStandings.flatMap((fr) => fr.tcfHistory ?? []);
 }

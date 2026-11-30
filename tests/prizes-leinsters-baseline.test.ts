@@ -91,9 +91,11 @@ function loadLeinsters() {
     competitors,
     races,
     finishes,
-    file.series.discardThresholds,
-    file.series.dnfScoring,
-    raceStarts,
+    {
+      discardThresholds: file.series.discardThresholds,
+      codes: file.series.dnfScoring,
+      raceStarts,
+    },
   );
   return { raw, file, fleetStandings };
 }

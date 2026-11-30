@@ -136,7 +136,14 @@ describe('calculateSubSeriesFleetStandings (scratch)', () => {
   ];
 
   const results = calculateSubSeriesFleetStandings(
-    [winter, spring], [scratchFleet], competitors, races, finishes, discardThresholds,
+    [winter, spring],
+    [scratchFleet],
+    competitors,
+    races,
+    finishes,
+    {
+      discardThresholds,
+    },
   );
   const winterStandings = results[0].fleetStandings[0].standings;
   const springStandings = results[1].fleetStandings[0].standings;
@@ -161,8 +168,18 @@ describe('calculateSubSeriesFleetStandings (scratch)', () => {
   // behaviour: a boat that is all-DNC across the block is dropped from its
   // standings and from the entry count its DNC penalty is based on.
   const excluded = calculateSubSeriesFleetStandings(
-    [winter, spring], [scratchFleet], competitors, races, finishes, discardThresholds,
-    'seriesEntries', [], [], true,
+    [winter, spring],
+    [scratchFleet],
+    competitors,
+    races,
+    finishes,
+    {
+      discardThresholds,
+      codes: 'seriesEntries',
+      raceStarts: [],
+      ratingOverrides: [],
+      excludeDncOnlyCompetitors: true,
+    },
   );
   const springStandingsExcl = excluded[1].fleetStandings[0].standings;
 
@@ -291,13 +308,28 @@ describe('calculateSubSeriesFleetStandings (NHC carry)', () => {
   });
 
   const full = calculateFleetStandings(
-    inputs.fleets, inputs.competitors, inputs.races, inputs.finishes,
-    inputs.discardThresholds, inputs.codes, inputs.raceStarts,
+    inputs.fleets,
+    inputs.competitors,
+    inputs.races,
+    inputs.finishes,
+    {
+      discardThresholds: inputs.discardThresholds,
+      codes: inputs.codes,
+      raceStarts: inputs.raceStarts,
+    },
   ).fleetStandings[0];
 
   const blocks = calculateSubSeriesFleetStandings(
-    [early, late], inputs.fleets, inputs.competitors, inputs.races, inputs.finishes,
-    inputs.discardThresholds, inputs.codes, inputs.raceStarts,
+    [early, late],
+    inputs.fleets,
+    inputs.competitors,
+    inputs.races,
+    inputs.finishes,
+    {
+      discardThresholds: inputs.discardThresholds,
+      codes: inputs.codes,
+      raceStarts: inputs.raceStarts,
+    },
   );
 
   it('reproduces the whole-series TCF chain exactly across the carry', () => {
@@ -364,14 +396,29 @@ describe('end-of-series TCF over independent sub-series blocks', () => {
   const lateIndependent = makeSubSeries('blk-2', 'Late', 1, raceIds.slice(2)); // no continue → base
 
   const blocks = calculateSubSeriesFleetStandings(
-    [early, lateIndependent], inputs.fleets, inputs.competitors, inputs.races, inputs.finishes,
-    inputs.discardThresholds, inputs.codes, inputs.raceStarts,
+    [early, lateIndependent],
+    inputs.fleets,
+    inputs.competitors,
+    inputs.races,
+    inputs.finishes,
+    {
+      discardThresholds: inputs.discardThresholds,
+      codes: inputs.codes,
+      raceStarts: inputs.raceStarts,
+    },
   );
   const subSeriesHistory = blocks.flatMap((b) => b.fleetStandings.flatMap((fr) => fr.tcfHistory ?? []));
 
   const wholeSeries = calculateFleetStandings(
-    inputs.fleets, inputs.competitors, inputs.races, inputs.finishes,
-    inputs.discardThresholds, inputs.codes, inputs.raceStarts,
+    inputs.fleets,
+    inputs.competitors,
+    inputs.races,
+    inputs.finishes,
+    {
+      discardThresholds: inputs.discardThresholds,
+      codes: inputs.codes,
+      raceStarts: inputs.raceStarts,
+    },
   ).fleetStandings[0];
   const wholeHistory = wholeSeries.tcfHistory ?? [];
 

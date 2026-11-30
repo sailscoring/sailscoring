@@ -111,10 +111,12 @@ describe('TCC handicap scoring fixtures', () => {
         competitors,
         races,
         finishes,
-        discardThresholds,
-        codes,
-        raceStarts,
-        ratingOverrides,
+        {
+          discardThresholds,
+          codes,
+          raceStarts,
+          ratingOverrides,
+        },
       );
       const fleetResult = fleetStandings[0];
       const standings = fleetResult.standings;
