@@ -29,73 +29,10 @@ import { isValidWorldSailingId, normalizeWorldSailingId } from '@/lib/world-sail
 import { describeWriteFailure } from '@/lib/write-failure';
 import { CUSTOM_FIELD_VALUE_MAX_LENGTH } from '@/lib/results-columns';
 import type { CompetitorFieldKey, CustomField, Fleet, MultiPersonFieldKey, OrcCertData, PrimaryPersonLabel, SubdivisionAxis } from '@/lib/types';
+import type { CompetitorFormData } from '@/lib/competitor-form-data';
 
-export interface CompetitorFormData {
-  sailNumber: string;
-  bowNumber: string;
-  /** Comma-separated; parsed on save (see parseAlternativeSailNumbers). */
-  alternativeSailNumbers: string;
-  entryNumber: string;
-  tallyNumber: string;
-  seed: string;
-  initialFleet: string;
-  worldSailingId: string;
-  boatName: string;
-  boatClass: string;
-  names: string[];   // primary person rows; blanks dropped on save, at least one non-blank required
-  owners: string[];  // dynamic rows; blanks dropped on save
-  helms: string[];
-  crewNames: string[];
-  clubs: string[];  // dynamic rows, one club each; blanks dropped on save
-  nationality: string;
-  gender: '' | 'M' | 'F';
-  age: string;
-  subdivisions: Record<string, string>;  // per-axis values keyed by SubdivisionAxis.id
-  customFields: Record<string, string>;  // custom field values keyed by CustomField.id
-  excluded: boolean;    // on the list but not an entrant (Competitor.excluded)
-  fleetIds: string[];   // IDs of existing fleets to assign the competitor to
-  ircTcc: string;       // decimal string, e.g. "0.972"; empty if not set
-  ircSecondaryTcc: string; // the secondary IRC certificate's TCC; empty if none
-  vprsTcc: string;      // decimal string, e.g. "0.992"; empty if not set
-  fixedTcf: string;     // decimal string, e.g. "0.865"; empty if not set
-  pyNumber: string;     // integer string, e.g. "1034"; empty if not set
-  ytcNumber: string;    // integer string, e.g. "941"; empty if not set
-  nhcStartingTcf: string; // decimal string, e.g. "1.005"; empty if not set
-  echoStartingTcf: string; // decimal string, e.g. "1.020"; empty if not set
-}
-
-export const emptyCompetitorForm: CompetitorFormData = {
-  sailNumber: '',
-  bowNumber: '',
-  alternativeSailNumbers: '',
-  entryNumber: '',
-  tallyNumber: '',
-  seed: '',
-  initialFleet: '',
-  worldSailingId: '',
-  boatName: '',
-  boatClass: '',
-  names: [''],
-  owners: [],
-  helms: [],
-  crewNames: [],
-  clubs: [],
-  nationality: '',
-  gender: '',
-  age: '',
-  subdivisions: {},
-  customFields: {},
-  excluded: false,
-  fleetIds: [],
-  ircTcc: '',
-  ircSecondaryTcc: '',
-  vprsTcc: '',
-  fixedTcf: '',
-  pyNumber: '',
-  ytcNumber: '',
-  nhcStartingTcf: '',
-  echoStartingTcf: '',
-};
+export type { CompetitorFormData } from '@/lib/competitor-form-data';
+export { emptyCompetitorForm } from '@/lib/competitor-form-data';
 
 /** One input row per value, shared by the primary, owner, helm, and crew
  *  person fields and by the club list. "Add" appends a row and focuses it (ref callback — no re-render);
