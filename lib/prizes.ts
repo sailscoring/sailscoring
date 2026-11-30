@@ -9,9 +9,7 @@
  */
 
 import { cleanClubs, isClubMember, subdivisionAxes } from './competitor-fields';
-import { buildRaceFleetExclusionMap, calculateFleetStandings, discardRuleOf } from './scoring';
-import { seriesCodeTable } from './scoring-codes';
-import type { ScorableSeries } from './scoring-series';
+import { scoreSeriesSnapshot, type ScorableSeries } from './scoring-series';
 import type {
   Fleet,
   Prize,
@@ -502,20 +500,6 @@ export function prizeWarningMessage(w: PrizeAllocationWarning): string {
 /** Every prize's recipients from the series' whole-series standings — the
  *  only ranking rule prizes have so far — as the Prizes tab lists them. */
 export function allocateSeriesPrizes(s: ScorableSeries, prizes: Prize[]): PrizeAllocation[] {
-  const { series } = s;
-  const { fleetStandings } = calculateFleetStandings(
-    s.fleets,
-    s.competitors,
-    s.races,
-    s.finishes,
-    {
-      discardThresholds: series.discardThresholds ?? [],
-      codes: seriesCodeTable(series),
-      raceStarts: s.raceStarts,
-      ratingOverrides: s.ratingOverrides,
-      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-      discardRule: discardRuleOf(series),
-    },
-  );
-  return allocatePrizes(prizes, fleetStandings, subdivisionAxes(series));
+  const { fleetStandings } = scoreSeriesSnapshot(s);
+  return allocatePrizes(prizes, fleetStandings, subdivisionAxes(s.series));
 }
