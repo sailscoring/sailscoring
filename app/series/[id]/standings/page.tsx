@@ -8,18 +8,16 @@ import { useSubSeriesBySeries, useSaveSubSeries } from '@/hooks/use-sub-series';
 import {
   getDiscardCount,
   discardRuleOf,
-  calculateFleetStandings,
-  calculateSubSeriesFleetStandings,
-  buildRaceFleetExclusionMap,
   resolveEntrants,
   resolveEntryStatuses,
   subSeriesDiscardsOf,
   type EntryResolutionOptions,
   type EntryStatus,
+  type FleetStandingsEntry,
 } from '@/lib/scoring';
 import { discardCaption } from '@/lib/discard-rules';
 import { highPointOf } from '@/lib/high-point';
-import { seriesCodeTable } from '@/lib/scoring-codes';
+import { scoreSeriesSnapshot, scoreSubSeriesSnapshot } from '@/lib/scoring-series';
 import { displayCompetitorLabel, subdivisionAxes } from '@/lib/competitor-fields';
 import { SeriesTabFallback } from '@/components/series-tab-fallback';
 import { Button } from '@/components/ui/button';
@@ -190,7 +188,7 @@ export default function StandingsPage({
   const hasBlocks = subSeriesList.length > 0;
 
   let raceLabels: FleetStandingsTableProps['races'];
-  let fleetResults: ReturnType<typeof calculateFleetStandings>['fleetStandings'];
+  let fleetResults: FleetStandingsEntry[];
   let circularRedressRaces: number[];
   let summary: string;
   let blockTabs: { id: string; name: string }[] = [];
@@ -198,22 +196,18 @@ export default function StandingsPage({
   // The races the standings on screen are scored over — the block's, or all.
   let scopeRaces: Race[] = races;
 
+  const scorable = {
+    series,
+    fleets,
+    competitors,
+    races,
+    finishes: allFinishes,
+    raceStarts: allRaceStarts,
+    ratingOverrides: data.ratingOverrides ?? [],
+  };
+
   if (hasBlocks) {
-    const blockResults = calculateSubSeriesFleetStandings(
-      subSeriesList,
-      fleets,
-      competitors,
-      races,
-      allFinishes,
-      {
-        discardThresholds,
-        codes: seriesCodeTable(series),
-        raceStarts: allRaceStarts,
-        ratingOverrides: data.ratingOverrides ?? [],
-        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
-        discardRule,
-      },
-    );
+    const blockResults = scoreSubSeriesSnapshot({ ...scorable, subSeries: subSeriesList });
     const nonEmpty = blockResults.filter((b) => b.races.length > 0);
     blockTabs = nonEmpty.map((b) => ({ id: b.subSeries.id, name: b.subSeries.name }));
     // Default to the block currently being sailed: the last one with any
@@ -275,21 +269,7 @@ export default function StandingsPage({
       discardCaption(selected.races.length, blockDiscards, blockRule.rule) +
       ` · ${entrantCount} entrant${entrantCount === 1 ? '' : 's'}`;
   } else {
-    const whole = calculateFleetStandings(
-      fleets,
-      competitors,
-      races,
-      allFinishes,
-      {
-        discardThresholds,
-        codes: seriesCodeTable(series),
-        raceStarts: allRaceStarts,
-        ratingOverrides: data.ratingOverrides ?? [],
-        excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-        discardRule,
-        entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
-      },
-    );
+    const whole = scoreSeriesSnapshot(scorable);
     raceLabels = races;
     fleetResults = whole.fleetStandings;
     circularRedressRaces = whole.circularRedressRaces;
