@@ -22,8 +22,8 @@
 import { buildFleetHtmlFiles } from './results-export';
 import type { ExportRepos } from './public-export';
 import type { ChampionshipRaceFleet, ChampionshipRow, ResultsSection } from './public-api/published-view';
-import type { RaceResultData, SeriesResultsData, StandingRowData, RaceScoreData } from './results-renderer';
-import { ratingToWin, timeToWinSecs } from './results-renderer';
+import type { RaceResultData, SeriesResultsData, StandingRowData, RaceScoreData } from './results-view';
+import { ratingToWin, timeToWinSecs } from './results-view';
 import { loadSeriesSnapshot, type SeriesSnapshot } from './series-snapshot';
 import { seriesSlug } from './series-name';
 import { parseHmsToSeconds } from './time-parse';

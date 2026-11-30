@@ -56,43 +56,6 @@ import {
 import { CHECKLIST_DENSITIES, CHECKLIST_PAGE, planChecklistSheet } from './starters-checklist';
 import type { ChecklistBoat, ChecklistPiece, ChecklistTable } from './starters-checklist';
 import type { SignInOutSheet } from './sign-in-out-sheet';
-
-// The view model a results page is rendered from, and the function that
-// assembles it, live in results-view.ts; re-exported here while callers move.
-export type {
-  SeriesResultsData,
-  RaceData,
-  OrcHeaderData,
-  NhcHeaderData,
-  EchoHeaderData,
-  RaceResultData,
-  NhcCellData,
-  EchoCellData,
-  StandingRowData,
-  RaceScoreData,
-} from './results-view';
-export type { CompetitorListRow, CompetitorListGroup, ScheduleRow } from './results-view';
-export {
-  assembleSeriesResultsData,
-  raceResultPointsText,
-  formatPoints,
-  timeToWinSecs,
-  ratingToWin,
-  ratingToWinText,
-  speedKn,
-  formatTimeBehind,
-  cellCode,
-  NOT_IN_FLEET_TITLE,
-  NOT_IN_FLEET_LEGEND,
-  scoreDisplayText,
-} from './results-view';
-import type {
-  SeriesResultsData,
-  RaceData,
-  RaceResultData,
-  StandingRowData,
-  RaceScoreData,
-} from './results-view';
 import {
   gridToken,
   formatPoints,
@@ -108,6 +71,11 @@ import {
   type CompetitorListRow,
   type CompetitorListGroup,
   type ScheduleRow,
+  type SeriesResultsData,
+  type RaceData,
+  type RaceResultData,
+  type StandingRowData,
+  type RaceScoreData,
 } from './results-view';
 
 /** Why a progressive rating update was held back. The threshold is the

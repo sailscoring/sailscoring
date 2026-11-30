@@ -4,13 +4,12 @@
  * columns keep their places and may only be hidden or retitled.
  */
 import { describe, it, expect } from 'vitest';
+import { renderSeriesHtml, renderCompetitorListHtml } from '@/lib/results-renderer';
 import {
-  renderSeriesHtml,
-  renderCompetitorListHtml,
   type SeriesResultsData,
   type RaceData,
   type StandingRowData,
-} from '@/lib/results-renderer';
+} from '@/lib/results-view';
 import type { ResultsColumn } from '@/lib/types';
 
 function standing(rank: number, sail: string, extra: Partial<StandingRowData> = {}): StandingRowData {

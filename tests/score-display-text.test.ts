@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { raceResultPointsText, scoreDisplayText } from '@/lib/results-renderer';
+import { raceResultPointsText, scoreDisplayText } from '@/lib/results-view';
 
 describe('scoreDisplayText', () => {
   it('prints points to one decimal, with the code after', () => {

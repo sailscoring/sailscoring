@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { renderSeriesHtml, type SeriesResultsData } from '@/lib/results-renderer';
+import { renderSeriesHtml } from '@/lib/results-renderer';
+import { type SeriesResultsData } from '@/lib/results-view';
 
 // ---- Fixtures ----
 

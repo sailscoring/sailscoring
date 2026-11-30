@@ -30,7 +30,7 @@ import {
   type RaceResultData,
   type SeriesResultsData,
   type StandingRowData,
-} from '../results-renderer';
+} from '../results-view';
 import { seriesSlug } from '../series-name';
 import { formatElapsedInput } from '../time-parse';
 import type { ScheduleRace } from '../schedule';

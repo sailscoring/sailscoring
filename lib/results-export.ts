@@ -27,13 +27,15 @@ import {
   renderPrizesHtml,
   renderCompetitorListHtml,
   renderScheduleHtml,
+  type SectionDetail,
+} from './results-renderer';
+import {
   assembleSeriesResultsData,
   type ScheduleRow,
-  type SectionDetail,
   type SeriesResultsData,
   type CompetitorListRow,
   type CompetitorListGroup,
-} from './results-renderer';
+} from './results-view';
 import { allocatePrizes } from './prizes';
 import { competitorRatingFor, ratingSystemLabel, ratingUnitLabel, standingsRating, standingsRatingLabel } from './competitor-ratings';
 import { drawnRaceStartCourse, seriesChartSet } from './course-geometry';

@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  assembleSeriesResultsData,
-  renderCombinedSeriesHtml,
-  renderSeriesHtml,
-} from '@/lib/results-renderer';
+import { renderCombinedSeriesHtml, renderSeriesHtml } from '@/lib/results-renderer';
+import { assembleSeriesResultsData } from '@/lib/results-view';
 import { formatBearing, formatVariation, variationAt } from '@/lib/bearings';
 import type { OrcCertData, OrcCourseLeg, OrcRaceCalc, RaceStartCourse } from '@/lib/types';
 

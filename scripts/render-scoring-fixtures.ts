@@ -28,7 +28,8 @@ import {
   calculateRaceScores,
   calculateHandicapRaceScores, ratingFieldTcf, resolveEntrants, staticRatingField } from '../lib/scoring';
 import { formatRatingValue, standingsRatingLabel } from '../lib/competitor-ratings';
-import { assembleSeriesResultsData, renderSeriesHtml } from '../lib/results-renderer';
+import { renderSeriesHtml } from '../lib/results-renderer';
+import { assembleSeriesResultsData } from '../lib/results-view';
 import { highPointOf, pointsSystemSummary } from '../lib/high-point';
 import { raceTablePoints } from '../lib/race-scoring-options';
 import { orcProfileRating, orcRaceProfile } from '../lib/orc-certificate';

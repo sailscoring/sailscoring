@@ -7,7 +7,7 @@ import {
   type PublicationFacts,
   type ViewContext,
 } from '@/lib/public-api/published-view';
-import type { SeriesResultsData } from '@/lib/results-renderer';
+import type { SeriesResultsData } from '@/lib/results-view';
 import {
   competitorsSchema,
   publicationSchema,

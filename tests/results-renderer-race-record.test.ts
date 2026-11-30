@@ -7,14 +7,13 @@
  * and the tests should fail if that decision ever migrates into it.
  */
 import { describe, it, expect } from 'vitest';
+import { renderCombinedSeriesHtml, renderSeriesHtml } from '@/lib/results-renderer';
 import {
   assembleSeriesResultsData,
-  renderCombinedSeriesHtml,
-  renderSeriesHtml,
   type RaceData,
   type SeriesResultsData,
   type StandingRowData,
-} from '@/lib/results-renderer';
+} from '@/lib/results-view';
 import type { RaceConditions, RaceOfficial } from '@/lib/types';
 
 const SERIES_TEAM: RaceOfficial[] = [

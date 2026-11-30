@@ -4,17 +4,17 @@
  * winner's corrected time, and divide the course by each boat's time.
  */
 import { describe, it, expect } from 'vitest';
+import { renderSeriesHtml } from '@/lib/results-renderer';
 import {
   assembleSeriesResultsData,
   ratingToWin,
   ratingToWinText,
-  renderSeriesHtml,
   speedKn,
   timeToWinSecs,
   type RaceData,
   type RaceResultData,
   type SeriesResultsData,
-} from '@/lib/results-renderer';
+} from '@/lib/results-view';
 import type { ResultsColumn } from '@/lib/types';
 
 type Row = RaceResultData;

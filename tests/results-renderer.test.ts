@@ -4,6 +4,8 @@ import {
   renderCombinedSeriesHtml,
   renderPrizesHtml,
   renderCompetitorListHtml,
+} from '@/lib/results-renderer';
+import {
   assembleSeriesResultsData,
   formatTimeBehind,
   type SeriesResultsData,
@@ -11,7 +13,7 @@ import {
   type StandingRowData,
   type CompetitorListRow,
   type CompetitorListGroup,
-} from '@/lib/results-renderer';
+} from '@/lib/results-view';
 import type { CompetitorFieldKey, ResultCode } from '@/lib/types';
 import type { PrizeAllocation } from '@/lib/prizes';
 import type { SignInOutSheet } from '@/lib/sign-in-out-sheet';
