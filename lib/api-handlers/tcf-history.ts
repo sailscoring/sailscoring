@@ -3,8 +3,7 @@ import 'server-only';
 import { NotFoundError } from '@/app/api/v1/_lib/handler';
 import type { WorkspaceContext } from '@/lib/auth/require-workspace';
 import { seriesFileReposFor } from '@/lib/postgres-repository';
-import { calculateFleetStandings, calculateSubSeriesFleetStandings, buildRaceFleetExclusionMap, discardRuleOf } from '@/lib/scoring';
-import { seriesCodeTable } from '@/lib/scoring-codes';
+import { scoreSeriesSnapshot, scoreSubSeriesSnapshot } from '@/lib/scoring-series';
 import { loadSeriesSnapshot } from '@/lib/series-snapshot';
 import type { TcfRecord } from '@/lib/types';
 
@@ -34,46 +33,13 @@ export async function listTcfHistory(
   const repos = seriesFileReposFor({ workspaceId: workspace.workspaceId });
   const snapshot = await loadSeriesSnapshot(repos, seriesId);
   if (!snapshot) throw new NotFoundError('series');
-  const { series, competitors, fleets, races, subSeries, finishes, raceStarts, ratingOverrides } =
-    snapshot;
-  if (races.length === 0 || competitors.length === 0) return [];
+  if (snapshot.races.length === 0 || snapshot.competitors.length === 0) return [];
 
-  const discardThresholds = series.discardThresholds ?? [];
-  const dnfScoring = seriesCodeTable(series);
-
-  if (subSeries.length > 0) {
-    const blocks = calculateSubSeriesFleetStandings(
-      subSeries,
-      fleets,
-      competitors,
-      races,
-      finishes,
-      {
-        discardThresholds,
-        codes: dnfScoring,
-        raceStarts,
-        ratingOverrides,
-        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
-        discardRule: discardRuleOf(series),
-      },
-    );
+  if (snapshot.subSeries.length > 0) {
+    const blocks = scoreSubSeriesSnapshot(snapshot);
     return blocks.flatMap((b) => b.fleetStandings.flatMap((fr) => fr.tcfHistory ?? []));
   }
 
-  const { fleetStandings } = calculateFleetStandings(
-    fleets,
-    competitors,
-    races,
-    finishes,
-    {
-      discardThresholds,
-      codes: dnfScoring,
-      raceStarts,
-      ratingOverrides,
-      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-      discardRule: discardRuleOf(series),
-      entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
-    },
-  );
+  const { fleetStandings } = scoreSeriesSnapshot(snapshot);
   return fleetStandings.flatMap((fr) => fr.tcfHistory ?? []);
 }

@@ -1,8 +1,6 @@
 import {
-  calculateFleetStandings,
   calculateRaceScores,
   calculateHandicapRaceScores,
-  calculateSubSeriesFleetStandings,
   buildRaceFleetExclusionMap,
   UNKNOWN_FLEET_ID,
   computeOrcCourseRace,
@@ -18,6 +16,7 @@ import {
   type TodCorrectionContext,
 } from './scoring';
 import { seriesCodeTable } from './scoring-codes';
+import { scoreSeriesSnapshot, scoreSubSeriesSnapshot } from './scoring-series';
 import { scoringCodeNotes } from './scoring-codes-text';
 import { discardCaption, subSeriesDiscardsNote } from './discard-rules';
 import { highPointRaceCaption, pointsSystemNote } from './high-point';
@@ -957,21 +956,7 @@ export async function buildFleetHtmlFiles(
     ratingOverrides: allRatingOverrides,
   } = snapshot;
   const seriesStruckByFleet = buildRaceFleetExclusionMap(series.raceFleetExclusions);
-  const { fleetStandings: fleetResults } = calculateFleetStandings(
-    fleets,
-    competitors,
-    races,
-    allFinishes,
-    {
-      discardThresholds: series.discardThresholds ?? [],
-      codes: seriesCodeTable(series),
-      raceStarts: allRaceStarts,
-      ratingOverrides: allRatingOverrides,
-      excludedRaceIdsByFleet: seriesStruckByFleet,
-      discardRule: discardRuleOf(series),
-      entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
-    },
-  );
+  const { fleetStandings: fleetResults } = scoreSeriesSnapshot(snapshot);
 
   // Races no fleet could score. Reported off the whole-series scoring rather
   // than per view: a race a fleet can't score is unscorable in every block
@@ -1685,21 +1670,7 @@ export async function buildFleetHtmlFiles(
   };
 
   if (subSeries.length > 0) {
-    const blockResults = calculateSubSeriesFleetStandings(
-      subSeries,
-      fleets,
-      competitors,
-      races,
-      allFinishes,
-      {
-        discardThresholds: series.discardThresholds ?? [],
-        codes: seriesCodeTable(series),
-        raceStarts: allRaceStarts,
-        ratingOverrides: allRatingOverrides,
-        excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors ?? false,
-        discardRule: discardRuleOf(series),
-      },
-    );
+    const blockResults = scoreSubSeriesSnapshot(snapshot);
     // With nothing sailed, no block has a race to its name and each would be
     // skipped; the placeholder is the whole series' entrants instead.
     if (noRacesSailed) renderViewWithGroups(fleetResults, races, seriesStruckByFleet);

@@ -62,8 +62,7 @@ import {
   upgradeSplitFleetRaceNames,
   upgradeSplitFleetCarry,
 } from './split-fleet-config-upgrade';
-import { calculateFleetStandings, buildRaceFleetExclusionMap, discardRuleOf } from './scoring';
-import { seriesCodeTable } from './scoring-codes';
+import { scoreSeriesSnapshot } from './scoring-series';
 import { loadSeriesSnapshot } from './series-snapshot';
 import { disambiguateSeriesName, seriesSlug } from './series-name';
 import { isSeriesReadOnly } from './series-read-only';
@@ -1061,21 +1060,7 @@ export async function buildSeriesFile(
   // rather than reading it from a persisted table. The history is purely
   // derived state; computing on demand removes the only consumer of the
   // tcfHistory table.
-  const { fleetStandings } = calculateFleetStandings(
-    fleets,
-    competitors,
-    races,
-    allFinishes,
-    {
-      discardThresholds: series.discardThresholds ?? [],
-      codes: seriesCodeTable(series),
-      raceStarts: allRaceStarts,
-      ratingOverrides: allRatingOverrides,
-      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-      discardRule: discardRuleOf(series),
-      entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
-    },
-  );
+  const { fleetStandings } = scoreSeriesSnapshot(snapshot);
   const allTcfHistory: TcfRecord[] = fleetStandings.flatMap(
     (fr) => fr.tcfHistory ?? [],
   );

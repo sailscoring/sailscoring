@@ -28,12 +28,7 @@ import {
   type RankingEntrant,
   type RankingResult,
 } from './ranking';
-import {
-  buildRaceFleetExclusionMap,
-  calculateFleetStandings,
-  discardRuleOf,
-} from './scoring';
-import { seriesCodeTable } from './scoring-codes';
+import { scoreSeriesSnapshot } from './scoring-series';
 import { loadSeriesSnapshot } from './series-snapshot';
 
 /**
@@ -193,21 +188,7 @@ export async function computeRankingStandings(
     }
     const snap = await loadSeriesSnapshot(repos, seriesId);
     if (!snap || snap.races.length === 0) continue;
-    const { fleetStandings } = calculateFleetStandings(
-      snap.fleets,
-      snap.competitors,
-      snap.races,
-      snap.finishes,
-      {
-        discardThresholds: snap.series.discardThresholds ?? [],
-        codes: seriesCodeTable(snap.series),
-        raceStarts: snap.raceStarts,
-        ratingOverrides: snap.ratingOverrides,
-        excludedRaceIdsByFleet: buildRaceFleetExclusionMap(snap.series.raceFleetExclusions),
-        discardRule: discardRuleOf(snap.series),
-        entry: { excludeDncOnlyCompetitors: snap.series.excludeDncOnlyCompetitors },
-      },
-    );
+    const { fleetStandings } = scoreSeriesSnapshot(snap);
     for (const fs of fleetStandings) {
       if (!matchesFleetFilter(fs.fleet.name, config.fleet)) continue;
       let placeFor: (s: { competitor: { id: string }; rank: number }) =>

@@ -15,15 +15,15 @@ import {
 } from './competitor-identity-repository';
 import { seriesFileReposFor } from './postgres-repository';
 import { getPublishedPathsBySeries } from './published-repository';
-import { calculateFleetStandings, buildRaceFleetExclusionMap, discardRuleOf, type FleetStandingsResult } from './scoring';
-import { seriesCodeTable } from './scoring-codes';
+import type { FleetStandingsResult } from './scoring';
+import { scoreSeriesSnapshot } from './scoring-series';
 import { loadSeriesSnapshot } from './series-snapshot';
 
 /**
  * Career-arc data assembly (#212): an identity's arc, with each entry enriched
  * by the competitor's finishing position in that series. Loads and scores each
  * distinct series once through the same engine the standings and published
- * pages use (`loadSeriesSnapshot` + `calculateFleetStandings`) — no
+ * pages use (`loadSeriesSnapshot` + `scoreSeriesSnapshot`) — no
  * re-implementation, so the arc shows exactly what the results page would.
  */
 
@@ -85,21 +85,7 @@ export async function getCareerArc(
       scoredBySeries.set(seriesId, null);
       return null;
     }
-    const { fleetStandings } = calculateFleetStandings(
-      snap.fleets,
-      snap.competitors,
-      snap.races,
-      snap.finishes,
-      {
-        discardThresholds: snap.series.discardThresholds ?? [],
-        codes: seriesCodeTable(snap.series),
-        raceStarts: snap.raceStarts,
-        ratingOverrides: snap.ratingOverrides,
-        excludedRaceIdsByFleet: buildRaceFleetExclusionMap(snap.series.raceFleetExclusions),
-        discardRule: discardRuleOf(snap.series),
-        entry: { excludeDncOnlyCompetitors: snap.series.excludeDncOnlyCompetitors },
-      },
-    );
+    const { fleetStandings } = scoreSeriesSnapshot(snap);
     const scored: ScoredSeries = {
       result: { fleetStandings, circularRedressRaces: [] },
       hasRaces: snap.races.length > 0,

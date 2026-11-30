@@ -55,7 +55,8 @@ import {
   isOfficialRole,
   tidyOfficials,
 } from './race-officials';
-import { calculateFleetStandings, calculateRaceScores, buildRaceFleetExclusionMap, discardRuleOf, startKeyResolver } from './scoring';
+import { calculateRaceScores, startKeyResolver, type FleetStandingsEntry } from './scoring';
+import { scoreSeriesSnapshot } from './scoring-series';
 import { seriesCodeTable } from './scoring-codes';
 import { tidySponsors } from './series-sponsors';
 import { pointsSystemFields } from './high-point';
@@ -1097,7 +1098,7 @@ function championshipStandingRows(
 export function buildPublicExportFromSnapshot(
   snapshot: SeriesSnapshot,
   opts?: {
-    fleetStandings?: ReturnType<typeof calculateFleetStandings>['fleetStandings'];
+    fleetStandings?: FleetStandingsEntry[];
     /** The export's `exportedAt`; now, unless the caller is re-rendering an
      *  earlier publish and wants the data file to say when that was. */
     exportedAt?: Date;
@@ -1170,21 +1171,7 @@ export function buildPublicExportFromSnapshot(
   const fleetStandings = championship
     ? []
     : (opts?.fleetStandings ??
-      calculateFleetStandings(
-        fleets,
-        competitors,
-        races,
-        allFinishes,
-        {
-          discardThresholds: series.discardThresholds,
-          codes: seriesCodeTable(series),
-          raceStarts: allRaceStarts,
-          ratingOverrides: allRatingOverrides,
-          excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-          discardRule: discardRuleOf(series),
-          entry: { excludeDncOnlyCompetitors: series.excludeDncOnlyCompetitors },
-        },
-      ).fleetStandings);
+      scoreSeriesSnapshot(snapshot).fleetStandings);
 
   // Fleets are referred to by name throughout the export — the portable
   // identity, since internal UUIDs are not carried. A split-fleet
