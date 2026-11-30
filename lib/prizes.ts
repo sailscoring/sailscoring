@@ -8,7 +8,10 @@
  * Pure — callers pass the already-computed per-fleet standings.
  */
 
-import { cleanClubs, isClubMember } from './competitor-fields';
+import { cleanClubs, isClubMember, subdivisionAxes } from './competitor-fields';
+import { buildRaceFleetExclusionMap, calculateFleetStandings, discardRuleOf } from './scoring';
+import { seriesCodeTable } from './scoring-codes';
+import type { ScorableSeries } from './scoring-series';
 import type {
   Fleet,
   Prize,
@@ -494,4 +497,25 @@ export function prizeWarningMessage(w: PrizeAllocationWarning): string {
         ? 'A condition excludes this prize’s own winners, so it can’t be awarded.'
         : `This prize and ${w.prizeNames.join(', ')} each wait for the other’s winners, so neither can be awarded first. Change a condition to break the loop.`;
   }
+}
+
+/** Every prize's recipients from the series' whole-series standings — the
+ *  only ranking rule prizes have so far — as the Prizes tab lists them. */
+export function allocateSeriesPrizes(s: ScorableSeries, prizes: Prize[]): PrizeAllocation[] {
+  const { series } = s;
+  const { fleetStandings } = calculateFleetStandings(
+    s.fleets,
+    s.competitors,
+    s.races,
+    s.finishes,
+    {
+      discardThresholds: series.discardThresholds ?? [],
+      codes: seriesCodeTable(series),
+      raceStarts: s.raceStarts,
+      ratingOverrides: s.ratingOverrides,
+      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
+      discardRule: discardRuleOf(series),
+    },
+  );
+  return allocatePrizes(prizes, fleetStandings, subdivisionAxes(series));
 }

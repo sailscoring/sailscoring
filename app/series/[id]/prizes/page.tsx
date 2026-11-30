@@ -6,16 +6,10 @@ import { useSeriesData } from '@/hooks/use-series-data';
 import { useUpdateSeries } from '@/hooks/use-series';
 import { useIsMutating } from '@tanstack/react-query';
 import { seriesRowMutationKey } from '@/hooks/use-series';
-import {
-  calculateFleetStandings,
-  buildRaceFleetExclusionMap,
-  discardRuleOf,
-} from '@/lib/scoring';
-import { seriesCodeTable } from '@/lib/scoring-codes';
 import { formatPrimaryNames, subdivisionAxes, subdivisionAxisLabel } from '@/lib/competitor-fields';
 import { ordinal } from '@/lib/ordinal';
 import {
-  allocatePrizes,
+  allocateSeriesPrizes,
   describePrizeClauses,
   prizeLoops,
   prizeWarningMessage,
@@ -138,22 +132,18 @@ export default function PrizesPage({
     });
   }
 
-  // Prizes rank by the whole-series standings (the only ranking rule so far).
-  const { fleetStandings } = calculateFleetStandings(
-    fleets,
-    competitors,
-    races,
-    data.finishes ?? [],
+  const allocations = allocateSeriesPrizes(
     {
-      discardThresholds: series.discardThresholds ?? [],
-      codes: seriesCodeTable(series),
+      series,
+      fleets,
+      competitors,
+      races,
+      finishes: data.finishes ?? [],
       raceStarts: data.raceStarts ?? [],
       ratingOverrides: data.ratingOverrides ?? [],
-      excludedRaceIdsByFleet: buildRaceFleetExclusionMap(series.raceFleetExclusions),
-      discardRule: discardRuleOf(series),
     },
+    localPrizes,
   );
-  const allocations = allocatePrizes(localPrizes, fleetStandings, axes);
   const multiFleet = fleets.length > 1;
 
   return (
