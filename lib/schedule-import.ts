@@ -26,7 +26,7 @@ import { HEADER_SCAN_ROWS } from './import-table';
 import { MAX_GENERATED_RACES } from './race-schedule';
 import { generateStarts } from './start-sequence';
 import { normalizeTimeInput } from './time-parse';
-import type { Fleet, StartGroup } from './types';
+import type { Fleet, Race, RaceStart, StartGroup } from './types';
 
 /**
  * What a column is read as. A fleet column carries the fleet's id; the
@@ -361,4 +361,32 @@ export function parseSchedule(input: ParseScheduleInput): ParseScheduleResult {
   const races = parsed.map(({ rowNumber, date, name, starts }) => ({ rowNumber, date, name, starts }));
   if (races.length > maxRaces) return { races: [], errors, tooMany: races.length };
   return { races, errors, tooMany: null };
+}
+
+/** The races an imported schedule appends, numbered on from the series' last,
+ *  each with its starts. */
+export function planImportedRaces(
+  imported: readonly ImportedRace[],
+  seriesId: string,
+  existingCount: number,
+  newId: () => string = () => crypto.randomUUID(),
+): { races: Race[]; starts: RaceStart[] } {
+  const races: Race[] = imported.map((r, i) => ({
+    id: newId(),
+    seriesId,
+    // Hint only — the server assigns the authoritative numbers.
+    raceNumber: existingCount + i + 1,
+    name: r.name,
+    date: r.date,
+    createdAt: Date.now(),
+  }));
+  const starts: RaceStart[] = imported.flatMap((r, i) =>
+    r.starts.map((start) => ({
+      id: newId(),
+      raceId: races[i].id,
+      fleetIds: start.fleetIds,
+      ...(start.startTime ? { startTime: start.startTime } : {}),
+    })),
+  );
+  return { races, starts };
 }

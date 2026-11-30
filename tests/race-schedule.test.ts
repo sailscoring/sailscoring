@@ -11,6 +11,9 @@ import {
   todayIsoDate,
   MAX_GENERATED_RACES,
   MAX_RACES_PER_DAY,
+  checkGenerateInputs,
+  planGeneratedRaces,
+  weekdayPlural,
 } from '@/lib/race-schedule';
 
 describe('generateRaceDates', () => {
@@ -320,5 +323,73 @@ describe('defaultRaceDate', () => {
 
   it('defaults to today when nothing at all is known', () => {
     expect(defaultRaceDate({})).toBe(todayIsoDate());
+  });
+});
+
+describe('the Add multiple races generator', () => {
+  const ok = {
+    startDate: '2026-05-05', usesStartTime: false, startTime: '', racesPerDay: 1, mode: 'count' as const,
+    generatedDays: 3, days: 3,
+  };
+
+  it('names each weekday a run falls on', () => {
+    expect(weekdayPlural('2026-05-05')).toBe('Tuesdays');
+    expect(weekdayPlural('2026-05')).toBeNull();
+  });
+
+  it('checks the inputs in the order the fields are shown', () => {
+    expect(checkGenerateInputs({ ...ok, startDate: '' })).toMatchObject({ ok: false, field: 'date' });
+    expect(checkGenerateInputs({ ...ok, usesStartTime: true, startTime: 'soon' })).toMatchObject({ ok: false, field: 'startTime' });
+    expect(checkGenerateInputs({ ...ok, racesPerDay: 0 })).toMatchObject({ ok: false, field: 'perDay' });
+    expect(checkGenerateInputs({ ...ok, racesPerDay: MAX_RACES_PER_DAY + 1 })).toMatchObject({ ok: false, field: 'perDay' });
+    expect(checkGenerateInputs({ ...ok, days: 0 })).toMatchObject({
+      ok: false, field: 'count', message: 'Every race day is skipped. Start the list again to bring them back.',
+    });
+    expect(checkGenerateInputs({ ...ok, generatedDays: 0, days: 0, mode: 'until' })).toMatchObject({ ok: false, field: 'until' });
+    expect(checkGenerateInputs({ ...ok, generatedDays: 0, days: 0 })).toMatchObject({
+      ok: false, field: 'count', message: 'Enter how many races to create.',
+    });
+    expect(checkGenerateInputs({ ...ok, generatedDays: 0, days: 0, racesPerDay: 2 })).toMatchObject({
+      message: 'Enter how many race days to create.',
+    });
+  });
+
+  it('gives back the first start time, normalised, only where it applies', () => {
+    expect(checkGenerateInputs(ok)).toEqual({ ok: true, startTime: null });
+    expect(checkGenerateInputs({ ...ok, usesStartTime: true, startTime: '1405' })).toEqual({ ok: true, startTime: '14:05:00' });
+  });
+
+  it('numbers the races on from the series and times only the first of each day', () => {
+    let n = 0;
+    const { races, starts } = planGeneratedRaces({
+      days: [{ date: '2026-05-05', races: 2 }, { date: '2026-05-12', races: 1 }],
+      seriesId: 's',
+      existingCount: 4,
+      name: 'Tuesday Race',
+      startSequence: [{ fleetIds: ['a'], intervalMinutes: 0 }, { fleetIds: ['b'], intervalMinutes: 5 }],
+      startTime: '18:30:00',
+      newId: () => `id-${++n}`,
+    });
+    expect(races.map((r) => [r.raceNumber, r.date, r.name])).toEqual([
+      [5, '2026-05-05', 'Tuesday Race'],
+      [6, '2026-05-05', 'Tuesday Race'],
+      [7, '2026-05-12', 'Tuesday Race'],
+    ]);
+    expect(starts.map((s) => [s.raceId, s.fleetIds, s.startTime])).toEqual([
+      ['id-1', ['a'], '18:30:00'],
+      ['id-1', ['b'], '18:35:00'],
+      ['id-2', ['a'], undefined],
+      ['id-2', ['b'], undefined],
+      ['id-3', ['a'], '18:30:00'],
+      ['id-3', ['b'], '18:35:00'],
+    ]);
+  });
+
+  it('creates no starts without a start time', () => {
+    const { starts } = planGeneratedRaces({
+      days: [{ date: '2026-05-05', races: 1 }], seriesId: 's', existingCount: 0, name: null,
+      startSequence: [{ fleetIds: ['a'], intervalMinutes: 0 }], startTime: null,
+    });
+    expect(starts).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import {
   parseScheduleDate,
   scheduleMappingProblem,
   type ScheduleColumnMap,
+  planImportedRaces,
 } from '@/lib/schedule-import';
 import type { Fleet } from '@/lib/types';
 
@@ -257,5 +258,28 @@ describe('parseSchedule', () => {
     const result = parseSchedule({ ...base, columnMap: { 0: 'date' }, rows, maxRaces: 4 });
     expect(result.races).toEqual([]);
     expect(result.tooMany).toBe(5);
+  });
+});
+
+describe('planImportedRaces', () => {
+  it('numbers the races on from the series and keeps each start\'s time where it has one', () => {
+    let n = 0;
+    const { races, starts } = planImportedRaces(
+      [
+        { rowNumber: 2, date: '2026-05-05', name: 'Race A', starts: [{ fleetIds: ['f1'], startTime: '18:30:00' }] },
+        { rowNumber: 3, date: '2026-05-12', name: null, starts: [{ fleetIds: ['f1', 'f2'] }] },
+      ],
+      's',
+      3,
+      () => `id-${++n}`,
+    );
+    expect(races.map((r) => [r.id, r.raceNumber, r.date, r.name])).toEqual([
+      ['id-1', 4, '2026-05-05', 'Race A'],
+      ['id-2', 5, '2026-05-12', null],
+    ]);
+    expect(starts).toEqual([
+      { id: 'id-3', raceId: 'id-1', fleetIds: ['f1'], startTime: '18:30:00' },
+      { id: 'id-4', raceId: 'id-2', fleetIds: ['f1', 'f2'] },
+    ]);
   });
 });

@@ -15,6 +15,10 @@
  * weekly race on the wrong calendar day; UTC part-arithmetic is immune.
  */
 
+import type { Race, RaceStart, StartGroup } from './types';
+import { generateStarts } from './start-sequence';
+import { normalizeTimeInput } from './time-parse';
+
 /** Default hard cap on how many races one generation can create. */
 export const MAX_GENERATED_RACES = 120;
 
@@ -233,4 +237,129 @@ export function adjustRaceDay(
 /** The schedule without one of its days — a bank holiday, a club event. */
 export function skipRaceDay(days: readonly RaceDay[], date: string): RaceDay[] {
   return days.filter((d) => d.date !== date);
+}
+
+/** The date a race added to the series carries: after the last dated one
+ *  of `existing`, else today clamped into the series' own dates, so a series
+ *  that ran in the past never gets a race dated outside itself. */
+export function nextRaceDate(
+  series: { startDate?: string; endDate?: string } | null | undefined,
+  existing: readonly { date: string }[],
+): string {
+  return defaultRaceDate({
+    existingDates: existing.map((r) => r.date),
+    startDate: series?.startDate,
+    endDate: series?.endDate,
+  });
+}
+
+// ---- The "Add multiple races" generator ----
+
+/** The generator's Repeat choices, as days between race days. */
+export const REPEAT_INTERVAL_DAYS = { daily: 1, weekly: 7, fortnightly: 14 } as const;
+export type RepeatInterval = keyof typeof REPEAT_INTERVAL_DAYS;
+
+/** Plural weekday label for an ISO date, e.g. "2026-05-05" → "Tuesdays".
+ *  Interprets the date as UTC so the weekday doesn't drift by timezone. */
+export function weekdayPlural(isoDate: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })}s`;
+}
+
+/** The generator's controls an error can belong to. */
+export type GenerateField = 'date' | 'perDay' | 'count' | 'until' | 'startTime';
+
+/**
+ * Whether the generator's inputs can create anything, checked in the order
+ * the dialog shows its fields: the first problem, with the control it
+ * belongs to, or the first start time to use (null where the series has no
+ * start sequence for it to drive).
+ */
+export function checkGenerateInputs(input: {
+  startDate: string;
+  /** Whether the first-start-time field applies. */
+  usesStartTime: boolean;
+  startTime: string;
+  racesPerDay: number;
+  mode: 'count' | 'until';
+  /** Days the inputs generate, before the scorer's edits. */
+  generatedDays: number;
+  /** Days left after them. */
+  days: number;
+}): { ok: true; startTime: string | null } | { ok: false; field: GenerateField; message: string } {
+  if (!input.startDate) {
+    return { ok: false, field: 'date', message: 'Pick the date of the first race.' };
+  }
+  let startTime: string | null = null;
+  if (input.usesStartTime) {
+    startTime = normalizeTimeInput(input.startTime);
+    if (!startTime) {
+      return { ok: false, field: 'startTime', message: 'Enter a valid first start time, e.g. 14:05, 14:05:00 or 1405.' };
+    }
+  }
+  const perDay = input.racesPerDay;
+  if (!Number.isInteger(perDay) || perDay < 1 || perDay > MAX_RACES_PER_DAY) {
+    return { ok: false, field: 'perDay', message: `Enter how many races each day, from 1 to ${MAX_RACES_PER_DAY}.` };
+  }
+  if (input.generatedDays > 0 && input.days === 0) {
+    return { ok: false, field: 'count', message: 'Every race day is skipped. Start the list again to bring them back.' };
+  }
+  if (input.generatedDays === 0) {
+    if (input.mode === 'until') {
+      return { ok: false, field: 'until', message: 'That range produces no races — check the dates.' };
+    }
+    return {
+      ok: false,
+      field: 'count',
+      message: perDay > 1 ? 'Enter how many race days to create.' : 'Enter how many races to create.',
+    };
+  }
+  return { ok: true, startTime };
+}
+
+/**
+ * The races a generated schedule creates, numbered on from the series' last,
+ * and their starts. Each race remembers whether it's the first of its day:
+ * only that one has a known gun time. A later race on the same day starts
+ * once the one before it is in, so it gets the sequence's starts — every
+ * fleet in its start — with the gun time left to fill in on the day. No start
+ * time, no starts.
+ */
+export function planGeneratedRaces(input: {
+  days: readonly RaceDay[];
+  seriesId: string;
+  existingCount: number;
+  name: string | null;
+  startSequence: StartGroup[] | undefined;
+  startTime: string | null;
+  newId?: () => string;
+}): { races: Race[]; starts: RaceStart[] } {
+  const newId = input.newId ?? (() => crypto.randomUUID());
+  const planned = input.days.flatMap((day) =>
+    Array.from({ length: day.races }, (_, i) => ({ date: day.date, firstOfDay: i === 0 })),
+  );
+  const races: Race[] = planned.map(({ date }, i) => ({
+    id: newId(),
+    seriesId: input.seriesId,
+    // Server assigns authoritative numbers; this is only an ordering hint.
+    raceNumber: input.existingCount + i + 1,
+    name: input.name,
+    date,
+    createdAt: Date.now(),
+  }));
+  const { startSequence, startTime } = input;
+  const starts: RaceStart[] =
+    startSequence && startTime
+      ? races.flatMap((race, i) =>
+          generateStarts(startSequence, startTime).map((start) => ({
+            id: newId(),
+            raceId: race.id,
+            fleetIds: start.fleetIds,
+            ...(planned[i].firstOfDay ? { startTime: start.startTime } : {}),
+          })),
+        )
+      : [];
+  return { races, starts };
 }
