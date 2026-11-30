@@ -612,6 +612,26 @@ async function versionedSaveMany<TTable extends VersionedTable>(
     });
 }
 
+/**
+ * The update-column list for a row mapper, checked against the row it builds:
+ * every column is either in `update` or named in `insertOnly`, or the call
+ * fails to compile with the forgotten column in the error. Without the check,
+ * a column added to the mapper but not to its list inserts correctly and is
+ * then silently never updated.
+ */
+function updateColumnsOf<Row>() {
+  return <
+    const Update extends readonly Extract<keyof Row, string>[],
+    const InsertOnly extends readonly Extract<keyof Row, string>[],
+  >(
+    spec: { insertOnly: InsertOnly; update: Update } & ([
+      Exclude<keyof Row, Update[number] | InsertOnly[number]>,
+    ] extends [never]
+      ? unknown
+      : { missingUpdateColumns: Exclude<keyof Row, Update[number] | InsertOnly[number]> }),
+  ): Update => spec.update;
+}
+
 // ─── Series ───────────────────────────────────────────────────────────────────
 
 function seriesToRow(s: Series, workspaceId: string) {
@@ -684,24 +704,27 @@ function seriesToRow(s: Series, workspaceId: string) {
   };
 }
 
-const seriesUpdateColumns = [
-  'name', 'venue', 'startDate', 'endDate',
-  'venueLogoUrl', 'eventLogoUrl', 'venueUrl', 'eventUrl', 'sponsors', 'venuePosition',
-  'lastSavedAt', 'lastModifiedAt',
-  'scoringMode', 'defaultStartSequence', 'discardThresholds', 'proportionalDiscard', 'countBest', 'dnfScoring',
-  'pointsSystem', 'highPointFormula', 'pointForComingToStart',
-  'excludeDncOnlyCompetitors', 'scoringCodes', 'raceFleetExclusions',
-  'ftpServerId', 'ftpHost', 'ftpPath', 'ftpPaths', 'ftpPagesExcluded', 'publishMode',
-  'ftpLastUploadedAt', 'ftpUploadedVersion', 'includeJsonExport',
-  'publishRatingCalculations', 'showPerRaceRatingsInSummary',
-  'publishingGroups', 'publishIndividualFleetPages', 'publishDetail', 'rrsOrgPush', 'prizes',
-  'seriesNote', 'pageNotes',
-  'resultsStatus', 'finalisedAt', 'protestTimeLimit', 'officials', 'publishOfficials', 'publishTrackData',
-  'orcScoringOptions',
-  'enabledCompetitorFields', 'multiPersonFields', 'primaryPersonLabel', 'subdivisionAxes',
-  'customFields', 'resultsColumns',
-  'categoryId', 'archived', 'source',
-] as const satisfies readonly (keyof ReturnType<typeof seriesToRow>)[];
+const seriesUpdateColumns = updateColumnsOf<ReturnType<typeof seriesToRow>>()({
+  insertOnly: ['id', 'workspaceId', 'createdAt', 'displayOrder'],
+  update: [
+    'name', 'venue', 'startDate', 'endDate',
+    'venueLogoUrl', 'eventLogoUrl', 'venueUrl', 'eventUrl', 'sponsors', 'venuePosition',
+    'lastSavedAt', 'lastModifiedAt',
+    'scoringMode', 'defaultStartSequence', 'discardThresholds', 'proportionalDiscard', 'countBest', 'dnfScoring',
+    'pointsSystem', 'highPointFormula', 'pointForComingToStart',
+    'excludeDncOnlyCompetitors', 'scoringCodes', 'raceFleetExclusions',
+    'ftpServerId', 'ftpHost', 'ftpPath', 'ftpPaths', 'ftpPagesExcluded', 'publishMode',
+    'ftpLastUploadedAt', 'ftpUploadedVersion', 'includeJsonExport',
+    'publishRatingCalculations', 'showPerRaceRatingsInSummary',
+    'publishingGroups', 'publishIndividualFleetPages', 'publishDetail', 'rrsOrgPush', 'prizes',
+    'seriesNote', 'pageNotes',
+    'resultsStatus', 'finalisedAt', 'protestTimeLimit', 'officials', 'publishOfficials', 'publishTrackData',
+    'orcScoringOptions',
+    'enabledCompetitorFields', 'multiPersonFields', 'primaryPersonLabel', 'subdivisionAxes',
+    'customFields', 'resultsColumns',
+    'categoryId', 'archived', 'source',
+  ],
+});
 
 export class PostgresSeriesRepository implements SeriesRepository {
   private readonly db: SailScoringDb;
@@ -943,10 +966,13 @@ function fleetToRow(f: Fleet, workspaceId: string) {
   };
 }
 
-const fleetUpdateColumns = [
-  'name', 'displayOrder', 'scoringSystem', 'ratingLabel', 'echoAlpha', 'nhcProfile', 'orcProfile', 'splitRoundId',
-  'color', 'importGroups', 'ratingVariant',
-] as const satisfies readonly (keyof ReturnType<typeof fleetToRow>)[];
+const fleetUpdateColumns = updateColumnsOf<ReturnType<typeof fleetToRow>>()({
+  insertOnly: ['id', 'seriesId', 'workspaceId'],
+  update: [
+    'name', 'displayOrder', 'scoringSystem', 'ratingLabel', 'echoAlpha', 'nhcProfile', 'orcProfile', 'splitRoundId',
+    'color', 'importGroups', 'ratingVariant',
+  ],
+});
 
 export class PostgresFleetRepository implements FleetRepository {
   private readonly db: SailScoringDb;
@@ -1193,15 +1219,18 @@ function competitorToRow(c: Competitor, workspaceId: string) {
   };
 }
 
-const competitorUpdateColumns = [
-  'fleetIds', 'sailNumber', 'bowNumber', 'alternativeSailNumbers', 'fleetSailNumbers', 'entryNumber', 'tallyNumber', 'seed', 'initialFleet', 'worldSailingId',
-  'boatName', 'boatClass', 'names',
-  'owners', 'helms', 'crewNames', 'clubs', 'nationality',
-  'gender', 'age', 'subdivisions', 'customFields',
-  'ircTcc', 'vprsTcc', 'fixedTcf', 'pyNumber', 'ytcNumber', 'nhcStartingTcf', 'echoStartingTcf', 'orcCert', 'ircCert',
-  'ircSecondaryTcc', 'ircSecondaryCert',
-  'excluded',
-] as const satisfies readonly (keyof ReturnType<typeof competitorToRow>)[];
+const competitorUpdateColumns = updateColumnsOf<ReturnType<typeof competitorToRow>>()({
+  insertOnly: ['id', 'seriesId', 'workspaceId', 'createdAt'],
+  update: [
+    'fleetIds', 'sailNumber', 'bowNumber', 'alternativeSailNumbers', 'fleetSailNumbers', 'entryNumber', 'tallyNumber', 'seed', 'initialFleet', 'worldSailingId',
+    'boatName', 'boatClass', 'names',
+    'owners', 'helms', 'crewNames', 'clubs', 'nationality',
+    'gender', 'age', 'subdivisions', 'customFields',
+    'ircTcc', 'vprsTcc', 'fixedTcf', 'pyNumber', 'ytcNumber', 'nhcStartingTcf', 'echoStartingTcf', 'orcCert', 'ircCert',
+    'ircSecondaryTcc', 'ircSecondaryCert',
+    'excluded',
+  ],
+});
 
 export class PostgresCompetitorRepository implements CompetitorRepository {
   private readonly db: SailScoringDb;
@@ -1397,10 +1426,13 @@ function raceToRow(r: Race, workspaceId: string) {
   };
 }
 
-const raceUpdateColumns = [
-  'raceNumber', 'name', 'date', 'finishRecording', 'lastFinisherTime', 'discardPolicy', 'pointsMultiplier',
-  'conditions', 'officials', 'raceSenseLinks', 'fleetChanges',
-] as const satisfies readonly (keyof ReturnType<typeof raceToRow>)[];
+const raceUpdateColumns = updateColumnsOf<ReturnType<typeof raceToRow>>()({
+  insertOnly: ['id', 'seriesId', 'workspaceId', 'createdAt'],
+  update: [
+    'raceNumber', 'name', 'date', 'finishRecording', 'lastFinisherTime', 'discardPolicy', 'pointsMultiplier',
+    'conditions', 'officials', 'raceSenseLinks', 'fleetChanges',
+  ],
+});
 
 export class PostgresRaceRepository implements RaceRepository {
   private readonly db: SailScoringDb;
@@ -1641,10 +1673,13 @@ function subSeriesToRow(s: SubSeries, workspaceId: string) {
   };
 }
 
-const subSeriesUpdateColumns = [
-  'name', 'displayOrder', 'fleetIds', 'startingHandicapSource', 'continueFromSubSeriesId',
-  'excludeDncOnlyCompetitors', 'competitorOverrides', 'discards',
-] as const satisfies readonly (keyof ReturnType<typeof subSeriesToRow>)[];
+const subSeriesUpdateColumns = updateColumnsOf<ReturnType<typeof subSeriesToRow>>()({
+  insertOnly: ['id', 'seriesId', 'workspaceId'],
+  update: [
+    'name', 'displayOrder', 'fleetIds', 'startingHandicapSource', 'continueFromSubSeriesId',
+    'excludeDncOnlyCompetitors', 'competitorOverrides', 'discards',
+  ],
+});
 
 export class PostgresSubSeriesRepository implements SubSeriesRepository {
   private readonly db: SailScoringDb;
@@ -1890,9 +1925,12 @@ function raceStartToRow(s: RaceStart) {
   };
 }
 
-const raceStartUpdateColumns = [
-  'fleetIds', 'startTime', 'stage', 'stageRaceNumber', 'firstPlaceOffset', 'distanceNm', 'orcScoringWind', 'courseLegs', 'course', 'orcOption',
-] as const satisfies readonly (keyof ReturnType<typeof raceStartToRow>)[];
+const raceStartUpdateColumns = updateColumnsOf<ReturnType<typeof raceStartToRow>>()({
+  insertOnly: ['id', 'raceId'],
+  update: [
+    'fleetIds', 'startTime', 'stage', 'stageRaceNumber', 'firstPlaceOffset', 'distanceNm', 'orcScoringWind', 'courseLegs', 'course', 'orcOption',
+  ],
+});
 
 export class PostgresRaceStartRepository implements RaceStartRepository {
   private readonly db: SailScoringDb;
@@ -2030,9 +2068,12 @@ function raceRatingOverrideToRow(o: RaceRatingOverride) {
   };
 }
 
-const raceRatingOverrideUpdateColumns = [
-  'field', 'value', 'certificate',
-] as const satisfies readonly (keyof ReturnType<typeof raceRatingOverrideToRow>)[];
+const raceRatingOverrideUpdateColumns = updateColumnsOf<ReturnType<typeof raceRatingOverrideToRow>>()({
+  insertOnly: ['id', 'raceId', 'competitorId'],
+  update: [
+    'field', 'value', 'certificate',
+  ],
+});
 
 export class PostgresRaceRatingOverrideRepository implements RaceRatingOverrideRepository {
   private readonly db: SailScoringDb;
@@ -2144,12 +2185,15 @@ function finishToRow(f: Finish) {
   };
 }
 
-const finishUpdateColumns = [
-  'competitorId', 'unknownSailNumber', 'matchedOn', 'enteredSailNumber', 'sortOrder', 'tiedWithPrevious',
-  'finishTime', 'elapsedSecs', 'laps', 'trackData', 'resultCode', 'startPresent', 'penaltyCode', 'penaltyOverride',
-  'penaltyLabel', 'penaltyOverrideByFleet', 'penaltyInPoints', 'redressMethod', 'redressExcludeRaceIds', 'redressIncludeRaceIds',
-  'redressIncludeAllLater', 'redressPoints', 'redressPointsByFleet',
-] as const satisfies readonly (keyof ReturnType<typeof finishToRow>)[];
+const finishUpdateColumns = updateColumnsOf<ReturnType<typeof finishToRow>>()({
+  insertOnly: ['id', 'raceId'],
+  update: [
+    'competitorId', 'unknownSailNumber', 'matchedOn', 'enteredSailNumber', 'sortOrder', 'tiedWithPrevious',
+    'finishTime', 'elapsedSecs', 'laps', 'trackData', 'resultCode', 'startPresent', 'penaltyCode', 'penaltyOverride',
+    'penaltyLabel', 'penaltyOverrideByFleet', 'penaltyInPoints', 'redressMethod', 'redressExcludeRaceIds', 'redressIncludeRaceIds',
+    'redressIncludeAllLater', 'redressPoints', 'redressPointsByFleet',
+  ],
+});
 
 export class PostgresFinishRepository implements FinishRepository {
   private readonly db: SailScoringDb;
@@ -2276,9 +2320,12 @@ function ftpServerToRow(server: FtpServer, workspaceId: string) {
   };
 }
 
-const ftpServerUpdateColumns = [
-  'host', 'port', 'username', 'encryptedPassword', 'ftps',
-] as const satisfies readonly (keyof ReturnType<typeof ftpServerToRow>)[];
+const ftpServerUpdateColumns = updateColumnsOf<ReturnType<typeof ftpServerToRow>>()({
+  insertOnly: ['id', 'workspaceId'],
+  update: [
+    'host', 'port', 'username', 'encryptedPassword', 'ftps',
+  ],
+});
 
 export class PostgresFtpServerRepository implements FtpServerRepository {
   private readonly db: SailScoringDb;
