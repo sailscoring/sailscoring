@@ -2043,8 +2043,9 @@ async function updateSeriesFromFileInner(
     eventLogoUrl: file.series.eventLogoUrl,
     venueUrl: file.series.venueUrl ?? '',
     eventUrl: file.series.eventUrl ?? '',
-    // The file is the whole series: one naming no sponsors clears them.
-    sponsors: file.series.sponsors ?? [],
+    // The file is the whole series: a field it leaves out is cleared, never
+    // kept from the series being replaced.
+    sponsors: file.series.sponsors?.length ? file.series.sponsors : undefined,
     venuePosition: file.series.venuePosition,
     lastModifiedAt: now,
     scoringMode: file.series.scoringMode,
@@ -2084,11 +2085,11 @@ async function updateSeriesFromFileInner(
     seriesNote: file.series.seriesNote,
     pageNotes: file.series.pageNotes,
     enabledCompetitorFields: file.series.enabledCompetitorFields,
-    ...(file.series.multiPersonFields?.length ? { multiPersonFields: file.series.multiPersonFields } : {}),
+    multiPersonFields: file.series.multiPersonFields?.length ? file.series.multiPersonFields : undefined,
     primaryPersonLabel: file.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
     subdivisionAxes: subdivisions.axes,
-    ...(file.series.customFields?.length ? { customFields: file.series.customFields } : {}),
-    ...(file.series.resultsColumns ? { resultsColumns: file.series.resultsColumns } : {}),
+    customFields: file.series.customFields?.length ? file.series.customFields : undefined,
+    resultsColumns: file.series.resultsColumns,
   };
   await repos.seriesRepo.save(updated);
 
