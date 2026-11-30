@@ -112,6 +112,15 @@ details.seriesofficials > summary { cursor: pointer; color: #073358; font-weight
 details.seriesofficials ul { list-style: none; padding: 0; margin: 6px 0 0 0; }
 details.seriesofficials li { margin: 0 0 2px 0; }
 details.seriesofficials .role { color: #555; }
+/* The series' sponsors and trophy donors, under the header: a line of
+   names, or a row of logos where an entry has one. */
+.sponsors { margin: -6px auto 14px auto; max-width: 720px; }
+.sponsors p { margin: 0 0 6px 0; color: #444; }
+.sponsors p.sponsorlogos { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 20px; }
+.sponsors .sponsorlead { font-size: 0.9em; }
+.sponsors a { text-decoration: none; }
+.sponsors a:hover { text-decoration: underline; }
+.sponsorlogo { display: block; height: 44px; width: auto; max-width: 160px; object-fit: contain; }
 /* One line with the sponsor strip the live pages add after it. */
 p.credit-inline { display: inline-block; margin: 1em 0.4em; }
 p.credit-inline > a { text-decoration: none; }
