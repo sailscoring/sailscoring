@@ -24,6 +24,10 @@ import * as raceStarts from '@/lib/api-handlers/race-starts';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { listTcfHistory } from '@/lib/api-handlers/tcf-history';
 import { endOfSeriesTcfKey, endOfSeriesTcfs } from '@/lib/source-handicaps';
+import { createRepos, seriesFileReposFor } from '@/lib/postgres-repository';
+import { loadSeriesSnapshot } from '@/lib/series-snapshot';
+import { fullSeries } from '../support/full-series';
+import { expectEveryFieldCarried } from '../support/field-roundtrip';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -311,6 +315,84 @@ describe.skipIf(skip)('createFollowOnSeries', () => {
 
     await removeSeries(ctx, newId);
     await removeSeries(ctx, srcId);
+  });
+
+  test('carries every field of the series, its fleets and its competitors, or leaves it behind by name', async () => {
+    const source = fullSeries();
+    const repos = createRepos({ db, workspaceId });
+    // The series' references to other rows have to point at real ones.
+    const category = await categories.createCategory(ctx, { name: `Season ${source.series.id.slice(0, 8)}` });
+    const predecessor = fullSeries().series;
+    await repos.series.save({ ...predecessor, categoryId: null, previousSeriesId: null });
+    source.series.categoryId = category.id;
+    source.series.previousSeriesId = predecessor.id;
+    await repos.series.save(source.series);
+    await repos.fleets.saveMany(source.fleets);
+    await repos.competitors.saveMany(source.competitors);
+    for (const race of source.races) await repos.races.save(race);
+    await repos.subSeries.saveMany(source.subSeries);
+    await repos.raceStarts.saveMany(source.raceStarts);
+    await repos.finishes.saveMany(source.finishes);
+    await repos.raceRatingOverrides.saveMany(source.ratingOverrides);
+
+    const { id: newId } = await series.createFollowOnSeries(ctx, source.series.id, {});
+    const read = await loadSeriesSnapshot(seriesFileReposFor({ db, workspaceId }), newId);
+
+    const NEW = 'a new series: stamped or assigned afresh';
+    const RACES = 'race-level, and no races come along';
+    const PUBLISHING = 'a publishing destination: two series must not publish to the same place';
+    const EVENT = 'belongs to the one championship, not the season';
+    expectEveryFieldCarried('follow-on', source, read!, {
+      series: {
+        name: 'the next name in the season, unless the scorer gives one',
+        startDate: 'given by the scorer for the new series',
+        endDate: 'unknown until the new series is scheduled',
+        createdAt: NEW,
+        lastSavedAt: NEW,
+        lastModifiedAt: NEW,
+        displayOrder: NEW,
+        version: NEW,
+        raceFleetExclusions: RACES,
+        ftpServerId: PUBLISHING,
+        ftpHost: PUBLISHING,
+        ftpPath: PUBLISHING,
+        ftpPaths: PUBLISHING,
+        ftpPagesExcluded: PUBLISHING,
+        publishMode: PUBLISHING,
+        ftpLastUploadedAt: PUBLISHING,
+        ftpUploadedVersion: PUBLISHING,
+        rrsOrgPush: PUBLISHING,
+        seriesNote: 'notes describe the source\'s publications, not the season',
+        pageNotes: 'notes describe the source\'s publications, not the season',
+        resultsStatus: 'the new series is provisional',
+        finalisedAt: 'the new series is provisional',
+        archived: 'the new series is active',
+        asPublished: 'never set on a series made in the app',
+        source: 'made in the app, not imported',
+        previousSeriesId: 'the new series follows the source',
+      },
+      fleet: {
+        splitRoundId: 'a split-fleet round\'s fleet belongs to the round, which doesn\'t carry',
+        color: 'a split-fleet round\'s fleet belongs to the round, which doesn\'t carry',
+        version: NEW,
+      },
+      competitor: {
+        fleetSailNumbers: EVENT,
+        entryNumber: EVENT,
+        seed: EVENT,
+        initialFleet: EVENT,
+        version: NEW,
+      },
+      race: RACES,
+      raceStart: RACES,
+      finish: RACES,
+      ratingOverride: RACES,
+      subSeries: 'sub-series group the source\'s races, none of which come along',
+    });
+
+    await removeSeries(ctx, newId);
+    await removeSeries(ctx, source.series.id);
+    await removeSeries(ctx, predecessor.id);
   });
 
   test('a source with no scored races seeds nothing and keeps starting TCFs', async () => {
