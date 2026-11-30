@@ -1,6 +1,5 @@
 import type { CustomField, ResultsColumn, Fleet, ResultCode, PenaltyCode, CompetitorFieldKey, MultiPersonFieldKey, PrimaryPersonLabel, RaceOfficial, SeriesSponsor, SubdivisionAxis } from './types';
 import { type OrcMix } from './orc-mix';
-import { penaltyAmountText } from './scoring-codes';
 import type { ScoringCodeNote } from './scoring-codes-text';
 import { renderCourseBackgroundSymbol, type CourseBackground } from '@sailscoring/course-cards';
 import { describeVariation, formatBearing, formatDeg } from './bearings';
@@ -72,7 +71,21 @@ export type {
   StandingRowData,
   RaceScoreData,
 } from './results-view';
-export { assembleSeriesResultsData } from './results-view';
+export type { CompetitorListRow, CompetitorListGroup, ScheduleRow } from './results-view';
+export {
+  assembleSeriesResultsData,
+  raceResultPointsText,
+  formatPoints,
+  timeToWinSecs,
+  ratingToWin,
+  ratingToWinText,
+  speedKn,
+  formatTimeBehind,
+  cellCode,
+  NOT_IN_FLEET_TITLE,
+  NOT_IN_FLEET_LEGEND,
+  scoreDisplayText,
+} from './results-view';
 import type {
   SeriesResultsData,
   RaceData,
@@ -80,7 +93,22 @@ import type {
   StandingRowData,
   RaceScoreData,
 } from './results-view';
-import { gridToken, type ResultsCompetitor } from './results-view';
+import {
+  gridToken,
+  formatPoints,
+  timeToWinSecs,
+  ratingToWinText,
+  speedKn,
+  formatTimeBehind,
+  cellCode,
+  NOT_IN_FLEET_TITLE,
+  NOT_IN_FLEET_LEGEND,
+  scoreDisplayText,
+  raceResultPointsText,
+  type CompetitorListRow,
+  type CompetitorListGroup,
+  type ScheduleRow,
+} from './results-view';
 
 /** Why a progressive rating update was held back. The threshold is the
  *  fleet's own MinFin, which need not be the default — a fleet scored with
@@ -907,44 +935,6 @@ function renderPrizeGivingButton(): string {
  *  results data behind them. */
 export type CompetitorListPageChrome = DocumentChrome;
 
-/** One entry on the competitor list. Deliberately the competitor's own fields
- *  and nothing derived from racing — this page exists to be published before
- *  race one, when no result exists to derive anything from. */
-export interface CompetitorListRow extends ResultsCompetitor {
-  /** The competitor this row is. Never rendered: the published results API
-   *  derives each competitor's public id from it. */
-  competitorId?: string;
-  /** Names of every fleet the boat is entered in, joined for display. Read
-   *  only on an ungrouped page: a page tabled by class says it in the rating
-   *  columns instead. */
-  fleetNames: string[];
-  /** One cell per rating column of the row's table, in the same order: the
-   *  boat's rating, an empty string when it is entered in that fleet but
-   *  holds no rating yet, and null when it is not entered in that fleet at
-   *  all. The two absences are different things and read differently. */
-  ratings?: (string | null)[];
-}
-
-/**
- * One table on the competitor list — a class, and the boats entered in it.
- *
- * A class scored under two systems at once has a fleet for each, so its table
- * carries a rating column per fleet: the boat is one row, and which fleets it
- * is in is said by which ratings it has. Where the whole list is one table —
- * a series whose fleets are nothing to do with each other, or none at all —
- * there is a single group with no heading and no rating columns, and the
- * Fleet column names the fleets instead.
- */
-export interface CompetitorListGroup {
-  /** Heading above the table. Absent on a page of one ungrouped table. */
-  heading?: string;
-  /** One column per fleet the class is scored under, in fleet order, headed
-   *  by what distinguishes that fleet ("IRC", "HPH") or by what the number is
-   *  called where nothing does ("TCF"). */
-  ratingColumns: string[];
-  rows: CompetitorListRow[];
-}
-
 /**
  * Render the competitor list — the entry list, publishable before any race has
  * been sailed (#423). Sailwave publishes the same thing as a "Competitor List"
@@ -1067,18 +1057,6 @@ ${body}
 }
 
 export type SchedulePageChrome = DocumentChrome;
-
-/** One race on the Schedule page. */
-export interface ScheduleRow {
-  race: number;
-  name: string | null;
-  /** Local `YYYY-MM-DD`; null for a race the scorer never dated. */
-  date: string | null;
-  starts: Array<{ time: string | null; fleetNames: string[] }>;
-  sailed: boolean;
-  /** Where a sailed race's results are, relative to this page. */
-  resultsHref?: string;
-}
 
 /** A local `YYYY-MM-DD` read as that calendar day, whatever zone the page is
  *  rendered in: noon UTC, so no offset can move it to the day either side. */
@@ -2914,31 +2892,6 @@ function helmBioUrl(
 
 // ---- Helpers ----
 
-/** A race table's points cell as the page prints it ("4.0 DNF", "3.0
- *  SCP(20%)"), unescaped: the published results API's `display` for a race
- *  result. */
-export function raceResultPointsText(
-  r: Pick<RaceResultData, 'points' | 'resultCode' | 'penaltyCode' | 'penaltyOverride' | 'penaltyLabel' | 'penaltyInPoints'>,
-): string {
-  if (r.penaltyCode) {
-    return `${formatPoints(r.points)} ${penaltyLabelText(r.penaltyCode, r.penaltyOverride, r.penaltyLabel, r.penaltyInPoints)}`;
-  }
-  if (r.resultCode === 'RDG') return `${formatPoints(r.points)} RDG`;
-  return `${formatPoints(r.points)}${r.resultCode ? ` ${r.resultCode}` : ''}`;
-}
-
-/** The penalty as it reads in a score cell: `SCP(30%)`, `SCP(2pts)`,
- *  `DPI(2pts)`, or — when the scorer named a DPI — their name in place of the
- *  code, `TPO(2pts)`. The legend beneath the table says what a named one is;
- *  see {@link penaltyLabelLegend}. Plain text: the label is the scorer's own,
- *  so a caller writing HTML escapes the result, as the cell renderers do. */
-function penaltyLabelText(code: PenaltyCode, override: number | null, label?: string, inPoints?: boolean): string {
-  const shown = code === 'DPI' && label?.trim() ? label.trim() : code;
-  if (override === null) return shown;
-  return `${shown}(${penaltyAmountText(code, override, inPoints)})`;
-}
-
-
 /** A sentence naming the races left out of these standings because they are
  *  not scored yet — their start carries no course for the fleet's scoring
  *  option to correct over. Empty when every race is scored. Read off the
@@ -2969,103 +2922,6 @@ function penaltyLabelLegend(labels: Iterable<string>): string {
   return `<p class="penaltylabels">${list}: discretionary points penalty (DPI), the points as shown.</p>`;
 }
 
-/** Format a score, total, or nett to one decimal place — the low-point
- *  convention used on published results ("1.0", "15.0 DNF", "22.5"). */
-export function formatPoints(n: number): string {
-  return n.toFixed(1);
-}
-
-/**
- * Time to win (Sailwave's BCE): how much less elapsed time a boat needed to
- * tie the winner on corrected time, `ET − CT_winner ÷ TCF`. A boat on fewer
- * laps than the most was corrected on its time scaled up to the full course,
- * so the time it needed is scaled back down to the laps it sailed. Truncated
- * to the second, as Sailwave prints it. Null for the winner, whose gap is
- * nothing, and for a boat out of the ranking.
- */
-export function timeToWinSecs(
-  r: Pick<RaceResultData, 'rank' | 'tcc' | 'elapsedTimeSecs' | 'courseElapsedTimeSecs' | 'correctedTimeSecs'>,
-  winnerCtSecs: number,
-): number | null {
-  if (r.rank === null || r.tcc == null || r.tcc <= 0 || r.elapsedTimeSecs == null || r.correctedTimeSecs == null) return null;
-  if (r.correctedTimeSecs <= winnerCtSecs) return null;
-  const courseEt = r.courseElapsedTimeSecs ?? r.elapsedTimeSecs;
-  if (courseEt <= 0) return null;
-  const needed = (winnerCtSecs / r.tcc) * (r.elapsedTimeSecs / courseEt);
-  // The epsilon keeps float noise just under a whole second from losing it.
-  return Math.max(0, Math.floor(r.elapsedTimeSecs - needed + 1e-6));
-}
-
-/**
- * Rating to win (Sailwave's BCR): the rating that would have tied the winner
- * on this boat's elapsed time, `CT_winner ÷ ET`, over the full course for a
- * boat on fewer laps. The winner's is its own rating. Null for a boat out of
- * the ranking.
- */
-export function ratingToWin(
-  r: Pick<RaceResultData, 'rank' | 'tcc' | 'elapsedTimeSecs' | 'courseElapsedTimeSecs' | 'correctedTimeSecs'>,
-  winnerCtSecs: number,
-): number | null {
-  if (r.rank === null || r.tcc == null || r.elapsedTimeSecs == null || r.correctedTimeSecs == null) return null;
-  if (r.correctedTimeSecs <= winnerCtSecs) return r.tcc;
-  const courseEt = r.courseElapsedTimeSecs ?? r.elapsedTimeSecs;
-  return courseEt > 0 ? winnerCtSecs / courseEt : null;
-}
-
-/** Rating to win as the rating column prints the boat's rating: a PY or YTC
- *  fleet as the whole yardstick number (1000 ÷ the factor), anything else to
- *  the decimals its rating column uses. */
-export function ratingToWinText(
-  r: Pick<RaceResultData, 'rank' | 'tcc' | 'yardstickNumber' | 'elapsedTimeSecs' | 'courseElapsedTimeSecs' | 'correctedTimeSecs'>,
-  winnerCtSecs: number,
-  opts: { decimals: number },
-): string {
-  const factor = ratingToWin(r, winnerCtSecs);
-  if (factor == null) return '';
-  if (r.yardstickNumber != null) {
-    return factor === r.tcc ? formatRatingValue(r.yardstickNumber, 'py') : String(Math.round(1000 / factor));
-  }
-  return factor.toFixed(opts.decimals);
-}
-
-/** Speed over the course in knots: the course length over the elapsed time.
- *  A boat on fewer laps sailed that share of the course, which comes to the
- *  course length over its time scaled up to the full course. */
-export function speedKn(
-  r: Pick<RaceResultData, 'elapsedTimeSecs' | 'courseElapsedTimeSecs'>,
-  distanceNm: number | undefined,
-): number | null {
-  const et = r.courseElapsedTimeSecs ?? r.elapsedTimeSecs;
-  return distanceNm != null && distanceNm > 0 && et != null && et > 0 ? distanceNm / (et / 3600) : null;
-}
-
-/** A boat's corrected time behind the winner, always as h:mm:ss — the gaps
- *  are mostly minutes, and "0:03:12" reads as a time where "3:12" might not.
- *  A fraction is kept to the millisecond, the finest unit a race is timed in,
- *  which also drops the float noise the subtraction leaves. */
-export function formatTimeBehind(totalSeconds: number): string {
-  const ms = Math.round(totalSeconds * 1000);
-  const whole = Math.floor(ms / 1000);
-  const frac = ms % 1000;
-  const h = Math.floor(whole / 3600);
-  const m = Math.floor((whole % 3600) / 60);
-  const s = whole % 60;
-  const fracText = frac > 0 ? `.${String(frac).padStart(3, '0').replace(/0+$/, '')}` : '';
-  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${fracText}`;
-}
-
-/** A score cell's code: its result code, or for a race the boat sailed in
- *  another fleet, a dash in its place. */
-export function cellCode(score: Pick<RaceScoreData, 'resultCode' | 'isNotInFleet'>): ResultCode | null {
-  return score.isNotInFleet ? '—' : score.resultCode;
-}
-
-/** A not-in-fleet cell's tooltip, and the sentence under a table that has
- *  one. */
-export const NOT_IN_FLEET_TITLE = 'Did not race in this fleet';
-export const NOT_IN_FLEET_LEGEND =
-  '— did not race in this fleet: the boat sailed the race, in another of its fleets, and scores it here as not sailed.';
-
 function renderScoreText(
   points: number,
   resultCode: ResultCode | null,
@@ -3077,32 +2933,6 @@ function renderScoreText(
   penaltyInPoints?: boolean,
 ): string {
   return esc(scoreDisplayText(points, resultCode, penaltyCode, penaltyOverride, isDiscard, isRedress, penaltyLabel, penaltyInPoints));
-}
-
-/** A score cell's text as a results page prints it ("(4.0 DNF)", "RDG(3.5)"),
- *  unescaped: what the published results API serves as the cell's `display`,
- *  so an app shows exactly what the page shows. */
-export function scoreDisplayText(
-  points: number,
-  resultCode: ResultCode | null,
-  penaltyCode: PenaltyCode | null,
-  penaltyOverride: number | null,
-  isDiscard: boolean,
-  isRedress: boolean,
-  penaltyLabel?: string,
-  penaltyInPoints?: boolean,
-): string {
-  let text: string;
-  if (isRedress) {
-    text = `RDG(${formatPoints(points)})`;
-  } else if (resultCode) {
-    text = `${formatPoints(points)} ${resultCode}`;
-  } else if (penaltyCode) {
-    text = `${formatPoints(points)} ${penaltyLabelText(penaltyCode, penaltyOverride, penaltyLabel, penaltyInPoints)}`;
-  } else {
-    text = formatPoints(points);
-  }
-  return isDiscard ? `(${text})` : text;
 }
 
 /**
