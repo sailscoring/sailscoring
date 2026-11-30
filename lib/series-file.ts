@@ -1748,6 +1748,97 @@ function competitorSubdivisionsForWrite(
   return undefined;
 }
 
+/** Series fields a file doesn't set: the caller decides the identity and the
+ *  name (an open makes the name unique, a restore keeps the original), the
+ *  write stamps the times, the workspace keeps its own placement and lineage,
+ *  and the results lifecycle is applied once everything else is written. */
+type SeriesFieldNotFromFile =
+  | 'id' | 'name'
+  | 'createdAt' | 'lastSavedAt' | 'lastModifiedAt'
+  | 'categoryId' | 'archived' | 'asPublished' | 'source' | 'previousSeriesId' | 'displayOrder'
+  | 'version'
+  | 'resultsStatus' | 'finalisedAt';
+
+/** Every other series field, each present — undefined where the file has
+ *  nothing — so spreading it over an existing series clears what the file
+ *  leaves out rather than keeping it. A field added to `Series` fails to
+ *  compile here until it is read from the file or named above. */
+type SeriesSettingsFromFile = {
+  [K in Exclude<keyof Series, SeriesFieldNotFromFile>]: Series[K];
+};
+
+/**
+ * The series a file describes, as every replay writes it: each field the file
+ * carries, its fleet and race references remapped onto the freshly-minted
+ * ids, and the defaults filled in for fields older files lack. Opening,
+ * restoring and updating all spread this, adding only what they decide
+ * themselves.
+ */
+function seriesSettingsFromFile(
+  file: SeriesFile,
+  ids: {
+    fleetIdMap: Map<string, string>;
+    raceIdMap: Map<string, string>;
+    subdivisions: { axes: SubdivisionAxis[] };
+  },
+): SeriesSettingsFromFile {
+  const s = file.series;
+  const { fleetIdMap, raceIdMap, subdivisions } = ids;
+  const points = pointsSystemFields(s);
+  return {
+    venue: s.venue,
+    startDate: s.startDate,
+    endDate: s.endDate,
+    venueLogoUrl: s.venueLogoUrl,
+    eventLogoUrl: s.eventLogoUrl,
+    venueUrl: s.venueUrl ?? '',
+    eventUrl: s.eventUrl ?? '',
+    sponsors: s.sponsors?.length ? s.sponsors : undefined,
+    venuePosition: s.venuePosition,
+    scoringMode: s.scoringMode,
+    defaultStartSequence: remapStartSequence(s.defaultStartSequence, fleetIdMap),
+    discardThresholds: s.discardThresholds,
+    proportionalDiscard: s.proportionalDiscard,
+    countBest: s.countBest,
+    pointsSystem: points.pointsSystem,
+    highPointFormula: points.highPointFormula,
+    pointForComingToStart: points.pointForComingToStart,
+    dnfScoring: s.dnfScoring,
+    excludeDncOnlyCompetitors: s.excludeDncOnlyCompetitors ?? false,
+    scoringCodes: s.scoringCodes ?? [],
+    raceFleetExclusions: remapRaceFleetExclusions(s.raceFleetExclusions, raceIdMap, fleetIdMap),
+    ftpServerId: s.ftpServerId,
+    ftpHost: s.ftpHost,
+    ftpPath: s.ftpPath,
+    ftpPaths: remapFtpPaths(s.ftpPaths, fleetIdMap),
+    ftpPagesExcluded: s.ftpPagesExcluded,
+    publishMode: s.publishMode,
+    ftpLastUploadedAt: s.ftpLastUploadedAt,
+    ftpUploadedVersion: s.ftpUploadedVersion,
+    includeJsonExport: s.includeJsonExport,
+    publishRatingCalculations: s.publishRatingCalculations ?? true,
+    showPerRaceRatingsInSummary: s.showPerRaceRatingsInSummary ?? true,
+    publishingGroups: remapPublishingGroups(s.publishingGroups, fleetIdMap),
+    publishIndividualFleetPages: s.publishIndividualFleetPages ?? true,
+    publishDetail: s.publishDetail ?? 'full',
+    rrsOrgPush: s.rrsOrgPush,
+    prizes: remapPrizes(s.prizes, fleetIdMap),
+    protestTimeLimit: s.protestTimeLimit,
+    officials: s.officials,
+    publishOfficials: s.publishOfficials,
+    publishTrackData: s.publishTrackData,
+    orcScoringOptions: s.orcScoringOptions,
+    seriesNote: s.seriesNote,
+    pageNotes: s.pageNotes,
+    enabledCompetitorFields: s.enabledCompetitorFields,
+    multiPersonFields: s.multiPersonFields?.length ? s.multiPersonFields : undefined,
+    primaryPersonLabel: s.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
+    subdivisionAxes: subdivisions.axes,
+    customFields: s.customFields?.length ? s.customFields : undefined,
+    resultsColumns: s.resultsColumns,
+  };
+}
+
 // ---- Open as new series ----
 
 export async function openSeriesFromFile(
@@ -1799,57 +1890,10 @@ export async function openSeriesFromFile(
   const newSeries: Series = {
     id: newSeriesId,
     name,
-    venue: file.series.venue,
-    startDate: file.series.startDate,
-    endDate: file.series.endDate,
-    venueLogoUrl: file.series.venueLogoUrl,
-    eventLogoUrl: file.series.eventLogoUrl,
-    venueUrl: file.series.venueUrl ?? '',
-    eventUrl: file.series.eventUrl ?? '',
-    ...(file.series.sponsors?.length ? { sponsors: file.series.sponsors } : {}),
-    venuePosition: file.series.venuePosition,
+    ...seriesSettingsFromFile(file, { fleetIdMap, raceIdMap, subdivisions }),
     createdAt: now,
     lastSavedAt: null,
     lastModifiedAt: now,
-    scoringMode: file.series.scoringMode,
-    defaultStartSequence: remapStartSequence(file.series.defaultStartSequence, fleetIdMap),
-    discardThresholds: file.series.discardThresholds,
-    proportionalDiscard: file.series.proportionalDiscard,
-    countBest: file.series.countBest,
-    ...pointsSystemFields(file.series),
-    dnfScoring: file.series.dnfScoring,
-    excludeDncOnlyCompetitors: file.series.excludeDncOnlyCompetitors ?? false,
-    scoringCodes: file.series.scoringCodes ?? [],
-    raceFleetExclusions: remapRaceFleetExclusions(file.series.raceFleetExclusions, raceIdMap, fleetIdMap),
-    ftpServerId: file.series.ftpServerId,
-    ftpHost: file.series.ftpHost,
-    ftpPath: file.series.ftpPath,
-    ftpPaths: remapFtpPaths(file.series.ftpPaths, fleetIdMap),
-    ftpPagesExcluded: file.series.ftpPagesExcluded,
-    publishMode: file.series.publishMode,
-    ftpLastUploadedAt: file.series.ftpLastUploadedAt,
-    ftpUploadedVersion: file.series.ftpUploadedVersion,
-    includeJsonExport: file.series.includeJsonExport,
-    publishRatingCalculations: file.series.publishRatingCalculations ?? true,
-    showPerRaceRatingsInSummary: file.series.showPerRaceRatingsInSummary ?? true,
-    publishingGroups: remapPublishingGroups(file.series.publishingGroups, fleetIdMap),
-    publishIndividualFleetPages: file.series.publishIndividualFleetPages ?? true,
-    publishDetail: file.series.publishDetail ?? 'full',
-    rrsOrgPush: file.series.rrsOrgPush,
-    prizes: remapPrizes(file.series.prizes, fleetIdMap),
-    protestTimeLimit: file.series.protestTimeLimit,
-    officials: file.series.officials,
-    publishOfficials: file.series.publishOfficials,
-    publishTrackData: file.series.publishTrackData,
-    orcScoringOptions: file.series.orcScoringOptions,
-    seriesNote: file.series.seriesNote,
-    pageNotes: file.series.pageNotes,
-    enabledCompetitorFields: file.series.enabledCompetitorFields,
-    ...(file.series.multiPersonFields?.length ? { multiPersonFields: file.series.multiPersonFields } : {}),
-    primaryPersonLabel: file.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
-    subdivisionAxes: subdivisions.axes,
-    ...(file.series.customFields?.length ? { customFields: file.series.customFields } : {}),
-    ...(file.series.resultsColumns ? { resultsColumns: file.series.resultsColumns } : {}),
     categoryId: opts?.categoryId ?? null,
     // Provenance is caller-supplied, not carried in the file: the Sailwave
     // wizard passes 'sailwave'; a .sailscoring open leaves it unset.
@@ -1918,59 +1962,12 @@ export async function restoreSeriesFromFile(
   await repos.seriesRepo.save({
     id: seriesId,
     name: file.series.name,
-    venue: file.series.venue,
-    startDate: file.series.startDate,
-    endDate: file.series.endDate,
-    venueLogoUrl: file.series.venueLogoUrl,
-    eventLogoUrl: file.series.eventLogoUrl,
-    venueUrl: file.series.venueUrl ?? '',
-    eventUrl: file.series.eventUrl ?? '',
-    ...(file.series.sponsors?.length ? { sponsors: file.series.sponsors } : {}),
-    venuePosition: file.series.venuePosition,
+    ...seriesSettingsFromFile(file, { fleetIdMap, raceIdMap, subdivisions }),
     createdAt: now,
     lastSavedAt: null,
     lastModifiedAt: now,
-    scoringMode: file.series.scoringMode,
-    defaultStartSequence: remapStartSequence(file.series.defaultStartSequence, fleetIdMap),
-    discardThresholds: file.series.discardThresholds,
-    proportionalDiscard: file.series.proportionalDiscard,
-    countBest: file.series.countBest,
-    ...pointsSystemFields(file.series),
-    dnfScoring: file.series.dnfScoring,
-    excludeDncOnlyCompetitors: file.series.excludeDncOnlyCompetitors ?? false,
-    scoringCodes: file.series.scoringCodes ?? [],
-    raceFleetExclusions: remapRaceFleetExclusions(file.series.raceFleetExclusions, raceIdMap, fleetIdMap),
-    ftpServerId: file.series.ftpServerId,
-    ftpHost: file.series.ftpHost,
-    ftpPath: file.series.ftpPath,
-    ftpPaths: remapFtpPaths(file.series.ftpPaths, fleetIdMap),
-    ftpPagesExcluded: file.series.ftpPagesExcluded,
-    publishMode: file.series.publishMode,
-    ftpLastUploadedAt: file.series.ftpLastUploadedAt,
-    ftpUploadedVersion: file.series.ftpUploadedVersion,
-    includeJsonExport: file.series.includeJsonExport,
-    publishRatingCalculations: file.series.publishRatingCalculations ?? true,
-    showPerRaceRatingsInSummary: file.series.showPerRaceRatingsInSummary ?? true,
-    publishingGroups: remapPublishingGroups(file.series.publishingGroups, fleetIdMap),
-    publishIndividualFleetPages: file.series.publishIndividualFleetPages ?? true,
-    publishDetail: file.series.publishDetail ?? 'full',
-    rrsOrgPush: file.series.rrsOrgPush,
-    prizes: remapPrizes(file.series.prizes, fleetIdMap),
     resultsStatus: file.series.resultsStatus,
     finalisedAt: file.series.finalisedAt,
-    protestTimeLimit: file.series.protestTimeLimit,
-    officials: file.series.officials,
-    publishOfficials: file.series.publishOfficials,
-    publishTrackData: file.series.publishTrackData,
-    orcScoringOptions: file.series.orcScoringOptions,
-    seriesNote: file.series.seriesNote,
-    pageNotes: file.series.pageNotes,
-    enabledCompetitorFields: file.series.enabledCompetitorFields,
-    ...(file.series.multiPersonFields?.length ? { multiPersonFields: file.series.multiPersonFields } : {}),
-    primaryPersonLabel: file.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
-    subdivisionAxes: subdivisions.axes,
-    ...(file.series.customFields?.length ? { customFields: file.series.customFields } : {}),
-    ...(file.series.resultsColumns ? { resultsColumns: file.series.resultsColumns } : {}),
     categoryId: null,
     archived: true,
   });
@@ -2036,60 +2033,13 @@ async function updateSeriesFromFileInner(
   const updated: Series = {
     ...current,
     name: file.series.name,
-    venue: file.series.venue,
-    startDate: file.series.startDate,
-    endDate: file.series.endDate,
-    venueLogoUrl: file.series.venueLogoUrl,
-    eventLogoUrl: file.series.eventLogoUrl,
-    venueUrl: file.series.venueUrl ?? '',
-    eventUrl: file.series.eventUrl ?? '',
-    // The file is the whole series: a field it leaves out is cleared, never
-    // kept from the series being replaced.
-    sponsors: file.series.sponsors?.length ? file.series.sponsors : undefined,
-    venuePosition: file.series.venuePosition,
+    // The file is the whole series: every field it can set is set, and one
+    // it leaves out is cleared, never kept from the series being replaced.
+    ...seriesSettingsFromFile(file, { fleetIdMap, raceIdMap, subdivisions }),
     lastModifiedAt: now,
-    scoringMode: file.series.scoringMode,
-    defaultStartSequence: remapStartSequence(file.series.defaultStartSequence, fleetIdMap),
-    discardThresholds: file.series.discardThresholds,
-    proportionalDiscard: file.series.proportionalDiscard,
-    countBest: file.series.countBest,
-    ...pointsSystemFields(file.series),
-    dnfScoring: file.series.dnfScoring,
-    excludeDncOnlyCompetitors: file.series.excludeDncOnlyCompetitors ?? false,
-    scoringCodes: file.series.scoringCodes ?? [],
-    raceFleetExclusions: remapRaceFleetExclusions(file.series.raceFleetExclusions, raceIdMap, fleetIdMap),
-    ftpServerId: file.series.ftpServerId,
-    ftpHost: file.series.ftpHost,
-    ftpPath: file.series.ftpPath,
-    ftpPaths: remapFtpPaths(file.series.ftpPaths, fleetIdMap),
-    ftpPagesExcluded: file.series.ftpPagesExcluded,
-    publishMode: file.series.publishMode,
-    ftpLastUploadedAt: file.series.ftpLastUploadedAt,
-    ftpUploadedVersion: file.series.ftpUploadedVersion,
-    includeJsonExport: file.series.includeJsonExport,
-    publishRatingCalculations: file.series.publishRatingCalculations ?? true,
-    showPerRaceRatingsInSummary: file.series.showPerRaceRatingsInSummary ?? true,
-    publishingGroups: remapPublishingGroups(file.series.publishingGroups, fleetIdMap),
-    publishIndividualFleetPages: file.series.publishIndividualFleetPages ?? true,
-    publishDetail: file.series.publishDetail ?? 'full',
-    rrsOrgPush: file.series.rrsOrgPush,
-    prizes: remapPrizes(file.series.prizes, fleetIdMap),
     // Provisional for the replay, whatever the file says: see the end.
     resultsStatus: undefined,
     finalisedAt: undefined,
-    protestTimeLimit: file.series.protestTimeLimit,
-    officials: file.series.officials,
-    publishOfficials: file.series.publishOfficials,
-    publishTrackData: file.series.publishTrackData,
-    orcScoringOptions: file.series.orcScoringOptions,
-    seriesNote: file.series.seriesNote,
-    pageNotes: file.series.pageNotes,
-    enabledCompetitorFields: file.series.enabledCompetitorFields,
-    multiPersonFields: file.series.multiPersonFields?.length ? file.series.multiPersonFields : undefined,
-    primaryPersonLabel: file.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL,
-    subdivisionAxes: subdivisions.axes,
-    customFields: file.series.customFields?.length ? file.series.customFields : undefined,
-    resultsColumns: file.series.resultsColumns,
   };
   await repos.seriesRepo.save(updated);
 
