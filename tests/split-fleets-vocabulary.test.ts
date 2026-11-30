@@ -26,6 +26,7 @@ const ROOT = join(__dirname, '..');
 const SURFACES = [
   'app/series/[id]/split-fleets/page.tsx',
   'app/series/[id]/split-fleets/place-entry.tsx',
+  'lib/split-fleets-page.ts',
   'components/split-fleet-si.tsx',
   'components/split-fleet-standings.tsx',
   'components/split-fleet-stage-settings.tsx',
