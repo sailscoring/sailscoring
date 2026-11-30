@@ -1,4 +1,4 @@
-import type { CustomField, ResultsColumn, FinishTrackData, ResultCode, PenaltyCode, CompetitorFieldKey, MultiPersonFieldKey, OrcCertData, OrcCourseLeg, OrcRaceCalc, OrcScoringOptionCatalog, PrimaryPersonLabel, RaceConditions, RaceDiscardPolicy, RaceOfficial, RaceStartCourse, SeriesSponsor, SubdivisionAxis } from './types';
+import type { Competitor, CustomField, ResultsColumn, FinishTrackData, ResultCode, PenaltyCode, CompetitorFieldKey, MultiPersonFieldKey, OrcCertData, OrcCourseLeg, OrcRaceCalc, OrcScoringOptionCatalog, PrimaryPersonLabel, RaceConditions, RaceDiscardPolicy, RaceOfficial, RaceStartCourse, SeriesSponsor, SubdivisionAxis } from './types';
 import type { HighPointScoring } from './high-point';
 import { buildOrcMix, type OrcMix } from './orc-mix';
 import type { ScoringCodeNote } from './scoring-codes-text';
@@ -319,41 +319,52 @@ export interface EchoHeaderData {
   minFinishers?: number;
 }
 
-export interface RaceResultData {
+/** The competitor's own fields a results page can print, as the competitor
+ *  stores them: what the page is assembled from. A caller with nothing to say
+ *  about clubs, gender or age may leave them out. */
+export type ResultsCompetitor = Pick<
+  Competitor,
+  | 'sailNumber' | 'bowNumber' | 'entryNumber' | 'tallyNumber' | 'boatName' | 'boatClass'
+  | 'names' | 'owners' | 'helms' | 'crewNames' | 'nationality' | 'worldSailingId'
+  | 'subdivisions' | 'customFields'
+> & Partial<Pick<Competitor, 'clubs' | 'gender' | 'age'>>;
+
+/** What a results page reads off a boat's ratings: its static ratings, and
+ *  the numbers of the certificates they came from. */
+export type ResultsCompetitorRatings = Pick<
+  Competitor,
+  'ircTcc' | 'vprsTcc' | 'fixedTcf' | 'pyNumber' | 'ytcNumber' | 'orcCert'
+> & {
+  ircCert?: { certNumber?: string };
+  ircSecondaryCert?: { certNumber?: string };
+};
+
+/** The competitor a row of a standings or race table is: the competitor's
+ *  fields, with its people under the columns they print in. */
+export interface ResultsRowCompetitor extends Pick<
+  Competitor,
+  | 'sailNumber' | 'bowNumber' | 'entryNumber' | 'tallyNumber' | 'boatName' | 'boatClass'
+  | 'crewNames' | 'nationality' | 'worldSailingId' | 'subdivisions' | 'customFields'
+> {
   /** The competitor this row is. Never rendered: the published results API
    *  derives each competitor's public id from it. */
   competitorId?: string;
-  sailNumber: string;
-  /** Bow number, when the boat carries one distinct from its sail number. */
-  bowNumber?: string;
-  /** The OA's registration number for the entry. */
-  entryNumber?: string;
-  /** The safety tally token issued at registration. */
-  tallyNumber?: string;
-  boatName?: string;
-  boatClass?: string;
   /** Primary person(s) — labelled per `SeriesResultsData.primaryPersonLabel`. */
   helm: string[];
   /** Owner(s) when recorded separately from the primary (helm-primary series). */
   owner?: string[];
   /** Helm(s) when recorded separately from the primary (owner-primary series). */
   helmRole?: string[];
-  crewNames?: string[];
   /** The clubs the entry is affiliated to, primary first; all of them are
    *  published, stacked as a role column's people are. */
   clubs?: string[];
-  /** 3-letter national-letters code (RRS Appendix G / IOC). */
-  nationality?: string;
-  /** World Sailing Sailor ID, linked to the sailor's biography. */
-  worldSailingId?: string;
-  /** Per-axis subdivision values, keyed by `SubdivisionAxis.id`. */
-  subdivisions?: Record<string, string>;
-  /** Custom field values, keyed by `CustomField.id`. */
-  customFields?: Record<string, string>;
   /** Competitor gender, rendered as the raw "M"/"F" code. */
   gender?: 'M' | 'F' | '';
   /** Competitor age in years. */
   age?: number;
+}
+
+export interface RaceResultData extends ResultsRowCompetitor {
   place: number | null;   // internal sort key for display order; null for coded finishes
   rank: number | null;    // within-fleet finish rank; null for coded finishes
   points: number;
@@ -453,43 +464,8 @@ export interface EchoCellData {
   isFinisher: boolean;
 }
 
-export interface StandingRowData {
+export interface StandingRowData extends ResultsRowCompetitor {
   rank: number;
-  /** The competitor this row is. Never rendered: the published results API
-   *  derives each competitor's public id from it. */
-  competitorId?: string;
-  sailNumber: string;
-  /** Bow number, when the boat carries one distinct from its sail number. */
-  bowNumber?: string;
-  /** The OA's registration number for the entry. */
-  entryNumber?: string;
-  /** The safety tally token issued at registration. */
-  tallyNumber?: string;
-  boatName?: string;
-  boatClass?: string;
-  /** Primary person(s) — labelled per `SeriesResultsData.primaryPersonLabel`. */
-  helm: string[];
-  /** Owner(s) when recorded separately (helm-primary series). */
-  owner?: string[];
-  /** Helm(s) when recorded separately (owner-primary series). */
-  helmRole?: string[];
-  crewNames?: string[];
-  /** The clubs the entry is affiliated to, primary first; all of them are
-   *  published, stacked as a role column's people are. */
-  clubs?: string[];
-  /** 3-letter national-letters code (RRS Appendix G / IOC). */
-  nationality?: string;
-  /** World Sailing Sailor ID, linked to the sailor's biography. */
-  worldSailingId?: string;
-  /** Per-axis subdivision values for the prize-giving columns, keyed by
-   *  `SubdivisionAxis.id`. */
-  subdivisions?: Record<string, string>;
-  /** Custom field values, keyed by `CustomField.id`. */
-  customFields?: Record<string, string>;
-  /** Competitor gender, rendered as the raw "M"/"F" code. */
-  gender?: 'M' | 'F' | '';
-  /** Competitor age in years. */
-  age?: number;
   /** Initial rating for NHC/ECHO competitors (TCF or H). Rendered in the
    *  seed-rating column when the summary surfaces per-race ratings. */
   seedRating?: number;
@@ -611,7 +587,7 @@ export function assembleSeriesResultsData(
   races: Array<{ id: string; raceNumber: number; order?: number; name?: string | null; date: string; discardPolicy?: RaceDiscardPolicy; pointsMultiplier?: number; conditions?: RaceConditions; officials?: RaceOfficial[] }>,
   standings: Array<{
     rank: number;
-    competitor: { id: string; sailNumber: string; bowNumber?: string; entryNumber?: string; tallyNumber?: string; boatName?: string; boatClass?: string; names: string[]; owners?: string[]; helms?: string[]; crewNames?: string[]; clubs?: string[]; nationality?: string; worldSailingId?: string; subdivisions?: Record<string, string>; customFields?: Record<string, string>; gender?: 'M' | 'F' | ''; age?: number | null };
+    competitor: { id: string } & ResultsCompetitor;
     racePoints: number[];
     raceCodes: (ResultCode | null)[];
     racePenaltyCodes?: (PenaltyCode | null)[];
@@ -627,7 +603,7 @@ export function assembleSeriesResultsData(
     raceNotInFleet?: boolean[];
   }>,
   raceScoresByRaceId: Map<string, Map<string, { points: number; place: number | null; rank: number | null; resultCode: ResultCode | null; penaltyCode?: PenaltyCode | null; penaltyOverride?: number | null; penaltyInPoints?: boolean; penaltyLabel?: string; finishTime?: string | null; elapsedSecs?: number | null; trackData?: FinishTrackData | null; tcfApplied?: number | null; tccOverride?: boolean; certificate?: 'secondary'; newTcf?: number | null; elapsedTime?: number | null; courseElapsedTime?: number; laps?: number; correctedTime?: number | null; orc?: OrcRaceCalc; nhc?: { fairTcf: number; compScore: number; isExtreme: boolean; extremeDirection?: 'fast' | 'slow'; alphaApplied: number; provisionalTcf: number; adjustment: number }; echo?: { ctRatio: number; fairTcf: number; adjustment: number; alphaApplied: number } }>>,
-  competitorsById: Map<string, { sailNumber: string; bowNumber?: string; entryNumber?: string; tallyNumber?: string; boatName?: string; boatClass?: string; names: string[]; owners?: string[]; helms?: string[]; crewNames?: string[]; clubs?: string[]; nationality?: string; worldSailingId?: string; subdivisions?: Record<string, string>; customFields?: Record<string, string>; gender?: 'M' | 'F' | ''; age?: number | null; ircTcc?: number; vprsTcc?: number; fixedTcf?: number; pyNumber?: number; ytcNumber?: number; orcCert?: OrcCertData; ircCert?: { certNumber?: string }; ircSecondaryCert?: { certNumber?: string } }>,
+  competitorsById: Map<string, ResultsCompetitor & ResultsCompetitorRatings>,
   enabledCompetitorFields: CompetitorFieldKey[],
   generatedAt: Date,
   fleetName?: string,

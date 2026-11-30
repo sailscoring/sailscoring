@@ -80,7 +80,7 @@ import type {
   StandingRowData,
   RaceScoreData,
 } from './results-view';
-import { gridToken } from './results-view';
+import { gridToken, type ResultsCompetitor } from './results-view';
 
 /** Why a progressive rating update was held back. The threshold is the
  *  fleet's own MinFin, which need not be the default — a fleet scored with
@@ -910,28 +910,10 @@ export type CompetitorListPageChrome = DocumentChrome;
 /** One entry on the competitor list. Deliberately the competitor's own fields
  *  and nothing derived from racing — this page exists to be published before
  *  race one, when no result exists to derive anything from. */
-export interface CompetitorListRow {
+export interface CompetitorListRow extends ResultsCompetitor {
   /** The competitor this row is. Never rendered: the published results API
    *  derives each competitor's public id from it. */
   competitorId?: string;
-  sailNumber: string;
-  bowNumber?: string;
-  entryNumber?: string;
-  tallyNumber?: string;
-  boatName?: string;
-  boatClass?: string;
-  /** Primary person(s), labelled per `primaryPersonLabel`. */
-  names: string[];
-  owners?: string[];
-  helms?: string[];
-  crewNames?: string[];
-  clubs?: string[];
-  nationality?: string;
-  worldSailingId?: string;
-  subdivisions?: Record<string, string>;
-  customFields?: Record<string, string>;
-  gender?: 'M' | 'F' | '';
-  age?: number | null;
   /** Names of every fleet the boat is entered in, joined for display. Read
    *  only on an ungrouped page: a page tabled by class says it in the rating
    *  columns instead. */
