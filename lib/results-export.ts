@@ -13,6 +13,7 @@ import {
   discardRuleOf,
   getDiscardCount,
   subSeriesDiscardsOf,
+  type FleetStandingsResult,
   type TodCorrectionContext,
 } from './scoring';
 import { seriesCodeTable } from './scoring-codes';
@@ -641,6 +642,32 @@ async function buildCompetitorListFile(
  * This is a publishing decision, not a data one: the race stays in the
  * series, on the Races tab and in a saved `.sailscoring` file.
  */
+/**
+ * Every competitor's whole-series placing in a series as its pages are built:
+ * the races sailed so far, scored as the series' settings say. `standings`
+ * passes the scoring a caller has already done.
+ */
+function placingsOfSnapshot(
+  snapshot: SeriesSnapshot,
+  standings: Pick<FleetStandingsResult, 'fleetStandings'> = scoreSeriesSnapshot(snapshot),
+): PublishedPlacing[] {
+  return placingsOf(standings, {
+    hasRaces: snapshot.races.length > 0,
+    multiFleet: snapshot.fleets.length > 1,
+  });
+}
+
+/** The placings a publish of the series would capture now, without building
+ *  its pages — for capturing them for publications made before placings
+ *  were. Null when the series doesn't exist. */
+export async function currentPlacings(
+  repos: ExportRepos,
+  seriesId: string,
+): Promise<PublishedPlacing[] | null> {
+  const snapshot = dropUnsailedRaces(await loadSeriesSnapshot(repos, seriesId));
+  return snapshot ? placingsOfSnapshot(snapshot) : null;
+}
+
 function dropUnsailedRaces(snapshot: SeriesSnapshot | null): SeriesSnapshot | null {
   if (!snapshot) return null;
   const hasBoatRow = new Set(snapshot.finishes.map((f) => f.raceId));
@@ -909,10 +936,7 @@ export async function buildFleetHtmlFiles(
       : [];
     // Nothing scored yet, so no export either: just who sails in which fleet.
     const placings = opts?.includePlacings
-      ? placingsOf(scoreSeriesSnapshot(snapshot), {
-          hasRaces: !noRacesSailed,
-          multiFleet: snapshot.fleets.length > 1,
-        })
+      ? placingsOfSnapshot(snapshot)
       : undefined;
     if (noRacesSailed) {
       return {
@@ -1770,10 +1794,7 @@ export async function buildFleetHtmlFiles(
         summary,
         ...(opts?.includePlacings
           ? {
-              placings: placingsOf(
-                { fleetStandings: fleetResults },
-                { hasRaces: !noRacesSailed, multiFleet: snapshot.fleets.length > 1 },
-              ),
+              placings: placingsOfSnapshot(snapshot, { fleetStandings: fleetResults }),
             }
           : {}),
         ...(publicExportJson ? { exportJson: publicExportJson } : {}),

@@ -54,6 +54,9 @@ from?", start here.
 | `pnpm published-views` | Operator pass: write the published results API's view (ADR-015) for publications made before it, from an archive's tables or a series unchanged since publishing; report only without `--apply`, `--workspace` to narrow; `--apply` refuses without `COMPETITOR_ID_KEY` and `NEXT_PUBLIC_APP_URL` (uses `.env.local`) | Yes |
 | `pnpm published-views:test` | Same, but against the local container | Yes — run `pnpm db:up` first |
 | `pnpm published-views:prod` | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon) |
+| `pnpm published-placings` | Operator pass: capture the placings of publications made before placings were captured, which the public ranking, competitor timelines and competitor index read; from the live series, flagging any edited since publishing; report only without `--apply`, `--workspace` to narrow (uses `.env.local`) | Yes |
+| `pnpm published-placings:test` | Same, but against the local container | Yes — run `pnpm db:up` first |
+| `pnpm published-placings:prod` | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon) |
 | `pnpm redirects`         | Admin CLI: list/add/remove public-URL redirects (ADR-011; uses `.env.local`) | Yes |
 | `pnpm redirects:test`    | Same, but against the local container                | Yes — run `pnpm db:up` first   |
 | `pnpm redirects:prod`    | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon) |
