@@ -5,6 +5,7 @@ import { getDb } from './db/client';
 import * as schema from './db/schema';
 import { listedInDirectory, parseOrgMetadata, type OrgMetadata } from './features';
 import { purgePublishedCache } from './published-cache';
+import type { PublishedPlacing } from './published-placings';
 import { humanizeSlug, kebab } from './publishing';
 import type { PublishedCategory } from './published-category';
 import { publicationPath, seasonLikeSlug } from './published-tree';
@@ -1187,27 +1188,21 @@ export async function deletePublished(id: string): Promise<void> {
   if (row) await purgePublishedCache(row.workspaceId);
 }
 
-/** Insert or overwrite a publication, keyed by `id`. */
-export async function savePublished(p: PublishedSeries): Promise<void> {
-  await getDb()
-    .insert(schema.publishedSeries)
-    .values({
-      id: p.id,
-      workspaceId: p.workspaceId,
-      seriesId: p.seriesId,
-      slug: p.slug,
-      pages: p.pages,
-      dataSubPath: p.dataSubPath ?? null,
-      dataBlobUrl: p.dataBlobUrl ?? null,
-      contentHash: p.contentHash,
-      publishedAt: new Date(p.publishedAt),
-      publishedVersion: p.publishedVersion,
-      summary: p.summary ?? null,
-      apiView: p.apiView ?? false,
-    })
-    .onConflictDoUpdate({
-      target: schema.publishedSeries.id,
-      set: {
+/** Insert or overwrite a publication, keyed by `id`. `placings`, when
+ *  given, replace the publication's placings in the same transaction, so a
+ *  publication never stands without the placings it was published with:
+ *  were they written after the row, a failure between the two would leave
+ *  the gap for good, since a retry finds the content unchanged and stops. */
+export async function savePublished(
+  p: PublishedSeries,
+  placings?: readonly PublishedPlacing[],
+): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    await tx
+      .insert(schema.publishedSeries)
+      .values({
+        id: p.id,
+        workspaceId: p.workspaceId,
         seriesId: p.seriesId,
         slug: p.slug,
         pages: p.pages,
@@ -1218,7 +1213,67 @@ export async function savePublished(p: PublishedSeries): Promise<void> {
         publishedVersion: p.publishedVersion,
         summary: p.summary ?? null,
         apiView: p.apiView ?? false,
-      },
-    });
+      })
+      .onConflictDoUpdate({
+        target: schema.publishedSeries.id,
+        set: {
+          seriesId: p.seriesId,
+          slug: p.slug,
+          pages: p.pages,
+          dataSubPath: p.dataSubPath ?? null,
+          dataBlobUrl: p.dataBlobUrl ?? null,
+          contentHash: p.contentHash,
+          publishedAt: new Date(p.publishedAt),
+          publishedVersion: p.publishedVersion,
+          summary: p.summary ?? null,
+          apiView: p.apiView ?? false,
+        },
+      });
+    if (placings) {
+      await tx
+        .delete(schema.publishedPlacings)
+        .where(eq(schema.publishedPlacings.publicationId, p.id));
+      // Batched: a large regatta has hundreds of rows, and one insert's
+      // parameters are capped.
+      for (let i = 0; i < placings.length; i += PLACINGS_BATCH) {
+        await tx.insert(schema.publishedPlacings).values(
+          placings.slice(i, i + PLACINGS_BATCH).map((pl) => ({
+            publicationId: p.id,
+            workspaceId: p.workspaceId,
+            ...pl,
+          })),
+        );
+      }
+    }
+  });
   await purgePublishedCache(p.workspaceId);
 }
+
+const PLACINGS_BATCH = 500;
+
+type PlacingRow = typeof schema.publishedPlacings.$inferSelect;
+
+function rowToPlacing(r: PlacingRow): PublishedPlacing {
+  return {
+    competitorId: r.competitorId,
+    fleetName: r.fleetName,
+    rank: r.rank,
+    fleetSize: r.fleetSize,
+    multiFleet: r.multiFleet,
+    sailNumber: r.sailNumber,
+    names: r.names,
+    clubs: r.clubs,
+    nationality: r.nationality,
+    age: r.age,
+  };
+}
+
+/** One publication's placings as published. */
+export async function getPublishedPlacings(publicationId: string): Promise<PublishedPlacing[]> {
+  const rows = await getDb()
+    .select()
+    .from(schema.publishedPlacings)
+    .where(eq(schema.publishedPlacings.publicationId, publicationId));
+  return rows.map(rowToPlacing);
+}
+

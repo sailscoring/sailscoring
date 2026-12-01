@@ -20,6 +20,7 @@ import {
   getPublishedById,
   getPublishedBySeries,
   getPublishedGroupByWorkspaceSlug,
+  getPublishedPlacings,
   getPublishedSeasonTree,
   getSeriesName,
   listPublishedForWorkspace,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/published-repository';
 import { seasonLikeSlug, sharedFolderSegment } from '@/lib/published-tree';
 import { groupApplies, producesPage, resolvePublishingGroups } from '@/lib/publishing-groups';
+import { coverageOf, followPages, groupCoverage } from '@/lib/published-placings';
 import { CHAMPIONSHIP_PAGE, RACE_RESULTS_PAGE, SCORING_NOTES_PAGE } from '@/lib/publish-pages';
 import { isAuxiliaryPage } from '@/lib/published-index';
 import { readCourseBackground } from '@/lib/course-cards/backgrounds-server';
@@ -395,6 +397,7 @@ export async function publishSeries(
         includeSchedule: workspace.features.includes('schedule-page'),
         includeTrackData: workspace.features.includes('racesense-import'),
         includePageNotes: workspace.features.includes('page-notes'),
+        includePlacings: true,
         ...hrefs,
         dataPath,
         generatedAt,
@@ -787,7 +790,21 @@ export async function publishSeries(
     publishedAt: published.publishedAt,
   });
 
-  await savePublished(published);
+  // Where each competitor placed, for the public ranking and competitor
+  // pages. They follow the pages a fleet at a time, as the view above does: a
+  // fleet whose page this publish built takes its placings from this build,
+  // one whose live page was left unticked keeps what it had, and one with no
+  // live page has none — so a fleet still being worked on never reaches the
+  // ranking ahead of its page.
+  const groups = groupCoverage(series.publishingGroups, fleetRows);
+  const placings = followPages(
+    existing ? await getPublishedPlacings(existing.id) : [],
+    build.placings ?? [],
+    coverageOf(toBuild, groups),
+    coverageOf(pages, groups),
+  );
+
+  await savePublished(published, placings);
 
   // File the publication under its season and name its event folder
   // (ADR-011), both pinned at first publish. The season pin is what groups a
@@ -1081,9 +1098,23 @@ export async function retractPage(
     });
   }
 
+  const remainingPages = published.pages.filter((p) => p.subPath !== subPath);
+  // A fleet whose standings only this page showed leaves the public ranking
+  // and competitor pages with it.
+  const repos = createRepos({ workspaceId: workspace.workspaceId });
+  const [series, fleetRows] = await Promise.all([
+    repos.series.get(seriesId),
+    repos.fleets.listBySeries(seriesId),
+  ]);
+  const placings = followPages(
+    await getPublishedPlacings(published.id),
+    [],
+    new Set(),
+    coverageOf(remainingPages, groupCoverage(series?.publishingGroups, fleetRows)),
+  );
   await savePublished({
     ...published,
-    pages: published.pages.filter((p) => p.subPath !== subPath),
+    pages: remainingPages,
     // The content hash is invalidated, and deliberately not by recomputing it
     // over what remains. Publishing this page again can land on exactly the
     // hash the publication carried before the retraction — the same pages
@@ -1092,7 +1123,7 @@ export async function retractPage(
     // while the dialog reported success. A hash shaped like nothing a publish
     // computes cannot collide with one.
     contentHash: `retracted:${subPath}:${published.contentHash}`,
-  });
+  }, placings);
   // Unreferenced now. Best-effort, as on publish: a failed delete leaks a blob
   // but never serves a page the publication no longer lists.
   await deletePublishedHtml(page.blobUrl);
@@ -1100,7 +1131,7 @@ export async function retractPage(
   // The row already says the page is gone, so a failure here is logged
   // rather than reported as a failed retraction; the next publish of the
   // series prunes the view again.
-  const remaining = published.pages.filter((p) => p.subPath !== subPath);
+  const remaining = remainingPages;
   try {
     await writePublishedView({
       publicationId: published.id,

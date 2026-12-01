@@ -627,7 +627,11 @@ async function publishArchiveSeries(
     }),
     publishedAt: published.publishedAt,
   });
-  await savePublished(published);
+  // No placings: the stored results are the published record, and the
+  // public ranking and competitor pages read them there. Cleared rather than
+  // left alone, so a live series converted to an archive keeps none of the
+  // placings its live publishes captured.
+  await savePublished(published, []);
 
   // Best-effort sweep of the previous publication's blobs.
   if (existing) {

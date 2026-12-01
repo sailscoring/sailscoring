@@ -1262,6 +1262,52 @@ export const publishedSeries = pgTable(
 );
 
 /**
+ * Where each competitor of a publication placed, as published: the series'
+ * whole-series standings and the competitor fields the public ranking ladder,
+ * competitor timelines and competitor index show, captured when the series is
+ * published. Those pages read these rows rather than scoring the live series,
+ * so they show what the scorer published and change only when something is
+ * published (or an identity changes) — never with an edit in between.
+ *
+ * One row per competitor per fleet standings they appear in. The rows follow
+ * the pages a fleet at a time: a publish replaces the fleets whose pages it
+ * built, keeps those whose live pages it left alone, and drops fleets left
+ * with no live page. `competitor_id` is deliberately not a foreign key: the
+ * row is the published record, and outlives an edit to the live competitor.
+ * As-published series (ADR-010) are not captured here; their stored results
+ * already are the published record.
+ */
+export const publishedPlacings = pgTable(
+  'published_placings',
+  {
+    publicationId: uuid('publication_id')
+      .notNull()
+      .references(() => publishedSeries.id, { onDelete: 'cascade' }),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    competitorId: uuid('competitor_id').notNull(),
+    fleetName: text('fleet_name').notNull(),
+    // Null when the series had no race sailed: everyone is unplaced.
+    rank: integer('rank'),
+    fleetSize: integer('fleet_size'),
+    // Whether the series was scored as more than one fleet, so a placing
+    // names its fleet only where the series name doesn't already say it.
+    multiFleet: boolean('multi_fleet').notNull().default(false),
+    sailNumber: text('sail_number').notNull().default(''),
+    names: text('names').array().notNull(),
+    clubs: text('clubs').array().notNull(),
+    nationality: text('nationality'),
+    age: integer('age'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.publicationId, table.competitorId, table.fleetName] }),
+    index('published_placings_competitor_idx').on(table.competitorId),
+    index('published_placings_workspace_idx').on(table.workspaceId),
+  ],
+);
+
+/**
  * Workspace seasons (ADR-011). Seasons mostly *derive* — a season-like
  * published slug is its own season, otherwise the series start year — so this
  * table holds only what derivation can't: seasons defined before anything is

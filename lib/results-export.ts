@@ -17,6 +17,7 @@ import {
 } from './scoring';
 import { seriesCodeTable } from './scoring-codes';
 import { scoreSeriesSnapshot, scoreSubSeriesSnapshot } from './scoring-series';
+import { placingsOf, type PublishedPlacing } from './published-placings';
 import { scoringCodeNotes } from './scoring-codes-text';
 import { discardCaption, subSeriesDiscardsNote } from './discard-rules';
 import { highPointRaceCaption, pointsSystemNote } from './high-point';
@@ -191,6 +192,10 @@ export interface FleetHtmlBuild {
   /** What the publication holds, counted from the snapshot the pages were
    *  built from — stored with it for the public indexes. */
   summary?: PublicationSummary;
+  /** Every competitor's whole-series placing, from the standings these
+   *  pages were built from — what the public ranking and competitor pages
+   *  read once the series is published. Only built when asked for. */
+  placings?: PublishedPlacing[];
   /** Races a fleet can't score under the ORC option they resolved to — the
    *  start carries no course to correct over, so nobody in them is scored.
    *  A download says so on the page; publishing refuses. Absent on the
@@ -723,7 +728,10 @@ export async function buildFleetHtmlFiles(
   // of. Now, by default; a rebuild of an existing publication passes the
   // time of the publish it is re-rendering, so old results are not restamped
   // as fresh.
+  // `includePlacings` returns every competitor's placing with the pages, for
+  // the publish handler to store (`published_placings`).
   opts?: {
+    includePlacings?: boolean;
     includePrizes?: boolean;
     includeEntryList?: boolean;
     includeTrackData?: boolean;
@@ -900,7 +908,19 @@ export async function buildFleetHtmlFiles(
       ? [await buildCompetitorListFile(snapshot, seriesIndexUrl, generatedAt, opts?.includePageNotes)]
       : [];
     // Nothing scored yet, so no export either: just who sails in which fleet.
-    if (noRacesSailed) return { files: [assignmentsFile, ...entryListFiles, ...scheduleFiles], summary };
+    const placings = opts?.includePlacings
+      ? placingsOf(scoreSeriesSnapshot(snapshot), {
+          hasRaces: !noRacesSailed,
+          multiFleet: snapshot.fleets.length > 1,
+        })
+      : undefined;
+    if (noRacesSailed) {
+      return {
+        files: [assignmentsFile, ...entryListFiles, ...scheduleFiles],
+        summary,
+        ...(placings ? { placings } : {}),
+      };
+    }
     // Null while no stage race has sheet rows — the championship page then
     // has nothing to link to either.
     const raceResultsHtml = renderSplitFleetRaceResultsPage(input, {
@@ -908,7 +928,7 @@ export async function buildFleetHtmlFiles(
       ...splitNote(RACE_RESULTS_PAGE),
     });
     const primaryLabel = snapshot.series.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL;
-    return { summary, files: [
+    return { summary, ...(placings ? { placings } : {}), files: [
       {
         fleetName: CHAMPIONSHIP_PAGE,
         isDefault: true,
@@ -1748,6 +1768,14 @@ export async function buildFleetHtmlFiles(
     ? {
         files: results,
         summary,
+        ...(opts?.includePlacings
+          ? {
+              placings: placingsOf(
+                { fleetStandings: fleetResults },
+                { hasRaces: !noRacesSailed, multiFleet: snapshot.fleets.length > 1 },
+              ),
+            }
+          : {}),
         ...(publicExportJson ? { exportJson: publicExportJson } : {}),
         ...(unscorable.length > 0 ? { unscorable } : {}),
       }
