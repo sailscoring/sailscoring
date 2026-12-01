@@ -19,7 +19,7 @@ import {
   retractPublishedPage,
   unpublishSeries,
 } from '@/lib/api-repository';
-import { defaultPageSlug, fleetSubPath, kebab } from '@/lib/publishing';
+import { defaultPageSlug, fleetSubPath, kebab, suggestFolder } from '@/lib/publishing';
 import { sharedFolderSegment } from '@/lib/published-tree';
 import {
   describeGroupMembers,
@@ -229,7 +229,19 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
   // (the current year for an undated series); there is no custom-slug shape,
   // only the tree.
   const [season, setSeason] = useState('');
-  const [folder, setFolder] = useState('');
+  // What the scorer typed in Folder; null until they type, while the field
+  // follows the suggestion: the series name less the chosen season, which the
+  // folder already sits under, so changing the season suggests again. A block
+  // series' folder is a top-level slug of its own, so it keeps the whole name:
+  // there the year is what tells one season's event from another's.
+  const [folderInput, setFolderInput] = useState<string | null>(null);
+  const folder =
+    folderInput ??
+    (status
+      ? hasBlocks
+        ? status.suggestedSlug
+        : suggestFolder(status.suggestedSlug, season)
+      : '');
   // Selected fleet names (the set to publish) and per-fleet editable sub-paths.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [subPaths, setSubPaths] = useState<Record<string, string>>({});
@@ -342,7 +354,7 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
         setStatus(s);
         setSlug(pub?.slug ?? s.suggestedSlug);
         setSeason(s.suggestedSeason);
-        setFolder(s.suggestedSlug);
+        setFolderInput(null);
         setSelected(initSelected);
         setSubPaths(initSubPaths);
         setSinglePath('standings');
@@ -1165,7 +1177,7 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
                   <Input
                     id="publish-folder"
                     value={folder}
-                    onChange={(e) => { setFolder(sanitizeSlug(e.target.value)); setError(null); }}
+                    onChange={(e) => { setFolderInput(sanitizeSlug(e.target.value)); setError(null); }}
                     placeholder="e.g. spring-regatta"
                     autoFocus
                   />

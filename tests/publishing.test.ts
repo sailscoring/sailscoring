@@ -8,6 +8,7 @@ import {
   kebab,
   publicationSubPath,
   publishedBlobKey,
+  suggestFolder,
 } from '@/lib/publishing';
 
 // Pure helpers for the in-app publishing path (ADR-008 Phase 9/10, #153). The
@@ -29,6 +30,43 @@ describe('kebab / deriveSeriesSlug', () => {
 
   it('is deterministic — no random suffix (workspace namespaces it)', () => {
     expect(deriveSeriesSlug('Spring Series')).toBe(deriveSeriesSlug('Spring Series'));
+  });
+});
+
+describe('suggestFolder', () => {
+  it('leaves out the season the folder sits under, wherever it falls', () => {
+    expect(suggestFolder('2026-autumn-league', '2026')).toBe('autumn-league');
+    expect(suggestFolder('autumn-league-2026', '2026')).toBe('autumn-league');
+    expect(suggestFolder('autumn-2026-league', '2026')).toBe('autumn-league');
+  });
+
+  it('leaves out a season spanning two years, or either year alone', () => {
+    expect(suggestFolder('winter-league-2025-26', '2025-26')).toBe('winter-league');
+    expect(suggestFolder('winter-league-2025-2026', '2025-26')).toBe('winter-league');
+    expect(suggestFolder('winter-league-2025', '2025-26')).toBe('winter-league');
+    expect(suggestFolder('winter-league-2026', '2025-26')).toBe('winter-league');
+    expect(suggestFolder('winter-league-2025-26', '2025-2026')).toBe('winter-league');
+  });
+
+  it('reads the year out of a season label with words around it', () => {
+    expect(suggestFolder('summer-series-2026', 'Summer 2026')).toBe('summer-series');
+    expect(suggestFolder('frostbites-2025-26', 'Winter 2025-26')).toBe('frostbites');
+  });
+
+  it('keeps a name that is only the season', () => {
+    expect(suggestFolder('2026', '2026')).toBe('2026');
+    expect(suggestFolder('2025-26', '2025-26')).toBe('2025-26');
+  });
+
+  it('removes whole segments only, and only the chosen season', () => {
+    expect(suggestFolder('autumn-league-20260', '2026')).toBe('autumn-league-20260');
+    expect(suggestFolder('hyc-autumn-league-2026', '2025')).toBe('hyc-autumn-league-2026');
+    expect(suggestFolder('winter-league-26', '2025-26')).toBe('winter-league-26');
+    expect(suggestFolder('spring-regatta', '2026')).toBe('spring-regatta');
+  });
+
+  it('suggests the whole slug with no season chosen', () => {
+    expect(suggestFolder('autumn-league-2026', '')).toBe('autumn-league-2026');
   });
 });
 

@@ -34,6 +34,53 @@ export function deriveSeriesSlug(seriesName: string): string {
   return kebab(seriesName);
 }
 
+/**
+ * The Folder a first publish suggests for a series filed under `season`: its
+ * slug less the season, which the folder already sits under. Under 2026,
+ * `2026-autumn-league` and `autumn-league-2026` both suggest `autumn-league`;
+ * under 2025-26, `winter-league-2025-26` suggests `winter-league`, as does a
+ * name carrying either of the season's years alone. Only whole hyphen-separated
+ * segments are removed, and a slug that would be left empty — a series called
+ * just "2026" — is kept whole.
+ */
+export function suggestFolder(seriesSlug: string, season: string): string {
+  if (!season.trim()) return seriesSlug;
+  let segments = seriesSlug.split('-').filter(Boolean);
+  const seasonSegments = kebab(season).split('-');
+  // The label's year part on its own, for a label with words around it
+  // ("Summer 2026" under which "summer-series-2026" sits).
+  const span = /(\d{4})(?:-(\d{4}|\d{2}))?/.exec(season);
+  segments = withoutRun(segments, seasonSegments);
+  if (span?.[2]) {
+    // A season spanning two years, written either way ("2025-26" or
+    // "2025-2026"), and either of its years alone.
+    const first = span[1];
+    const second =
+      span[2].length === 4 ? span[2] : `${first.slice(0, 2)}${span[2]}`;
+    segments = withoutRun(segments, [first, second]);
+    segments = withoutRun(segments, [first, second.slice(2)]);
+    segments = segments.filter((s) => s !== first && s !== second);
+  } else if (span) {
+    segments = withoutRun(segments, [span[1]]);
+  }
+  return segments.length > 0 ? segments.join('-') : seriesSlug;
+}
+
+/** `segments` with every occurrence of the run `run` taken out. */
+function withoutRun(segments: string[], run: string[]): string[] {
+  if (run.length === 0) return segments;
+  const out: string[] = [];
+  for (let i = 0; i < segments.length; ) {
+    if (run.every((r, j) => segments[i + j] === r)) {
+      i += run.length;
+    } else {
+      out.push(segments[i]);
+      i++;
+    }
+  }
+  return out;
+}
+
 /** `to`'s URL relative to `from`'s document — publication sub-paths
  *  (`folder/leaf`) for the in-app destination, remote paths for an FTP
  *  upload. Pages of a publication usually share one folder, making this the

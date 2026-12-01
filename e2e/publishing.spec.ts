@@ -49,8 +49,8 @@ async function createSeriesWithData(
 
 /** New two-fleet (scratch) series — fleets "IRC" and "Cruiser", one boat each
  *  finishing one race. Leaves the page on the Standings tab. */
-async function createTwoFleetSeries(page: Page, name: string): Promise<void> {
-  await createSeriesQuick(page, { name });
+async function createTwoFleetSeries(page: Page, name: string, date?: string): Promise<void> {
+  await createSeriesQuick(page, { name, date });
   await createFleets(page, ['IRC', 'Cruiser']);
 
   await page.getByRole('link', { name: 'Competitors' }).click();
@@ -81,17 +81,18 @@ async function createTwoFleetSeries(page: Page, name: string): Promise<void> {
 }
 
 test('publish into Season + Folder → public page renders → the folder lists the page → re-publish freezes the URL', async ({ page }) => {
-  const seriesId = await createSeriesWithData(page);
+  const seriesId = await createSeriesWithData(page, { date: '2026-10-03' });
 
   await page.getByRole('button', { name: 'Publish' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
   await expect(dialog).toBeVisible();
 
-  // The season derives (the current year for an undated series); the folder
-  // is seeded from the series name and editable before publishing.
+  // The season derives from the series date; the folder is seeded from the
+  // series name, less the season it sits under, and editable before
+  // publishing.
   await expect(dialog.getByLabel('Season')).toHaveValue('2026');
   const folderInput = dialog.getByLabel('Folder');
-  await expect(folderInput).toHaveValue('hyc-autumn-league-2026');
+  await expect(folderInput).toHaveValue('hyc-autumn-league');
   await folderInput.fill('autumn-26');
 
   await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
@@ -127,6 +128,34 @@ test('publish into Season + Folder → public page renders → the folder lists 
   await expect(dialog.getByRole('link', { name: /\/autumn-26\/standings$/ })).toBeVisible();
   await dialog.getByRole('button', { name: 'Re-publish' }).click();
   await expect(dialog.getByRole('link', { name: /\/autumn-26\/standings$/ })).toBeVisible();
+});
+
+test('the suggested folder leaves out the season, and follows a change of season until typed in', async ({ page }) => {
+  // A second season to choose between: one spanning two years.
+  await page.goto('/workspace');
+  const card = page.getByTestId('seasons-card');
+  await card.getByLabel('New season label').fill('2025-26');
+  await card.getByRole('button', { name: 'Add' }).click();
+  await expect(card.getByText('2025-26')).toBeVisible();
+
+  await createSeriesWithData(page, { name: 'Winter League 2025-26', date: '2026-01-10' });
+  await page.getByRole('button', { name: 'Publish' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish results' });
+  const season = dialog.getByLabel('Season');
+  const folder = dialog.getByLabel('Folder');
+
+  // Under 2026 (the series date's year) the name keeps its season.
+  await expect(season).toHaveValue('2026');
+  await expect(folder).toHaveValue('winter-league-2025-26');
+
+  // Under 2025-26 the folder already sits under the season.
+  await season.selectOption('2025-26');
+  await expect(folder).toHaveValue('winter-league');
+
+  // Once the scorer types a folder, changing the season leaves it alone.
+  await folder.fill('frostbites');
+  await season.selectOption('2026');
+  await expect(folder).toHaveValue('frostbites');
 });
 
 test('a published page carries a share card, and /favicon.ico is a real icon', async ({ page }) => {
@@ -703,22 +732,22 @@ test('season mode: Season + Folder compose the tree; a second event joins withou
 });
 
 test('multi-fleet: the "Pages live under" path is the same before and after publishing', async ({ page }) => {
-  await createTwoFleetSeries(page, 'Sample ORC Series 2026');
+  await createTwoFleetSeries(page, 'Sample ORC Series 2026', '2026-06-06');
 
   await page.getByRole('button', { name: 'Publish' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
   await expect(dialog.getByLabel('Season')).toHaveValue('2026');
-  await expect(dialog.getByLabel('Folder')).toHaveValue('sample-orc-series-2026');
+  await expect(dialog.getByLabel('Folder')).toHaveValue('sample-orc-series');
 
   // Season then folder, and publishing must not rewrite either: the summary
   // once named the folder twice, because the dialog read back its own
   // name-derived suggestion instead of the season the server froze.
   const preview = dialog.getByText('Pages live under');
-  await expect(preview).toContainText('/2026/sample-orc-series-2026/');
+  await expect(preview).toContainText('/2026/sample-orc-series/');
 
   await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(dialog.getByText(/Last published/)).toBeVisible();
-  await expect(preview).toContainText('/2026/sample-orc-series-2026/');
+  await expect(preview).toContainText('/2026/sample-orc-series/');
 
   // Published, the line links the folder index — so it has to resolve.
   const href = (await preview.getByRole('link').getAttribute('href')) ?? '';
