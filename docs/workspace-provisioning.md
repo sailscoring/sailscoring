@@ -111,10 +111,16 @@ The default sign-in flow already gives every user a personal workspace
 ## Other operations
 
 ```bash
+pnpm provision-org list-orgs
 pnpm provision-org list-members hyc
 pnpm provision-org set-role hyc bob@example.com admin
 pnpm provision-org remove-member hyc carol@example.com
 ```
+
+`list-orgs` lists every club workspace, oldest first, with its slug,
+member count, series count and creation date — the check that a club
+asking for a workspace isn't already here under another name. Personal
+workspaces are left out; `--all` includes them, each named by its owner.
 
 `list-members` works with either the slug or the org id. The id is
 useful for support — it appears on the `/workspace` page and in the

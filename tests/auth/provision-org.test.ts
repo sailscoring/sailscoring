@@ -15,6 +15,7 @@ import {
   findPersonalWorkspace,
   fulfilRequest,
   listMembers,
+  listOrgs,
   listOrgsWithFeature,
   listRequests,
   preCreateUser,
@@ -467,6 +468,40 @@ describe.skipIf(skip)('provision-org operations', () => {
     const found = (await listOrgsWithFeature(db, 'ftp-upload')).find((o) => o.id === orgId);
     expect(found?.name).toBe('My Workspace');
     expect(found?.owner).toEqual({ name: email.split('@')[0], email });
+  });
+
+  test('listOrgs counts members and series, and hides personal workspaces without all', async () => {
+    const stamp = Date.now();
+    const club = await createOrg(db, {
+      name: `Listed ${stamp}`,
+      slug: `listed-${stamp}`,
+      seedSamples: true,
+    });
+    cleanupOrgIds.push(club.id);
+    const first = `listed-a-${stamp}@sailscoring.test`;
+    const second = `listed-b-${stamp}@sailscoring.test`;
+    await makeUser(first);
+    await makeUser(second);
+    await addMember(db, { orgSlugOrId: club.slug, email: first, role: 'owner' });
+    await addMember(db, { orgSlugOrId: club.slug, email: second });
+    const ownerEmail = `listed-personal-${stamp}@sailscoring.test`;
+    const { orgId: personalId } = await makePersonalWorkspace(ownerEmail);
+
+    const clubs = await listOrgs(db);
+    const listed = clubs.find((o) => o.id === club.id);
+    // The two sample series seeded at creation.
+    expect(listed).toMatchObject({ name: `Listed ${stamp}`, slug: club.slug, members: 2, series: 2 });
+    expect(listed?.owner).toBeUndefined();
+    expect(clubs.map((o) => o.id)).not.toContain(personalId);
+
+    const all = await listOrgs(db, { all: true });
+    expect(all.find((o) => o.id === club.id)).toMatchObject({ members: 2, series: 2 });
+    expect(all.find((o) => o.id === personalId)).toMatchObject({
+      name: 'My Workspace',
+      members: 1,
+      series: 0,
+      owner: { name: ownerEmail.split('@')[0], email: ownerEmail },
+    });
   });
 
   test('disabling a default-on feature records an opt-out; enabling clears it (#155)', async () => {

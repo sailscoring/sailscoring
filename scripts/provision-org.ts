@@ -19,6 +19,7 @@
  * Usage (production: against the production DATABASE_URL):
  *   pnpm tsx scripts/provision-org.ts create-org "Howth Yacht Club" --slug hyc
  *   pnpm tsx scripts/provision-org.ts rename-org hyc "Howth Yacht Club"
+ *   pnpm tsx scripts/provision-org.ts list-orgs
  *   pnpm tsx scripts/provision-org.ts pre-create-user alice@example.com --name "Alice Adams"
  *   pnpm tsx scripts/provision-org.ts add-member hyc alice@example.com --role owner
  *   pnpm tsx scripts/provision-org.ts add-member hyc bob@example.com
@@ -39,7 +40,7 @@
  * Better Auth recognises the email and signs them straight in.
  */
 
-import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, like, notLike, or, sql } from 'drizzle-orm';
 
 import { getDb, getDbClient, type SailScoringDb } from '@/lib/db/client';
 import { invitation, member, organization, orgRequest, user } from '@/lib/db/schema/auth';
@@ -444,23 +445,93 @@ export async function listOrgsWithFeature(
     parseOrgMetadata(r.metadata, r.slug).enabledFeatures.includes(feature),
   );
 
-  const personalIds = orgs.filter((o) => isPersonalWorkspaceSlug(o.slug)).map((o) => o.id);
-  const owners = new Map<string, { name: string; email: string }>();
-  if (personalIds.length > 0) {
-    const ownerRows = await db
-      .select({ orgId: member.organizationId, name: user.name, email: user.email })
-      .from(member)
-      .innerJoin(user, eq(member.userId, user.id))
-      .where(and(inArray(member.organizationId, personalIds), eq(member.role, 'owner')))
-      .orderBy(member.createdAt);
-    for (const r of ownerRows) {
-      if (!owners.has(r.orgId)) owners.set(r.orgId, { name: r.name, email: r.email });
-    }
-  }
-
+  const owners = await personalWorkspaceOwners(db, orgs);
   return orgs.map(({ id, name, slug }) => {
     const owner = owners.get(id);
     return owner ? { id, name, slug, owner } : { id, name, slug };
+  });
+}
+
+/**
+ * The owner of each personal workspace in `orgs`, keyed by org id. Personal
+ * workspaces are all called "My Workspace", so a listing that shows one needs
+ * its owner to say whose it is; club workspaces are named and left out.
+ */
+async function personalWorkspaceOwners(
+  db: SailScoringDb,
+  orgs: Array<{ id: string; slug: string }>,
+): Promise<Map<string, { name: string; email: string }>> {
+  const personalIds = orgs.filter((o) => isPersonalWorkspaceSlug(o.slug)).map((o) => o.id);
+  const owners = new Map<string, { name: string; email: string }>();
+  if (personalIds.length === 0) return owners;
+  const ownerRows = await db
+    .select({ orgId: member.organizationId, name: user.name, email: user.email })
+    .from(member)
+    .innerJoin(user, eq(member.userId, user.id))
+    .where(and(inArray(member.organizationId, personalIds), eq(member.role, 'owner')))
+    .orderBy(member.createdAt);
+  for (const r of ownerRows) {
+    if (!owners.has(r.orgId)) owners.set(r.orgId, { name: r.name, email: r.email });
+  }
+  return owners;
+}
+
+export interface OrgListRow {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: Date;
+  members: number;
+  series: number;
+  /** Set for a personal workspace only. */
+  owner?: { name: string; email: string };
+}
+
+/**
+ * Every club workspace, oldest first, with its member and series counts —
+ * the operator's view of who is on the platform, and the check that a new
+ * club isn't already here under another name. Personal workspaces outnumber
+ * club ones by far and are left out unless `all` is set.
+ */
+export async function listOrgs(
+  db: SailScoringDb,
+  args: { all?: boolean } = {},
+): Promise<OrgListRow[]> {
+  const orgs = await db
+    .select({
+      id: organization.id,
+      name: organization.name,
+      slug: organization.slug,
+      createdAt: organization.createdAt,
+    })
+    .from(organization)
+    .where(args.all ? undefined : notLike(organization.slug, 'u-%'))
+    .orderBy(organization.createdAt);
+  if (orgs.length === 0) return [];
+
+  const countExpr = sql<number>`count(*)::int`;
+  const [memberCounts, seriesCounts, owners] = await Promise.all([
+    db
+      .select({ orgId: member.organizationId, n: countExpr })
+      .from(member)
+      .groupBy(member.organizationId),
+    db
+      .select({ orgId: series.workspaceId, n: countExpr })
+      .from(series)
+      .groupBy(series.workspaceId),
+    personalWorkspaceOwners(db, orgs),
+  ]);
+  const membersBy = new Map(memberCounts.map((r) => [r.orgId, r.n]));
+  const seriesBy = new Map(seriesCounts.map((r) => [r.orgId, r.n]));
+
+  return orgs.map((o) => {
+    const row: OrgListRow = {
+      ...o,
+      members: membersBy.get(o.id) ?? 0,
+      series: seriesBy.get(o.id) ?? 0,
+    };
+    const owner = owners.get(o.id);
+    return owner ? { ...row, owner } : row;
   });
 }
 
@@ -863,6 +934,7 @@ function usage(): string {
 
   create-org <name> [--slug <slug>] [--enable-feature <key[,key...]>] [--owner <email>] [--no-samples]
   rename-org <org-slug-or-id> <new-name>
+  list-orgs [--all]
   delete-org <org-slug-or-id> [--force]
   pre-create-user <email> --name <full-name>
   seed-samples <email> | --org <org-slug-or-id>
@@ -889,6 +961,9 @@ Pass --no-samples for a workspace that will only hold ingested archives.
 
 rename-org changes a workspace's display name only; the slug stays put, so
 published URLs are unaffected.
+
+list-orgs shows every club workspace, oldest first, with its member and
+series counts; --all includes personal workspaces, named by their owner.
 
 delete-org without --force only prints what would be deleted. Cascades
 through members, invitations, and all series/race/competitor data.
@@ -1176,6 +1251,29 @@ export async function runCli(argv: string[]): Promise<number> {
         } else {
           console.log(`${email} was not a member of ${orgSlugOrId}`);
         }
+        return 0;
+      }
+      case 'list-orgs': {
+        const all = flags.all === 'true';
+        const orgs = await listOrgs(db, { all });
+        if (orgs.length === 0) {
+          console.log(all ? '(no workspaces)' : '(no club workspaces)');
+          return 0;
+        }
+        const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+        const slugWidth = Math.max(...orgs.map((o) => o.slug.length));
+        for (const o of orgs) {
+          const created = o.createdAt.toISOString().slice(0, 10);
+          const who = o.owner
+            ? `  — ${o.owner.name ? `${o.owner.name} <${o.owner.email}>` : o.owner.email}`
+            : '';
+          console.log(
+            `  ${o.slug.padEnd(slugWidth)}  ${count(o.members, 'member').padStart(11)}  ${count(o.series, 'series', 'series').padStart(10)}  ${created}  ${o.name}${who}`,
+          );
+        }
+        console.log(
+          `${count(orgs.length, 'workspace')}${all ? '' : ' (club only; --all includes personal workspaces)'}`,
+        );
         return 0;
       }
       case 'list-members': {
