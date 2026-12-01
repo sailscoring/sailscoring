@@ -25,8 +25,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import sharp from 'sharp';
 import { extract } from 'tar';
 import type { NationalFlag, NationalFlagVector } from '../lib/nationality/types';
@@ -122,10 +120,7 @@ async function fetchAsset(version: string, asset: string): Promise<Buffer> {
 async function extractTarball(tarball: Buffer): Promise<Map<string, Buffer>> {
   const dir = mkdtempSync(join(tmpdir(), 'national-letters-'));
   try {
-    await pipeline(
-      Readable.from(tarball),
-      extract({ cwd: dir, gzip: true }),
-    );
+    await extract({ input: tarball, cwd: dir });
     const flagsDir = join(dir, 'flags');
     const entries = await readdir(flagsDir);
     const out = new Map<string, Buffer>();

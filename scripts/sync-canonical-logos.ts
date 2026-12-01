@@ -33,8 +33,6 @@ import {
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { setTimeout } from 'node:timers/promises';
 import { extract } from 'tar';
 
@@ -129,7 +127,7 @@ function errorSummary(err: unknown): string {
 
 async function extractTarball(tarball: Buffer): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'canonical-logos-'));
-  await pipeline(Readable.from(tarball), extract({ cwd: dir, gzip: true }));
+  await extract({ input: tarball, cwd: dir });
   return dir;
 }
 
