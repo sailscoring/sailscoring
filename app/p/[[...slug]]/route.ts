@@ -113,20 +113,18 @@ const CACHE_CONTROL = 'public, no-cache';
 // doesn't keep the database awake. Freshness comes from the purge, not the
 // lifetime: every write that changes what these pages show deletes the
 // workspace's tag after it commits (publishing, seasons, series names and
-// placement, the logo, features, rankings), and a write made from a terminal
-// prints the `public-cache:purge:prod` command to run. So the guarantee above
-// survives: browser asks, CDN has been emptied, origin regenerates. A writer
-// that misses its purge leaves pages stale for up to the lifetime. A deploy
-// empties the CDN, so a renderer change never waits for it. No
-// stale-while-revalidate: it would serve a purged page's old copy once more.
+// placement, the logo, features, rankings, who a competitor is), and a write
+// made from a terminal prints the `public-cache:purge:prod` command to run.
+// So the guarantee above survives: browser asks, CDN has been emptied, origin
+// regenerates. A writer that misses its purge leaves pages stale for up to
+// the lifetime. A deploy empties the CDN, so a renderer change never waits
+// for it. No stale-while-revalidate: it would serve a purged page's old copy
+// once more.
+//
+// The ranking ladder and the competitor timeline and index are drawn on each
+// request rather than at publish, but from what was published, so a race-day
+// save that isn't published leaves them as they are.
 const CDN_CACHE_CONTROL = 'public, s-maxage=86400';
-
-// The exception: pages scored from the live series on every request (the
-// computed ranking ladder, the competitor timeline and index). Every
-// competitor, finish or setting written to a published series can change
-// them, and purging on all of those would empty the workspace's cache on
-// every race-day save. They keep a short lifetime instead.
-const LIVE_CDN_CACHE_CONTROL = 'public, s-maxage=60';
 
 /** The served ETag for an HTML page: the caller's content-derived tag plus the
  *  sponsor revision. The burgee footer is injected into every page this route
@@ -666,8 +664,8 @@ async function rankingPage(
   });
   const competitorLinks = workspace.features.includes('competitor-identity');
 
-  // ETag over the computed rows and the basis, so a re-score, a re-publish of
-  // a contributing series, or a rename busts the cache while a repeat view
+  // ETag over the computed rows and the basis, so a republish of a
+  // contributing series or a rename busts the cache while a repeat view
   // revalidates without re-rendering.
   const etag = `"${await contentHash([
     `workspace:${workspace.name}`,
@@ -698,7 +696,7 @@ async function rankingPage(
     standings,
     { competitorLinks, logoUrl: workspace.logo },
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id), LIVE_CDN_CACHE_CONTROL);
+  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
 }
 
 /** The as-published fall-through for `/p/{ws}/ranking/{slug}` (#309): a
@@ -789,17 +787,18 @@ async function careerArc(
     return NOT_FOUND;
   }
 
-  // ETag over the arc's content so a rename, split, a new linked series, a
-  // re-score (which changes a rank), or (un)publishing a contributing series
-  // (which changes a deep-link) busts the cache, while a repeat view
-  // revalidates without re-rendering.
+  // ETag over everything the page shows, so a rename, split, a new linked
+  // series, a republish (which changes a rank), or (un)publishing a
+  // contributing series (which changes a deep-link) busts the cache, while a
+  // repeat view revalidates without re-rendering.
   const etag = `"${await contentHash([
     `name:${workspace.name}`,
     `logo:${workspace.logo}`,
     `label:${identity.label}`,
+    `club:${identity.club ?? ''}`,
     ...identity.entries.map(
       (e) =>
-        `${e.competitorId}:${e.seriesName}:${e.year}:${e.sailNumber}:${e.rank}/${e.fleetSize}:${e.publishedPath ?? ''}:${e.role}:${e.sailedWith}`,
+        `${e.competitorId}:${e.seriesName}:${e.venue}:${e.year}:${e.sailNumber}:${e.rank}/${e.fleetSize}:${e.fleetName ?? ''}:${e.publishedPath ?? ''}:${e.role}:${e.sailedWith}`,
     ),
     ...identity.rankingEntries.map(
       (r) => `ranking:${r.rankingId}:${r.rankLabel}:${r.rankedCount}:${r.name}`,
@@ -814,7 +813,7 @@ async function careerArc(
     identity,
     workspace.logo,
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id), LIVE_CDN_CACHE_CONTROL);
+  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/competitors` — the browsable, searchable index of every recurring
@@ -875,7 +874,7 @@ async function competitorIndex(
     competitors,
     workspace.logo,
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id), LIVE_CDN_CACHE_CONTROL);
+  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/{series}` — the fleet listing for a slug. A slug is a shared

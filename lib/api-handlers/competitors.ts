@@ -12,6 +12,7 @@ import type { WorkspaceContext } from '@/lib/auth/require-workspace';
 import { getDb } from '@/lib/db/client';
 import * as schema from '@/lib/db/schema';
 import { createRepos } from '@/lib/postgres-repository';
+import { purgePublishedCacheForSeries } from '@/lib/published-repository';
 import {
   assertCompetitorWritable,
   assertSeriesWritable,
@@ -105,6 +106,7 @@ export async function deleteCompetitor(
   if (!existing || existing.seriesId !== seriesId) return;
   await repos.competitors.delete(competitorId);
   await sweepIdentitiesAfterCompetitorDelete(workspace.workspaceId);
+  await purgePublishedCacheForSeries(workspace.workspaceId, seriesId);
   await trackChange(workspace, {
     action: 'competitor.deleted',
     seriesId,
@@ -496,6 +498,7 @@ export async function deleteCompetitors(
   if (targets.length === 0) return { count: 0 };
   await repos.competitors.deleteMany(seriesId, targets.map((c) => c.id));
   await sweepIdentitiesAfterCompetitorDelete(workspace.workspaceId);
+  await purgePublishedCacheForSeries(workspace.workspaceId, seriesId);
   await trackChange(workspace, {
     action: 'competitors.deleted',
     seriesId,
@@ -515,6 +518,7 @@ export async function bulkDeleteCompetitors(
   await assertSeriesWritable(workspace, seriesId);
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   await repos.competitors.deleteBySeries(seriesId);
+  await purgePublishedCacheForSeries(workspace.workspaceId, seriesId);
   await trackChange(workspace, {
     action: 'competitors.cleared',
     seriesId,
@@ -546,6 +550,7 @@ export async function deleteCompetitorFlat(
   const existing = await repos.competitors.get(id);
   if (!existing) return;
   await repos.competitors.delete(id);
+  await purgePublishedCacheForSeries(workspace.workspaceId, existing.seriesId);
   await trackChange(workspace, {
     action: 'competitor.deleted',
     seriesId: existing.seriesId,

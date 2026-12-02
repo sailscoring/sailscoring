@@ -431,6 +431,8 @@ export interface ApplyResult {
   identitiesCreated: number;
   competitorsLinked: number;
   conflictsSkipped: number;
+  /** The competitor rows the pass gave a membership. */
+  linkedCompetitorIds: string[];
 }
 
 /**
@@ -490,6 +492,7 @@ export async function applyClusters(
   let identitiesCreated = 0;
   let competitorsLinked = 0;
   let conflictsSkipped = 0;
+  const linkedCompetitorIds = new Set<string>();
 
   await db.transaction(async (tx) => {
     // Seed the reserved set with the workspace's existing slugs so a whole
@@ -557,10 +560,16 @@ export async function applyClusters(
         })))
         .onConflictDoNothing();
       competitorsLinked += targets.length;
+      for (const m of targets) linkedCompetitorIds.add(m.competitorId);
     }
   });
 
-  return { identitiesCreated, competitorsLinked, conflictsSkipped };
+  return {
+    identitiesCreated,
+    competitorsLinked,
+    conflictsSkipped,
+    linkedCompetitorIds: [...linkedCompetitorIds],
+  };
 }
 
 /**

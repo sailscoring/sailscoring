@@ -28,6 +28,7 @@ import {
   type MergeResult,
 } from '@/lib/competitor-identity-repository';
 import { getDb } from '@/lib/db/client';
+import { purgePublishedCacheIfPublished } from '@/lib/published-repository';
 import {
   identityDistinctionSchema,
   identityMergeSchema,
@@ -87,6 +88,15 @@ export async function getIdentity(
   return identity;
 }
 
+/**
+ * Who a competitor is — an identity's name, and which entries are theirs —
+ * is read live by the public competitor pages and ranking ladders, which the
+ * CDN otherwise holds for a day. A change here reaches them at once.
+ */
+async function purgePublicCompetitorPages(workspace: WorkspaceContext): Promise<void> {
+  await purgePublishedCacheIfPublished(workspace.workspaceId);
+}
+
 export async function patchIdentity(
   workspace: WorkspaceContext,
   id: string,
@@ -97,6 +107,7 @@ export async function patchIdentity(
   await assertAppManaged(workspace, [id], 'this competitor’s name');
   const ok = await renameIdentity(workspace.workspaceId, id, label);
   if (!ok) throw new NotFoundError('competitor-identity');
+  await purgePublicCompetitorPages(workspace);
   return getIdentity(workspace, id);
 }
 
@@ -122,6 +133,7 @@ export async function splitFromIdentity(
       'split must leave at least one entry behind, every selected entry must still belong to this competitor, and archive entries are corrected in the archive repo',
     );
   }
+  await purgePublicCompetitorPages(workspace);
   return { identity: await getIdentity(workspace, id), newIdentityId };
 }
 
@@ -142,6 +154,7 @@ export async function mergeIntoIdentity(
   await assertAppManaged(workspace, [sourceId], 'this competitor record');
   const result = await mergeIdentities(workspace.workspaceId, id, sourceId);
   if (!result) throw new NotFoundError('competitor-identity');
+  await purgePublicCompetitorPages(workspace);
   return { identity: await getIdentity(workspace, id), undo: result };
 }
 
@@ -159,6 +172,7 @@ export async function unlinkIdentity(
   await assertAppManaged(workspace, [id], 'this competitor record');
   const removed = await removeIdentityLink(workspace.workspaceId, competitorId, id);
   if (!removed) throw new NotFoundError('competitor-identity-link');
+  await purgePublicCompetitorPages(workspace);
   return { removed };
 }
 
@@ -170,6 +184,7 @@ export async function restoreMergedIdentity(
   requireFeature(workspace, 'competitor-reconcile');
   const { source, movedCompetitorIds } = identityRestoreSchema.parse(body);
   await restoreIdentity(workspace.workspaceId, source, movedCompetitorIds);
+  await purgePublicCompetitorPages(workspace);
   return { identity: await getIdentity(workspace, source.id) };
 }
 

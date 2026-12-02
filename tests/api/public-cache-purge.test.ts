@@ -20,6 +20,8 @@ const deleteByTag = vi.hoisted(() => vi.fn());
 vi.mock('@vercel/functions', () => ({ dangerouslyDeleteByTag: deleteByTag }));
 
 import * as categories from '@/lib/api-handlers/categories';
+import * as competitors from '@/lib/api-handlers/competitors';
+import * as identities from '@/lib/api-handlers/competitor-identity';
 import { setWorkspaceLogo } from '@/lib/api-handlers/logos';
 import { createRanking, deleteRanking, putRanking } from '@/lib/api-handlers/rankings';
 import * as seasons from '@/lib/api-handlers/seasons';
@@ -301,5 +303,78 @@ describe.skipIf(!DATABASE_URL)('writers purge the public cache', () => {
     await db.delete(schema.competitors).where(eq(schema.competitors.seriesId, seriesId));
     await sweepIdentitiesAfterCompetitorDelete(ctx.workspaceId);
     expectPurged(ctx);
+  });
+
+  /** A published series with one competitor the publish placed, and a
+   *  second, later competitor it never saw. */
+  async function publishedWithPlacing(ctx: WorkspaceContext) {
+    const seriesId = await newSeries(ctx);
+    const competitor = (sail: string) => ({
+      seriesId, fleetIds: [], sailNumber: sail, names: [`Sailor ${sail}`],
+      clubs: [], gender: '' as const, age: null, createdAt: Date.now(),
+    });
+    const placed = uuid();
+    const later = uuid();
+    const publicationId = uuid();
+    await competitors.putCompetitor(ctx, seriesId, placed, { id: placed, ...competitor('1') });
+    await db.insert(schema.publishedSeries).values({
+      id: publicationId, workspaceId: ctx.workspaceId, seriesId,
+      slug: `s-${seriesId.slice(0, 8)}`, pages: [], contentHash: 'x', publishedVersion: 1,
+    });
+    await db.insert(schema.publishedPlacings).values({
+      publicationId, workspaceId: ctx.workspaceId, competitorId: placed,
+      fleetName: 'Fleet', rank: 1, fleetSize: 1, names: ['Sailor 1'], clubs: [],
+    });
+    return { seriesId, placed, later, competitor };
+  }
+
+  test('identities: linking a competitor already published, not a later entry', async () => {
+    const ctx = await newWorkspace(['competitor-reconcile'], ['competitor-identity']);
+    const { seriesId, placed, later, competitor } = await publishedWithPlacing(ctx);
+
+    // The later entry is nobody the public pages know of yet.
+    deleteByTag.mockReset();
+    await competitors.putCompetitor(ctx, seriesId, later, { id: later, ...competitor('2') });
+    expect(deleteByTag).not.toHaveBeenCalled();
+
+    // A published competitor who lost their link is linked again by the
+    // next pass: their placing reappears under an identity.
+    await db
+      .delete(schema.competitorIdentityLinks)
+      .where(eq(schema.competitorIdentityLinks.competitorId, placed));
+    deleteByTag.mockReset();
+    await relinkIdentitiesAfterCompetitorWrite(ctx.workspaceId);
+    expectPurged(ctx);
+
+    // Editing who a competitor is: renaming, unlinking.
+    const [link] = await db
+      .select()
+      .from(schema.competitorIdentityLinks)
+      .where(eq(schema.competitorIdentityLinks.competitorId, placed));
+    deleteByTag.mockReset();
+    await identities.patchIdentity(ctx, link.identityId, { label: 'Renamed Sailor' });
+    expectPurged(ctx);
+    deleteByTag.mockReset();
+    await identities.unlinkIdentity(ctx, link.identityId, { competitorId: placed });
+    expectPurged(ctx);
+  });
+
+  test('deleting a competitor from a published series', async () => {
+    const ctx = await newWorkspace();
+    const { seriesId, placed } = await publishedWithPlacing(ctx);
+    deleteByTag.mockReset();
+    await competitors.deleteCompetitor(ctx, seriesId, placed);
+    expectPurged(ctx);
+
+    // Not from a series that isn't published.
+    const unpublished = await newSeries(ctx);
+    const id = uuid();
+    await competitors.putCompetitor(ctx, unpublished, id, {
+      id, seriesId: unpublished, fleetIds: [], sailNumber: '9', names: ['Nine'],
+      clubs: [], gender: '' as const, age: null, createdAt: Date.now(),
+    });
+    deleteByTag.mockReset();
+    await competitors.deleteCompetitor(ctx, unpublished, id);
+    expect(deleteByTag).not.toHaveBeenCalled();
   });
 });

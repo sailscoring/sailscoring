@@ -853,7 +853,11 @@ export async function applyArchiveIdentities(
       unresolvedMembers: plan.unresolvedMembers.length,
       duplicateSlugs: plan.duplicateSlugs,
     },
-    autoPass,
+    autoPass: {
+      identitiesCreated: autoPass.identitiesCreated,
+      competitorsLinked: autoPass.competitorsLinked,
+      conflictsSkipped: autoPass.conflictsSkipped,
+    },
     slugsBackfilled,
     orphansRemoved,
   };

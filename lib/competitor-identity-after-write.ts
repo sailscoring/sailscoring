@@ -10,28 +10,35 @@ import { workspaceHasCompetitors } from '@/lib/competitor-identity-repository';
 import { getDb } from '@/lib/db/client';
 import { competitorIdentities } from '@/lib/db/schema/series';
 import { purgePublishedCache } from '@/lib/published-cache';
+import { anyCompetitorPublished } from '@/lib/published-repository';
 
 /**
  * The identity passes a handler runs after its own write commits: the lazy
  * relink after competitors are written, the orphan sweep after they're
  * deleted. Both are best effort and never fail the write they follow.
  *
- * They also keep the public workspace listing honest. It links to the
- * competitor index only while the workspace has a competitor to show, so the
- * link appears with the first identity and goes with the last. The listing
- * stays in the CDN until something purges it, so these purge on exactly
- * those two changes. They don't purge on every pass: the lazy relink runs
- * after every competitor write on race day, and the competitor pages it does
- * change are only cached briefly.
+ * They also keep the public pages honest, which the CDN holds until
+ * something purges them. The workspace listing links to the competitor index
+ * only while the workspace has a competitor to show, so the link appears with
+ * the first identity and goes with the last. The competitor pages and ranking
+ * ladders show published placings under the identity each competitor is
+ * linked to, so a pass that links a competitor already published changes
+ * them. These purge on exactly those changes, not on every pass: the lazy
+ * relink runs after every competitor write on race day, and a competitor
+ * entered since the last publish isn't on any public page yet.
  */
 
 /** Relink after competitors were written. */
 export async function relinkIdentitiesAfterCompetitorWrite(workspaceId: string): Promise<void> {
   const result = await relinkIdentitiesBestEffort(workspaceId);
-  if (!result || result.identitiesCreated === 0) return;
-  // Only the first identities make the link appear. If there were already
-  // others, nothing on the listing changed.
-  if (await isFirstIdentities(workspaceId, result.identitiesCreated)) {
+  if (!result || result.linkedCompetitorIds.length === 0) return;
+  // Only the first identities make the listing's link appear. If there were
+  // already others, nothing on the listing changed.
+  if (
+    (result.identitiesCreated > 0 &&
+      (await isFirstIdentities(workspaceId, result.identitiesCreated))) ||
+    (await anyCompetitorPublished(result.linkedCompetitorIds))
+  ) {
     await purgePublishedCache(workspaceId);
   }
 }

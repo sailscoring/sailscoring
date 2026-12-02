@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
+import { NextRequest } from 'next/server';
 
 import * as schema from '@/lib/db/schema';
 import type { WorkspaceContext } from '@/lib/auth/require-workspace';
@@ -25,6 +26,8 @@ import { publishSeries } from '@/lib/api-handlers/publish';
 import { getCareerArc, listPublicIdentityArcs } from '@/lib/career-arc';
 import { computeRankingStandings } from '@/lib/ranking-standings';
 import type { RankingConfig } from '@/lib/ranking';
+import { serializeOrgMetadata } from '@/lib/features';
+import { GET } from '@/app/p/[[...slug]]/route';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -43,6 +46,14 @@ describe.skipIf(skip)('public pages read the published placings', () => {
   let fleetId: string;
   const sailors = new Map<string, { competitorId: string; finishId: string; identityId: string }>();
   let config: RankingConfig;
+  let slug: string;
+  let identitySlugs: Map<string, string>;
+
+  function get(path: string) {
+    return GET(new NextRequest(`http://localhost:3000${path}`), {
+      params: Promise.resolve({ slug: path.split('/').slice(2) }),
+    });
+  }
 
   async function finish(name: string, sortOrder: number, resultCode: 'DNF' | null) {
     const s = sailors.get(name)!;
@@ -62,17 +73,21 @@ describe.skipIf(skip)('public pages read the published placings', () => {
     });
   }
 
-  /** An entrant linked to an identity of their own, as the reconcile pass
-   *  would link them. */
+  /** An entrant, linked to an identity of their own by the reconcile pass
+   *  that runs after a competitor write. */
   async function enter(name: string, sail: string, sortOrder: number) {
     const competitorId = uuid();
     await putSailor(competitorId, name, sail);
-    const identityId = uuid();
-    await db.insert(schema.competitorIdentities).values({
-      id: identityId, workspaceId, label: name, slug: `${name.toLowerCase()}-${identityId.slice(0, 4)}`,
-      sailNumber: sail, club: 'HYC',
-    });
-    await db.insert(schema.competitorIdentityLinks).values({ competitorId, identityId, workspaceId });
+    const [linked] = await db
+      .select({ identityId: schema.competitorIdentities.id, slug: schema.competitorIdentities.slug })
+      .from(schema.competitorIdentityLinks)
+      .innerJoin(
+        schema.competitorIdentities,
+        eq(schema.competitorIdentities.id, schema.competitorIdentityLinks.identityId),
+      )
+      .where(eq(schema.competitorIdentityLinks.competitorId, competitorId));
+    const identityId = linked.identityId;
+    identitySlugs.set(name, linked.slug!);
     sailors.set(name, { competitorId, finishId: uuid(), identityId });
     await finish(name, sortOrder, null);
   }
@@ -92,8 +107,20 @@ describe.skipIf(skip)('public pages read the published placings', () => {
     sql = postgres(DATABASE_URL!, { max: 1, prepare: false });
     db = drizzle(sql, { schema });
     workspaceId = `org_ppr_${uuid().replace(/-/g, '')}`;
-    const slug = `ppr-${workspaceId.slice(8, 18)}`;
-    await db.insert(schema.organization).values({ id: workspaceId, name: 'Public', slug, createdAt: new Date() });
+    slug = `ppr-${workspaceId.slice(8, 18)}`;
+    identitySlugs = new Map();
+    await db.insert(schema.organization).values({
+      id: workspaceId, name: 'Public', slug, createdAt: new Date(),
+      metadata: serializeOrgMetadata({
+        kind: 'club',
+        enabledFeatures: ['competitor-identity', 'rankings'],
+        disabledFeatures: [],
+        seededFeatureSamples: [],
+        // Unlisted, so this workspace doesn't move the public directory
+        // that other test files read in parallel.
+        directory: { unlisted: true },
+      }),
+    });
     ctx = { userId: 'ppr-user', email: 'ppr@sailscoring.test', workspaceId, workspaceSlug: slug, role: 'owner', features: [] };
 
     seriesId = uuid();
@@ -120,6 +147,9 @@ describe.skipIf(skip)('public pages read the published placings', () => {
       buckets: [{ id: 'b', name: 'All', seriesIds: [seriesId], countBest: 1, requiredMin: 1 }],
     };
     await publishSeries(ctx, seriesId, {});
+    await db.insert(schema.rankings).values({
+      id: uuid(), workspaceId, name: 'Season', slug: 'season', config, publishedAt: new Date(),
+    });
   });
 
   afterAll(async () => {
@@ -144,6 +174,21 @@ describe.skipIf(skip)('public pages read the published placings', () => {
     expect(await ladder('published')).toEqual([['Aoife', 1], ['Brian', 2]]);
     expect(await timeline('Aoife')).toEqual([{ sailNumber: '1', rank: 1 }]);
     expect(await timeline('Cara')).toEqual([]);
+    // And so the pages are held for a day like the rest, as nothing but a
+    // publish (or a change to who a competitor is) changes them.
+    const base = `/p/${slug}`;
+    for (const path of [
+      `${base}/ranking/season`,
+      `${base}/competitors`,
+      `${base}/competitor/${identitySlugs.get('Aoife')}`,
+    ]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get('vercel-cdn-cache-control'), path).toBe('public, s-maxage=86400');
+      const html = await res.text();
+      expect(html, path).not.toContain('Cara');
+      expect(html, path).not.toContain('111');
+    }
     const index = await listPublicIdentityArcs(workspaceId);
     expect(
       index
