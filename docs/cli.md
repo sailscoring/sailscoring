@@ -176,6 +176,41 @@ folder (without it, each series gets its own derived slug);
 `--subpath fleet=path,…` resolves fleet-URL collisions; `--fleets a,b` limits
 which fleets publish.
 
+## Mirroring a workspace's publications
+
+```sh
+sailscoring published mirror --workspace <slug> --out <dir> [--include-as-published]
+```
+
+Copies everything the workspace has published into `<dir>`: each page as it
+was stored at publish, and each `.sailscoring.json` data file. It is what an
+archive repo's scheduled job runs to keep a copy of a club's results. The
+stored page is the published copy, as the FTP upload and the download are;
+the page `/p/` serves adds the navigation, which changes whenever anything
+else in the workspace is published, and the sponsor footer.
+
+- Files are laid out by their path below `/p/{workspace}/`: a page at
+  `{slug}/{subPath}.html`, the data file at `{slug}/{name}.sailscoring.json`.
+  `manifest.json` records each publication by id: its series id and name,
+  slug, `publishedAt`, content hash, file paths, and status (`published`,
+  `orphaned` for one whose series was deleted, or `unpublished`).
+- Only what changed is fetched: a publication whose content hash and slug are
+  as the manifest has them, and whose files are all there, is left alone. A
+  run with nothing new writes nothing, so the job has nothing to commit.
+- A publication taken down is marked `unpublished`, with `missingSince` the
+  date the mirror first found it gone, and its files are kept. One whose slug
+  moved is written at its new paths, its old copies are removed, and the move
+  is recorded under `moves`; a page a publication no longer has is removed
+  too. The repo's history keeps what was removed.
+- As-published series (ADR-010) are skipped — the archive repo holds their
+  source — unless `--include-as-published` asks for a full copy.
+- A publication republished while it was being copied is left for the next
+  run, as is one whose files failed to fetch; the command then exits 1.
+
+It reads `GET /api/v1/published/files` and
+`GET /api/v1/published/{id}/files/{subPath}`, so it needs a key with `read`
+on the workspace — the archivist key an archive repo already holds will do.
+
 ## Configuration and environment
 
 | Source | Key | Notes |

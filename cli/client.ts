@@ -10,7 +10,12 @@ import { readConfig, writeConfig, type OAuthSession } from './config';
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string },
-) => Promise<{ status: number; text: () => Promise<string> }>;
+) => Promise<{
+  status: number;
+  text: () => Promise<string>;
+  /** Read for a stored file's ETag; absent from callers that need none. */
+  headers?: { get(name: string): string | null };
+}>;
 
 export interface ClientOptions {
   baseUrl: string;
@@ -75,16 +80,21 @@ export class SailscoringClient {
     return true;
   }
 
+  private authHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${this.token}`,
+    };
+    if (this.workspace) headers['x-sailscoring-workspace'] = this.workspace;
+    return headers;
+  }
+
   private async request(
     method: string,
     path: string,
     opts?: { body?: unknown; idempotencyKey?: string },
     renewed = false,
   ): Promise<unknown> {
-    const headers: Record<string, string> = {
-      authorization: `Bearer ${this.token}`,
-    };
-    if (this.workspace) headers['x-sailscoring-workspace'] = this.workspace;
+    const headers = this.authHeaders();
     if (opts?.body !== undefined) headers['content-type'] = 'application/json';
     if (opts?.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
 
@@ -286,6 +296,32 @@ export class SailscoringClient {
 
   listPublished(): Promise<unknown> {
     return this.request('GET', '/api/v1/published');
+  }
+
+  /** Every publication with its stored pages and data file. */
+  listPublishedFiles(): Promise<unknown> {
+    return this.request('GET', '/api/v1/published/files');
+  }
+
+  /** One stored file of a publication, by the `url` the listing gives it,
+   *  with the publication's content hash it was served at. */
+  async fetchPublishedFile(
+    url: string,
+    renewed = false,
+  ): Promise<{ body: string; etag: string | null }> {
+    const res = await this.doFetch(`${this.baseUrl}${url}`, {
+      method: 'GET',
+      headers: this.authHeaders(),
+    });
+    if (res.status === 401 && !renewed && (await this.renew())) {
+      return this.fetchPublishedFile(url, true);
+    }
+    const body = await res.text();
+    if (res.status !== 200) {
+      const parsed = body ? safeJson(body) : undefined;
+      throw new ApiError(res.status, parsed, errorMessage(res.status, parsed));
+    }
+    return { body, etag: res.headers?.get('etag') ?? null };
   }
 
   listActivity(seriesId?: string): Promise<unknown> {

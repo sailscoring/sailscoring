@@ -16,6 +16,7 @@ import { categoriseCommand } from './commands/categorise';
 import { archiveCommand } from './commands/archive';
 import { reorderCommand } from './commands/reorder';
 import { asPublishedCommand } from './commands/as-published';
+import { mirrorCommand } from './commands/mirror';
 import {
   rankingCreateCommand,
   rankingGetCommand,
@@ -103,6 +104,11 @@ As-published archives (ADR-010 — the archive-repo CI's surface; archivist key)
   as-published push-series <file…> [--convert] [--force]
   as-published identities <manifest.json>
   as-published delete <seriesId…>
+  published mirror --workspace <slug> --out <dir> [--include-as-published]
+      Copy the workspace's publications — each page as stored, and its data
+      file — into <dir>, with a manifest.json. Fetches only what changed since
+      the last run; keeps an unpublished publication's files; skips
+      as-published series unless asked.
 
 Reads (all accept --json / --output json; child resources take --series <id>)
   competitor list --series <id>
@@ -175,7 +181,8 @@ function publishedDispatch(rest: string[]): Promise<number> {
   const { positional, flags } = parseArgs(r);
   if (verb === 'list') return publishedListCommand(flags);
   if (verb === 'get') return publishedGetCommand(positional, flags);
-  console.error(`published: unknown verb \`${verb ?? ''}\` (expected list|get)`);
+  if (verb === 'mirror') return mirrorCommand(flags);
+  console.error(`published: unknown verb \`${verb ?? ''}\` (expected list|get|mirror)`);
   return Promise.resolve(1);
 }
 
