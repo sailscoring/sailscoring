@@ -53,6 +53,20 @@ export function parsePurgeArgs(argv: string[]): PurgeRequest {
   return { tags: [...ids.map(publishedCacheTag), DIRECTORY_CACHE_TAG], dryRun };
 }
 
+/** The most tags Vercel's cache API accepts in one request. */
+export const MAX_TAGS_PER_REQUEST = 16;
+
+/** The `vercel` invocations a purge takes: one per batch of tags the API
+ *  accepts, so a backfill that touched many workspaces purges them all. */
+export function purgeCommands(tags: string[]): string[][] {
+  const commands: string[][] = [];
+  for (let i = 0; i < tags.length; i += MAX_TAGS_PER_REQUEST) {
+    const batch = tags.slice(i, i + MAX_TAGS_PER_REQUEST);
+    commands.push(['cache', 'dangerously-delete', '--tag', batch.join(','), '--yes']);
+  }
+  return commands;
+}
+
 function main(): number {
   let request: PurgeRequest;
   try {
@@ -62,17 +76,19 @@ function main(): number {
     console.error('usage: public-cache:purge:prod [--dry-run] <workspace-id>… | --directory');
     return 2;
   }
-  const args = ['cache', 'dangerously-delete', '--tag', request.tags.join(','), '--yes'];
-  if (request.dryRun) {
-    console.log(['vercel', ...args].join(' '));
-    return 0;
+  for (const args of purgeCommands(request.tags)) {
+    if (request.dryRun) {
+      console.log(['vercel', ...args].join(' '));
+      continue;
+    }
+    const result = spawnSync('vercel', args, { stdio: 'inherit' });
+    if (result.error) {
+      console.error(`purge-public-cache: ${result.error.message}`);
+      return 1;
+    }
+    if (result.status !== 0) return result.status ?? 1;
   }
-  const result = spawnSync('vercel', args, { stdio: 'inherit' });
-  if (result.error) {
-    console.error(`purge-public-cache: ${result.error.message}`);
-    return 1;
-  }
-  return result.status ?? 1;
+  return 0;
 }
 
 if (require.main === module) process.exit(main());
