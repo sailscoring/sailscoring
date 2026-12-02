@@ -109,7 +109,7 @@ export interface PublicIndexInputRow {
   categoryId?: string | null;
 }
 
-function pageKind(page: Omit<PublishedSeriesPage, 'blobUrl'>): PublicIndexPageKind {
+export function pageKind(page: Omit<PublishedSeriesPage, 'blobUrl'>): PublicIndexPageKind {
   if (page.isPrizes) return 'prizes';
   if (page.isEntryList) return 'entry-list';
   if (page.isSchedule) return 'schedule';

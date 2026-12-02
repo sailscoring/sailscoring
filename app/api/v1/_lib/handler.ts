@@ -164,6 +164,10 @@ export function workspaceRoute<P, R>(
       }
 
       const result = await handler(req, { workspace, params });
+      // A handler that serves something other than JSON — a stored file —
+      // builds its own response. Reads only: a write's reply is what an
+      // Idempotency-Key replays, and that is stored as JSON.
+      if (result instanceof Response && !idemKey) return result;
       const status = result === undefined || result === null ? 204 : 200;
       const body = status === 204 ? null : result;
       if (idemKey) {

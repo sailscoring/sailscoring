@@ -210,6 +210,20 @@ export async function getPublishedById(
   return row ? rowToPublished(row) : null;
 }
 
+/** Every publication in a workspace, with its series' as-published flag:
+ *  null for an orphan, whose series is gone. */
+export async function listPublicationsWithSeriesFlag(
+  workspaceId: string,
+): Promise<(PublishedSeries & { seriesAsPublished: boolean | null })[]> {
+  const rows = await getDb()
+    .select({ row: schema.publishedSeries, asPublished: schema.series.asPublished })
+    .from(schema.publishedSeries)
+    .leftJoin(schema.series, eq(schema.publishedSeries.seriesId, schema.series.id))
+    .where(eq(schema.publishedSeries.workspaceId, workspaceId))
+    .orderBy(schema.publishedSeries.slug, schema.publishedSeries.id);
+  return rows.map((r) => ({ ...rowToPublished(r.row), seriesAsPublished: r.asPublished }));
+}
+
 /** A publication in a slug group, with its series' current name: null for
  *  an orphan, whose series is gone. The public pages show the name, so it is
  *  part of what their ETags must cover. */
