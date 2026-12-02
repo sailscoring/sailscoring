@@ -28,7 +28,7 @@ export interface AsPublishedPlacement {
   /** How many ranked rows that fleet's table carries — the "of N". */
   fleetSize: number;
   /** Fleet name, only when the series stores more than one fleet's table
-   *  (mirrors `placementInStandings`'s multi-fleet rule). */
+   *  (the same rule as a live series' published placings). */
   fleetName: string | null;
 }
 

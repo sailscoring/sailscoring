@@ -9,6 +9,8 @@
  * pages rule on page lists. The rows are stored in `published_placings`.
  */
 
+import { formatPrimaryNames } from './competitor-fields';
+import { joinClubsForMatching } from './competitor-identity-match';
 import { resolvePublishingGroups } from './publishing-groups';
 import type { FleetStandingsResult } from './scoring';
 import type { Fleet, PublishingGroup } from './types';
@@ -155,4 +157,95 @@ export function followPages(
     ...next.filter((p) => covers(built, p.fleetName)),
     ...previous.filter((p) => !covers(built, p.fleetName) && covers(live, p.fleetName)),
   ];
+}
+
+// ---- Reading them back ----
+
+/** A competitor's published record in one series: their best placing across
+ *  the fleets they were published in, and the fields the pages show. */
+export interface PublishedCompetitor {
+  competitorId: string;
+  rank: number | null;
+  fleetSize: number | null;
+  /** The placing's fleet, only when the series was scored as several. */
+  fleetName: string | null;
+  sailNumber: string;
+  club: string;
+  names: string[];
+  age: number | null;
+  nationality: string | null;
+}
+
+/** Collapse placings to one record per competitor: their best (lowest) rank,
+ *  as the ranking counts a competitor in several fleets — a place is a
+ *  place. */
+export function publishedCompetitors(
+  placings: readonly PublishedPlacing[],
+): Map<string, PublishedCompetitor> {
+  const out = new Map<string, PublishedCompetitor>();
+  for (const p of placings) {
+    const prev = out.get(p.competitorId);
+    if (prev && (prev.rank ?? Infinity) <= (p.rank ?? Infinity)) continue;
+    out.set(p.competitorId, {
+      competitorId: p.competitorId,
+      rank: p.rank,
+      fleetSize: p.fleetSize,
+      fleetName: p.multiFleet ? p.fleetName : null,
+      sailNumber: p.sailNumber,
+      club: joinClubsForMatching(p.clubs),
+      names: p.names,
+      age: p.age,
+      nationality: p.nationality,
+    });
+  }
+  return out;
+}
+
+/** The arc entry fields a published record replaces. */
+interface ArcEntryLike {
+  competitorId: string;
+  seriesId: string;
+  sailNumber: string;
+  club: string;
+  age: number | null;
+  role: 'primary' | 'crew';
+  sailedWith: string;
+  asPublished: boolean;
+}
+
+/**
+ * The entries of an identity's arc that are on the public record, with what
+ * was published in place of what the live series holds now.
+ *
+ * An entry in an as-published series (ADR-010) stands as it is: only archive
+ * ingest writes those rows, so they already are the published record. Any
+ * other entry counts only if its competitor was published, and then takes
+ * the published sail number, club, age and (for a crewing appearance) the
+ * names of whose boat it was. A competitor entered since the last publish
+ * isn't public yet, so it is left out.
+ */
+export function publishedArcEntries<E extends ArcEntryLike>(
+  entries: readonly E[],
+  publishedSeriesIds: ReadonlySet<string>,
+  published: ReadonlyMap<string, PublishedCompetitor>,
+): Array<E & { published: PublishedCompetitor | null }> {
+  const out: Array<E & { published: PublishedCompetitor | null }> = [];
+  for (const e of entries) {
+    if (!publishedSeriesIds.has(e.seriesId)) continue;
+    if (e.asPublished) {
+      out.push({ ...e, published: null });
+      continue;
+    }
+    const p = published.get(e.competitorId);
+    if (!p) continue;
+    out.push({
+      ...e,
+      sailNumber: p.sailNumber,
+      club: p.club,
+      age: p.age,
+      sailedWith: e.role === 'crew' ? formatPrimaryNames(p.names) : '',
+      published: p,
+    });
+  }
+  return out;
 }

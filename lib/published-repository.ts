@@ -1277,3 +1277,69 @@ export async function getPublishedPlacings(publicationId: string): Promise<Publi
   return rows.map(rowToPlacing);
 }
 
+/** The placings published for each of `seriesIds` that has a publication:
+ *  series id → its placings. A series with none is absent. */
+export async function getPublishedPlacingsBySeries(
+  seriesIds: readonly string[],
+): Promise<Map<string, PublishedPlacing[]>> {
+  const out = new Map<string, PublishedPlacing[]>();
+  if (seriesIds.length === 0) return out;
+  const rows = await getDb()
+    .select({ seriesId: schema.publishedSeries.seriesId, placing: schema.publishedPlacings })
+    .from(schema.publishedPlacings)
+    .innerJoin(
+      schema.publishedSeries,
+      eq(schema.publishedPlacings.publicationId, schema.publishedSeries.id),
+    )
+    .where(inArray(schema.publishedSeries.seriesId, [...seriesIds]));
+  for (const r of rows) {
+    if (!r.seriesId) continue;
+    const list = out.get(r.seriesId) ?? [];
+    list.push(rowToPlacing(r.placing));
+    out.set(r.seriesId, list);
+  }
+  return out;
+}
+
+/** The placings published for any of these competitors. */
+export async function getPublishedPlacingsOfCompetitors(
+  workspaceId: string,
+  competitorIds: readonly string[],
+): Promise<PublishedPlacing[]> {
+  if (competitorIds.length === 0) return [];
+  const rows = await getDb()
+    .select()
+    .from(schema.publishedPlacings)
+    .where(
+      and(
+        eq(schema.publishedPlacings.workspaceId, workspaceId),
+        inArray(schema.publishedPlacings.competitorId, [...competitorIds]),
+      ),
+    );
+  return rows.map(rowToPlacing);
+}
+
+/** Every placing published in the workspace. */
+export async function getWorkspacePublishedPlacings(
+  workspaceId: string,
+): Promise<PublishedPlacing[]> {
+  const rows = await getDb()
+    .select()
+    .from(schema.publishedPlacings)
+    .where(eq(schema.publishedPlacings.workspaceId, workspaceId));
+  return rows.map(rowToPlacing);
+}
+
+/** Whether any of these competitors was published. */
+export async function anyCompetitorPublished(
+  competitorIds: readonly string[],
+): Promise<boolean> {
+  if (competitorIds.length === 0) return false;
+  const [row] = await getDb()
+    .select({ id: schema.publishedPlacings.competitorId })
+    .from(schema.publishedPlacings)
+    .where(inArray(schema.publishedPlacings.competitorId, [...competitorIds]))
+    .limit(1);
+  return row !== undefined;
+}
+

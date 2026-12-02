@@ -6,6 +6,8 @@ import {
   groupCoverage,
   pageCoverage,
   placingsOf,
+  publishedArcEntries,
+  publishedCompetitors,
   type PublishedPlacing,
 } from '@/lib/published-placings';
 import type { FleetStandingsResult } from '@/lib/scoring';
@@ -144,5 +146,63 @@ describe('followPages', () => {
   it('drops a fleet left with no live page, and never adds an unpublished one', () => {
     const out = followPages(previous, next, new Set(), new Set(['IRC']));
     expect(out).toEqual([placing('a', 'IRC', 1)]);
+  });
+});
+
+describe('publishedCompetitors', () => {
+  it('keeps each competitor’s best placing, naming its fleet only when there are several', () => {
+    const out = publishedCompetitors([
+      { ...placing('a', 'IRC', 3), clubs: ['HYC', 'NYC'] },
+      { ...placing('a', 'Echo', 1), names: ['Ann'] },
+      { ...placing('b', 'IRC', 2), multiFleet: false },
+    ]);
+    expect(out.get('a')).toMatchObject({ rank: 1, fleetName: 'Echo', names: ['Ann'] });
+    expect(out.get('b')).toMatchObject({ rank: 2, fleetName: null });
+  });
+
+  it('prefers a placing to none', () => {
+    const out = publishedCompetitors([
+      { ...placing('a', 'IRC', 1), rank: null, fleetSize: null },
+      placing('a', 'Echo', 4),
+    ]);
+    expect(out.get('a')?.rank).toBe(4);
+  });
+});
+
+describe('publishedArcEntries', () => {
+  const entry = (competitorId: string, seriesId: string, extra: object = {}) => ({
+    competitorId,
+    seriesId,
+    sailNumber: 'LIVE',
+    club: 'LIVE',
+    age: 99,
+    role: 'primary' as const,
+    sailedWith: '',
+    asPublished: false,
+    ...extra,
+  });
+  const published = publishedCompetitors([
+    { ...placing('a', 'IRC', 1), sailNumber: 'IRL1', clubs: ['HYC'], names: ['Ann', 'Bob'], age: 12 },
+  ]);
+
+  it('takes the published fields in place of the live ones', () => {
+    const [e] = publishedArcEntries([entry('a', 's1')], new Set(['s1']), published);
+    expect(e).toMatchObject({ sailNumber: 'IRL1', club: 'HYC', age: 12, sailedWith: '' });
+    expect(e.published?.rank).toBe(1);
+  });
+
+  it('names whose boat a crewing appearance was, as published', () => {
+    const [e] = publishedArcEntries([entry('a', 's1', { role: 'crew' })], new Set(['s1']), published);
+    expect(e.sailedWith).toBe('Ann & Bob');
+  });
+
+  it('leaves out unpublished series and competitors not yet published', () => {
+    expect(publishedArcEntries([entry('a', 's2')], new Set(['s1']), published)).toEqual([]);
+    expect(publishedArcEntries([entry('z', 's1')], new Set(['s1']), published)).toEqual([]);
+  });
+
+  it('keeps an as-published entry as it stands', () => {
+    const e = entry('z', 's1', { asPublished: true });
+    expect(publishedArcEntries([e], new Set(['s1']), published)).toEqual([{ ...e, published: null }]);
   });
 });

@@ -2,11 +2,12 @@
 
 /**
  * getCareerArc enriches an identity's arc with each series' finishing position
- * by loading and scoring the series through the real engine, and (public =
- * public) includes only series with a live publication. The part pure tests
- * can't reach is that round-trip: seed a scored, published mini-series in the
- * DB, link a competitor to an identity, and assert the computed rank / fleet
- * size — plus that an unpublished series is dropped from the public arc.
+ * as it was published (the placings a publish captures), and (public =
+ * published) includes only series with a live publication and competitors who
+ * were in it. The part pure tests can't reach is that round-trip: seed a
+ * published mini-series in the DB, link a competitor to an identity, and
+ * assert the published rank / fleet size — plus that an unpublished series,
+ * a later entry, and an edit since publishing all stay off the public arc.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -27,6 +28,7 @@ describe.skipIf(skip)('getCareerArc placements', () => {
   let db!: PostgresJsDatabase<typeof schema>;
   let workspaceId!: string;
   let identityId!: string;
+  let starRow!: string;
 
   beforeAll(async () => {
     sql = postgres(DATABASE_URL!, { max: 1, prepare: false });
@@ -106,9 +108,11 @@ describe.skipIf(skip)('getCareerArc placements', () => {
       { id: uuid(), raceId, competitorId: filler, sortOrder: 1 },
     ]);
 
-    // Publish the scored series so its timeline entry deep-links to results.
+    // Publish the scored series so its timeline entry deep-links to results,
+    // with the placings a publish captures.
+    const publicationId = uuid();
     await db.insert(schema.publishedSeries).values({
-      id: uuid(),
+      id: publicationId,
       workspaceId,
       seriesId: scoredSeries,
       slug: 'leinsters-2018',
@@ -116,6 +120,17 @@ describe.skipIf(skip)('getCareerArc placements', () => {
       contentHash: 'x',
       publishedVersion: 1,
     });
+    await db.insert(schema.publishedPlacings).values([
+      {
+        publicationId, workspaceId, competitorId: star, fleetName: 'Main Fleet',
+        rank: 1, fleetSize: 2, sailNumber: 'IRL1200', names: ['Aoife Murphy'], clubs: ['RCYC'],
+      },
+      {
+        publicationId, workspaceId, competitorId: filler, fleetName: 'Main Fleet',
+        rank: 2, fleetSize: 2, sailNumber: 'IRL1300', names: ['Other Sailor'], clubs: ['NYC'],
+      },
+    ]);
+    starRow = star;
 
     // A second, race-less series the same sailor entered — not yet rankable.
     const emptySeries = uuid();
@@ -288,14 +303,19 @@ describe.skipIf(skip)('getCareerArc placements', () => {
         identityId: id,
         workspaceId,
       });
+      const publicationId = uuid();
       await db.insert(schema.publishedSeries).values({
-        id: uuid(),
+        id: publicationId,
         workspaceId,
         seriesId,
         slug: '2024',
         pages,
         contentHash: 'x',
         publishedVersion: 1,
+      });
+      await db.insert(schema.publishedPlacings).values({
+        publicationId, workspaceId, competitorId: rowId, fleetName: 'Default',
+        rank: null, fleetSize: null, sailNumber: 'IRL77', names: ['Season Sailor'], clubs: [],
       });
     };
     const page = (fleetName: string, subPath: string): PublishedSeriesPage => ({
@@ -313,6 +333,38 @@ describe.skipIf(skip)('getCareerArc placements', () => {
     const byName = new Map(arc!.entries.map((e) => [e.seriesName, e.publishedPath]));
     expect(byName.get('GP14 Munsters 2024')).toBe('2024/gp14-munsters');
     expect(byName.get('Warmer Series 2024')).toBe('2024/warmer-series');
+  });
+
+  test('shows what was published, not what the live series says now', async () => {
+    await db
+      .update(schema.competitors)
+      .set({ sailNumber: 'IRL9999', clubs: ['XYZ'] })
+      .where(eq(schema.competitors.id, starRow));
+    const arc = await getCareerArc(workspaceId, identityId);
+    expect(arc!.entries[0]).toMatchObject({ sailNumber: 'IRL1200', club: 'RCYC', rank: 1 });
+    await db
+      .update(schema.competitors)
+      .set({ sailNumber: 'IRL1200', clubs: ['RCYC'] })
+      .where(eq(schema.competitors.id, starRow));
+  });
+
+  test('leaves out a competitor entered since the series was published', async () => {
+    const id = uuid();
+    await db.insert(schema.competitorIdentities).values({
+      id, workspaceId, label: 'Late Entry', sailNumber: 'IRL55', club: null,
+    });
+    const [leinsters] = await db
+      .select({ id: schema.publishedSeries.seriesId })
+      .from(schema.publishedSeries)
+      .where(eq(schema.publishedSeries.slug, 'leinsters-2018'));
+    const rowId = uuid();
+    await db.insert(schema.competitors).values({
+      id: rowId, seriesId: leinsters.id!, workspaceId, fleetIds: [],
+      sailNumber: 'IRL55', names: ['Late Entry'], clubs: [], gender: '', age: null,
+    });
+    await db.insert(schema.competitorIdentityLinks).values({ competitorId: rowId, identityId: id, workspaceId });
+    const arc = await getCareerArc(workspaceId, id);
+    expect(arc!.entries).toEqual([]);
   });
 
   test('returns null for an unknown identity', async () => {

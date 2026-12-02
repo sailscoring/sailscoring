@@ -1,12 +1,11 @@
 import type { NextRequest } from 'next/server';
 
 import { readPublishedHtml } from '@/lib/blob-storage';
-import { getCareerArc } from '@/lib/career-arc';
+import { getCareerArc, listPublicIdentityArcs } from '@/lib/career-arc';
 import { renderCareerArcHtml } from '@/lib/career-arc-render';
 import { instanceTimeZone } from '@/lib/instance-time-zone';
 import {
   findIdentityIdByRef,
-  listIdentitiesWithArcs,
   workspaceHasCompetitors,
 } from '@/lib/competitor-identity-repository';
 import {
@@ -644,7 +643,8 @@ async function rankingIndex(
 /** `/p/{ws}/ranking/{slug}` — a public cross-series season ladder (#209).
  *  Gated on the workspace's `rankings` feature and the ranking's own public
  *  toggle. Public = published: computed over the config's published series
- *  only, with the basis named in the footer. */
+ *  only, from the placings each was published with, with the basis named in
+ *  the footer. */
 async function rankingPage(
   req: NextRequest,
   workspaceSlug: string,
@@ -661,7 +661,9 @@ async function rankingPage(
 
   const publishedIds = await listPublishedSeriesIds(workspace.id);
   const publicConfig = filterRankingConfigSeries(ranking.config, publishedIds);
-  const standings = await computeRankingStandings(workspace.id, publicConfig);
+  const standings = await computeRankingStandings(workspace.id, publicConfig, {
+    source: 'published',
+  });
   const competitorLinks = workspace.features.includes('competitor-identity');
 
   // ETag over the computed rows and the basis, so a re-score, a re-publish of
@@ -827,8 +829,9 @@ async function competitorIndex(
   if (!workspace.features.includes('competitor-identity')) return NOT_FOUND;
 
   // Published = public: the index reflects only series with a live
-  // publication, so an unpublished series never contributes a row, sail
-  // number, or year. As-published rankings (#309) count alongside: each
+  // publication, and only the competitors and sail numbers they were
+  // published with, so an unpublished series never contributes a row, sail
+  // number, or year, nor an edit since the last publish. As-published rankings (#309) count alongside: each
   // identity's ranked seasons extend its span and add a rankings count.
   const rankingRows = await getDb()
     .select({
@@ -847,7 +850,7 @@ async function competitorIndex(
     }
   }
   const competitors = toCompetitorIndexEntries(
-    await listIdentitiesWithArcs(workspace.id),
+    await listPublicIdentityArcs(workspace.id),
     await listPublishedSeriesIds(workspace.id),
     rankingSeasonsBySlug,
   );

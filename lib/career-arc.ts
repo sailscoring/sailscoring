@@ -1,31 +1,44 @@
 import 'server-only';
 
 import { loadAsPublishedPlacements } from './archive-kit/places';
-import {
-  placementInStandings,
-  type ArcPlacement,
-} from './career-arc-placement';
 import { getDb } from './db/client';
 import { asPublishedRankings } from './db/schema/series';
 import { eq } from 'drizzle-orm';
 import {
   getIdentityArc,
+  listIdentitiesWithArcs,
   type ArcEntry,
   type IdentityWithArc,
 } from './competitor-identity-repository';
-import { seriesFileReposFor } from './postgres-repository';
-import { getPublishedPathsBySeries } from './published-repository';
-import type { FleetStandingsResult } from './scoring';
-import { scoreSeriesSnapshot } from './scoring-series';
-import { loadSeriesSnapshot } from './series-snapshot';
+import { publishedArcEntries, publishedCompetitors } from './published-placings';
+import {
+  getPublishedPathsBySeries,
+  getPublishedPlacingsOfCompetitors,
+  getWorkspacePublishedPlacings,
+  listPublishedSeriesIds,
+} from './published-repository';
 
 /**
- * Career-arc data assembly (#212): an identity's arc, with each entry enriched
- * by the competitor's finishing position in that series. Loads and scores each
- * distinct series once through the same engine the standings and published
- * pages use (`loadSeriesSnapshot` + `scoreSeriesSnapshot`) — no
- * re-implementation, so the arc shows exactly what the results page would.
+ * Career-arc data assembly (#212): an identity's public arc, with each entry
+ * enriched by the competitor's finishing position in that series. Public is
+ * published: an entry counts only once its series is published with the
+ * competitor in it, and shows the placing and the fields it was published
+ * with (`published_placings`), so an edit made since never shows here before
+ * the scorer publishes it. An as-published series (ADR-010) reads its stored
+ * ranks.
  */
+
+/** A competitor's finishing position in one series. Nulls when not rankable —
+ *  a series with no race sailed, or a competitor with no place in it. */
+export interface ArcPlacement {
+  /** Finishing rank within the fleet (1 = first), or null if not placed. */
+  rank: number | null;
+  /** Number of boats in that fleet's standings (the "of N"). */
+  fleetSize: number | null;
+  /** Fleet name, only when the series has more than one fleet (otherwise the
+   *  series name already says which fleet it is). */
+  fleetName: string | null;
+}
 
 /** An arc entry plus where the competitor finished in that series, and the
  *  public path its results are published at (`{slug}` or `{slug}/{folder}` —
@@ -56,16 +69,27 @@ export interface CareerArcRankingEntry {
   rankedCount: number;
 }
 
-interface ScoredSeries {
-  result: FleetStandingsResult;
-  hasRaces: boolean;
-  multiFleet: boolean;
+/**
+ * Every identity in the workspace with only the public part of its arc —
+ * what {@link getCareerArc} shows, for the public competitor index.
+ */
+export async function listPublicIdentityArcs(workspaceId: string): Promise<IdentityWithArc[]> {
+  const [identities, publishedIds, placings] = await Promise.all([
+    listIdentitiesWithArcs(workspaceId),
+    listPublishedSeriesIds(workspaceId),
+    getWorkspacePublishedPlacings(workspaceId),
+  ]);
+  const published = publishedCompetitors(placings);
+  return identities.map((identity) => ({
+    ...identity,
+    entries: publishedArcEntries(identity.entries, publishedIds, published),
+  }));
 }
 
 /**
- * One identity's career arc with finishing positions, or null if the identity
- * isn't in the workspace. Each series in the arc is scored once and cached, so
- * the cost is one snapshot-load + score per distinct series, not per entry.
+ * One identity's public career arc with finishing positions, or null if the
+ * identity isn't in the workspace. Nothing is scored: the placings are read
+ * as they were published.
  */
 export async function getCareerArc(
   workspaceId: string,
@@ -74,27 +98,6 @@ export async function getCareerArc(
   const identity = await getIdentityArc(workspaceId, identityId);
   if (!identity) return null;
 
-  const repos = seriesFileReposFor({ workspaceId });
-  const scoredBySeries = new Map<string, ScoredSeries | null>();
-
-  async function scoreSeries(seriesId: string): Promise<ScoredSeries | null> {
-    const cached = scoredBySeries.get(seriesId);
-    if (cached !== undefined) return cached;
-    const snap = await loadSeriesSnapshot(repos, seriesId);
-    if (!snap) {
-      scoredBySeries.set(seriesId, null);
-      return null;
-    }
-    const { fleetStandings } = scoreSeriesSnapshot(snap);
-    const scored: ScoredSeries = {
-      result: { fleetStandings, circularRedressRaces: [] },
-      hasRaces: snap.races.length > 0,
-      multiFleet: snap.fleets.length > 1,
-    };
-    scoredBySeries.set(seriesId, scored);
-    return scored;
-  }
-
   const publishedPaths = await getPublishedPathsBySeries(
     workspaceId,
     identity.entries.map((e) => e.seriesId),
@@ -102,42 +105,36 @@ export async function getCareerArc(
 
   // Public = published: an unpublished series is the club's explicit "not
   // public", so it must not surface here at all — not even as a placing-only
-  // row. Drop the unpublished entries before scoring (so we only load and score
-  // the series that will actually appear), and recompute the year span from
-  // what survives, since the identity's first/last year span every entry.
-  const published = identity.entries.filter((e) => publishedPaths.has(e.seriesId));
-
-  // As-published series (ADR-010) carry their places in the stored results —
-  // read them there instead of re-scoring; a series in this map never loads a
-  // snapshot at all.
-  const { placements: storedPlacements } = await loadAsPublishedPlacements(
-    getDb(),
-    [...new Set(published.map((e) => e.seriesId))],
+  // row — and nor does a competitor entered since the series was last
+  // published. The year span is recomputed from what survives, since the
+  // identity's first/last year span every entry.
+  const placings = await getPublishedPlacingsOfCompetitors(
+    workspaceId,
+    identity.entries.filter((e) => !e.asPublished).map((e) => e.competitorId),
+  );
+  const published = publishedArcEntries(
+    identity.entries,
+    new Set(publishedPaths.keys()),
+    publishedCompetitors(placings),
   );
 
-  const entries: CareerArcEntry[] = [];
-  for (const entry of published) {
-    let placement: ArcPlacement;
-    const stored = storedPlacements.get(entry.seriesId);
-    if (stored) {
-      placement =
-        stored.get(entry.competitorId) ??
-        { rank: null, fleetSize: null, fleetName: null };
-    } else {
-      const scored = await scoreSeries(entry.seriesId);
-      placement = scored
-        ? placementInStandings(scored.result, entry.competitorId, {
-            hasRaces: scored.hasRaces,
-            multiFleet: scored.multiFleet,
-          })
-        : { rank: null, fleetSize: null, fleetName: null };
-    }
-    entries.push({
+  // As-published series (ADR-010) carry their places in the stored results.
+  const { placements: storedPlacements } = await loadAsPublishedPlacements(
+    getDb(),
+    [...new Set(published.filter((e) => e.asPublished).map((e) => e.seriesId))],
+  );
+
+  const unplaced: ArcPlacement = { rank: null, fleetSize: null, fleetName: null };
+  const entries: CareerArcEntry[] = published.map(({ published: record, ...entry }) => {
+    const placement: ArcPlacement = record
+      ? { rank: record.rank, fleetSize: record.fleetSize, fleetName: record.fleetName }
+      : (storedPlacements.get(entry.seriesId)?.get(entry.competitorId) ?? unplaced);
+    return {
       ...entry,
       ...placement,
       publishedPath: publishedPaths.get(entry.seriesId) ?? null,
-    });
-  }
+    };
+  });
 
   const years = entries.map((e) => e.year).filter((y): y is number => y != null);
   const firstYear = years.length ? Math.min(...years) : null;

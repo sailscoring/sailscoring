@@ -18,7 +18,7 @@ import {
   series,
 } from './db/schema/series';
 import { seriesFileReposFor } from './postgres-repository';
-import { listPublishedSeriesIds } from './published-repository';
+import { getPublishedPlacingsBySeries, listPublishedSeriesIds } from './published-repository';
 import {
   compressPlaces,
   computeRanking,
@@ -32,12 +32,23 @@ import { scoreSeriesSnapshot } from './scoring-series';
 import { loadSeriesSnapshot } from './series-snapshot';
 
 /**
- * Ranking standings assembly (#209): load and score each series in a
- * ranking's config through the same engine the standings and published pages
- * use (the career-arc pattern — no re-implementation, so a place here is
- * exactly the published place), collapse places onto competitor identities,
- * and hand the pure engine its entrants.
+ * Ranking standings assembly (#209): take each series' places in a ranking's
+ * config, collapse them onto competitor identities, and hand the pure engine
+ * its entrants. In-app, a series is scored live through the same engine the
+ * standings use, so the scorer sees the effect of work not yet published; the
+ * public ladder reads the placings each series was published with instead.
+ * An as-published series contributes its stored ranks either way.
  */
+
+/** Where a ranking's places come from: the live series, scored now (the
+ *  in-app view), or what each series was published with (the public page). */
+export type RankingSource = 'live' | 'published';
+
+/** One fleet's standings as the ladder reads them. */
+interface FleetTable {
+  fleetName: string;
+  rows: Array<{ competitorId: string; rank: number | null; nationality: string | null }>;
+}
 
 export interface RankingStandingsData {
   result: RankingResult;
@@ -128,7 +139,9 @@ export function filterRankingConfigSeries(
 export async function computeRankingStandings(
   workspaceId: string,
   config: RankingConfig,
+  opts: { source?: RankingSource } = {},
 ): Promise<RankingStandingsData> {
+  const source = opts.source ?? 'live';
   const wantedIds = [
     ...new Set(config.buckets.flatMap((b) => b.seriesIds)),
   ];
@@ -173,7 +186,45 @@ export async function computeRankingStandings(
       compressNationality,
     });
   const repos = seriesFileReposFor({ workspaceId });
-  const placeByCompetitor = new Map<string, { seriesId: string; place: number }>();
+  const published =
+    source === 'published'
+      ? await getPublishedPlacingsBySeries(
+          orderedIncluded.map((s) => s.id).filter((id) => !storedPlacements.has(id)),
+        )
+      : null;
+  /** A series' fleet standings: as published, or scored now. A series not
+   *  yet sailed — or never published — has none. */
+  const fleetTables = async (seriesId: string): Promise<FleetTable[]> => {
+    if (published) {
+      const byFleet = new Map<string, FleetTable>();
+      for (const p of published.get(seriesId) ?? []) {
+        let table = byFleet.get(p.fleetName);
+        if (!table) {
+          table = { fleetName: p.fleetName, rows: [] };
+          byFleet.set(p.fleetName, table);
+        }
+        table.rows.push({ competitorId: p.competitorId, rank: p.rank, nationality: p.nationality });
+      }
+      return [...byFleet.values()];
+    }
+    const snap = await loadSeriesSnapshot(repos, seriesId);
+    if (!snap || snap.races.length === 0) return [];
+    return scoreSeriesSnapshot(snap).fleetStandings.map((fs) => ({
+      fleetName: fs.fleet.name,
+      rows: fs.standings.map((s) => ({
+        competitorId: s.competitor.id,
+        rank: s.rank,
+        nationality: s.competitor.nationality?.trim() || null,
+      })),
+    }));
+  };
+
+  // competitorId → their best place, and the nationality it was placed
+  // under (unknown for a stored rank, which carries none of its own).
+  const placeByCompetitor = new Map<
+    string,
+    { seriesId: string; place: number; nationality?: string | null }
+  >();
   const unflagged = new Set<string>();
   for (const { id: seriesId } of orderedIncluded) {
     const stored = storedPlacements.get(seriesId);
@@ -186,38 +237,32 @@ export async function computeRankingStandings(
       }
       continue;
     }
-    const snap = await loadSeriesSnapshot(repos, seriesId);
-    if (!snap || snap.races.length === 0) continue;
-    const { fleetStandings } = scoreSeriesSnapshot(snap);
-    for (const fs of fleetStandings) {
-      if (!matchesFleetFilter(fs.fleet.name, config.fleet)) continue;
-      let placeFor: (s: { competitor: { id: string }; rank: number }) =>
-        number | undefined = (s) => s.rank;
+    for (const table of await fleetTables(seriesId)) {
+      if (!matchesFleetFilter(table.fleetName, config.fleet)) continue;
+      const ranked = table.rows.filter(
+        (r): r is FleetTable['rows'][number] & { rank: number } => r.rank !== null,
+      );
+      let placeFor: (r: { competitorId: string; rank: number }) => number | undefined = (r) =>
+        r.rank;
       if (compressNationality) {
-        for (const standing of fs.standings) {
-          if (!standing.competitor.nationality?.trim()) {
-            unflagged.add(standing.competitor.id);
-          }
+        for (const r of ranked) {
+          if (!r.nationality) unflagged.add(r.competitorId);
         }
         const compressed = compressPlaces(
-          fs.standings.map((s) => ({
-            key: s.competitor.id,
-            rank: s.rank,
-            matches: matchesNationalityFilter(
-              s.competitor.nationality,
-              compressNationality,
-            ),
+          ranked.map((r) => ({
+            key: r.competitorId,
+            rank: r.rank,
+            matches: matchesNationalityFilter(r.nationality, compressNationality),
           })),
         );
-        placeFor = (s) => compressed.get(s.competitor.id);
+        placeFor = (r) => compressed.get(r.competitorId);
       }
-      for (const standing of fs.standings) {
-        const place = placeFor(standing);
+      for (const r of ranked) {
+        const place = placeFor(r);
         if (place === undefined) continue;
-        const key = standing.competitor.id;
-        const prev = placeByCompetitor.get(key);
+        const prev = placeByCompetitor.get(r.competitorId);
         if (!prev || place < prev.place) {
-          placeByCompetitor.set(key, { seriesId, place });
+          placeByCompetitor.set(r.competitorId, { seriesId, place, nationality: r.nationality });
         }
       }
     }
@@ -285,11 +330,15 @@ export async function computeRankingStandings(
       acc.places.set(placed.seriesId, placed.place);
     }
     const order = seriesOrder.get(row.seriesId) ?? -1;
+    // The nationality the place was earned under — as published, on the
+    // public ladder — else the row's own.
+    const nationality =
+      placed.nationality !== undefined ? placed.nationality : row.nationality;
     if (
-      row.nationality &&
+      nationality &&
       (!acc.nationality || order >= acc.nationality.order)
     ) {
-      acc.nationality = { order, value: row.nationality };
+      acc.nationality = { order, value: nationality };
     }
   }
 

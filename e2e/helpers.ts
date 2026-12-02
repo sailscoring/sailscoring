@@ -562,8 +562,9 @@ export async function seedCareerArc(
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-|-$/g, '')}-${seriesId.slice(0, 4)}`;
+        const publicationId = crypto.randomUUID();
         await db.insert(schema.publishedSeries).values({
-          id: crypto.randomUUID(),
+          id: publicationId,
           workspaceId,
           seriesId,
           slug: entry.publishAt?.slug ?? pubSlug,
@@ -575,6 +576,19 @@ export async function seedCareerArc(
           })),
           contentHash: crypto.randomUUID(),
           publishedVersion: 1,
+        });
+        // The placings a publish captures: the public timeline and index
+        // read these, not the live series.
+        await db.insert(schema.publishedPlacings).values({
+          publicationId,
+          workspaceId,
+          competitorId: starId,
+          fleetName: 'Main Fleet',
+          rank: entry.scored ? 1 : null,
+          fleetSize: entry.scored ? 2 : null,
+          sailNumber: entry.sailNumber,
+          names: [entry.crewFor ?? opts.label],
+          clubs: [entry.club ?? opts.club ?? ''].filter(Boolean),
         });
       }
     }
@@ -641,6 +655,7 @@ export async function seedRankedSeries(
       date: `${opts.year}-06-01`,
     });
     let sortOrder = 0;
+    const placings: Array<typeof schema.publishedPlacings.$inferInsert> = [];
     for (const entrant of opts.entrants) {
       const [existing] = await db
         .select({ id: schema.competitorIdentities.id })
@@ -689,14 +704,30 @@ export async function seedRankedSeries(
         competitorId,
         sortOrder: sortOrder++,
       });
+      const fleetName = entrant.fleet ?? 'Main Fleet';
+      placings.push({
+        publicationId: '',
+        workspaceId,
+        competitorId,
+        fleetName,
+        // One race, finishers in entrant order: a place within the fleet.
+        rank: placings.filter((p) => p.fleetName === fleetName).length + 1,
+        fleetSize: opts.entrants.filter((e) => (e.fleet ?? 'Main Fleet') === fleetName).length,
+        multiFleet: fleetIdByName.size > 1,
+        sailNumber: entrant.sailNumber,
+        names: [entrant.name],
+        clubs: entrant.club ? [entrant.club] : [],
+        nationality: entrant.nationality ?? null,
+      });
     }
     if (opts.published) {
       const pubSlug = `${opts.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '')}-${seriesId.slice(0, 4)}`;
+      const publicationId = crypto.randomUUID();
       await db.insert(schema.publishedSeries).values({
-        id: crypto.randomUUID(),
+        id: publicationId,
         workspaceId,
         seriesId,
         slug: pubSlug,
@@ -704,6 +735,10 @@ export async function seedRankedSeries(
         contentHash: crypto.randomUUID(),
         publishedVersion: 1,
       });
+      // The placings a publish captures: the public ladder reads these.
+      await db
+        .insert(schema.publishedPlacings)
+        .values(placings.map((p) => ({ ...p, publicationId })));
     }
     return { seriesId };
   } finally {

@@ -95,12 +95,14 @@ export default function AcrossSeries() {
           </>
         )}
         <p>
-          Each competitor has a public timeline listing every series they
-          entered, in order, with their{' '}
+          Each competitor has a public timeline listing every published
+          series they entered, in order, with their{' '}
           <strong className="text-foreground">finishing position</strong> in each
-          (“3rd of 48”), scored by the same engine as the results
-          pages. It shows only what’s already public in the results — event,
-          year, position, sail number, club — never a sailor’s age.
+          (“3rd of 48”). It shows only what’s already public in the
+          results — event, year, position, sail number, club — never a
+          sailor’s age, and exactly as it was last published: a result or
+          entry you change afterwards reaches the timeline when you publish
+          the series again.
         </p>
         <p>
           The workspace’s public results page links to a{' '}
@@ -162,12 +164,15 @@ export default function AcrossSeries() {
         </p>
         <p>
           Switch <strong className="text-foreground">Public page</strong> on to
-          host the ladder at a public URL that updates as results land. As with
-          publishing standings, you choose the URL’s last segment while
-          the ranking is private; once published it’s fixed. The
-          public ladder counts <strong className="text-foreground">published
-          series only</strong> and names exactly which series it’s based
-          on — publish the contributing series to bring them in.
+          host the ladder at a public URL that updates each time you publish
+          one of its series. As with publishing standings, you choose the
+          URL’s last segment while the ranking is private; once published
+          it’s fixed. The public ladder counts{' '}
+          <strong className="text-foreground">published results only</strong> —
+          each series as it was last published — and names exactly which
+          series it’s based on; publish the contributing series to bring
+          them in. The ladder in the app is worked out from your series as
+          they stand, so it shows changes you haven’t published yet.
         </p>
       </Section>
       )}
