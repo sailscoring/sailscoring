@@ -19,10 +19,10 @@ describe('robots.txt', () => {
     expect(r.disallow).toContain('/');
   });
 
-  it('opens the directory and everything beneath /p/', () => {
+  it('opens the directory, everything beneath /p/, and llms.txt', () => {
     // `/p$` is anchored: an unanchored `/p` would also open any other path
     // that happens to start with those letters.
-    expect(rule().allow).toEqual(['/p$', '/p/']);
+    expect(rule().allow).toEqual(['/p$', '/p/', '/llms.txt']);
   });
 
   it('keeps the competitor index and timelines closed', () => {

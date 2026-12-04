@@ -21,6 +21,7 @@ const SERVED = [
   ['/icon.svg', 'image/svg+xml'],
   ['/apple-icon.png', 'image/png'],
   ['/robots.txt', /text\/plain/],
+  ['/llms.txt', /text\/markdown/],
   // From the public directory, including a nested path and a name with a dot
   // in it — the shapes the rewrite's pattern could plausibly have swallowed.
   ['/sail-scoring-wordmark.svg', 'image/svg+xml'],

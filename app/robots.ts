@@ -14,8 +14,9 @@ import type { MetadataRoute } from 'next';
  * included, so they are shareable by link but kept out of search. The pages
  * also carry `noindex`, for crawlers that reach them anyway.
  *
- * The rest of the app is behind the login gate, so there is nothing there to
- * crawl.
+ * `/llms.txt` is open too: it tells AI agents where the published results'
+ * JSON lives. The rest of the app is behind the login gate, so there is
+ * nothing there to crawl.
  *
  * Google and Bing apply the most specific matching rule, so the longer
  * competitor patterns win over the `/p/` allowance, and `/p/` wins over `/`.
@@ -33,7 +34,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      allow: ['/p$', '/p/'],
+      allow: ['/p$', '/p/', '/llms.txt'],
       disallow: ['/', '/p/*/competitors', '/p/*/competitor/'],
     },
     ...(origin ? { sitemap: `${origin}/p/sitemap.xml` } : {}),
