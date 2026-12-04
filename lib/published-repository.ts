@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
 import { getDb } from './db/client';
 import * as schema from './db/schema';
@@ -249,6 +249,33 @@ export async function getPublishedGroupByWorkspaceSlug(
   workspaceId: string,
   slug: string,
 ): Promise<PublishedGroupMember[]> {
+  return readGroupMembers(
+    and(
+      eq(schema.publishedSeries.workspaceId, workspaceId),
+      eq(schema.publishedSeries.slug, slug),
+    )!,
+  );
+}
+
+/** Every slug group of a workspace in one read: slug → its members, each
+ *  group in the order {@link getPublishedGroupByWorkspaceSlug} gives it. The
+ *  public site snapshot is built from this rather than a query per slug. */
+export async function listPublishedGroups(
+  workspaceId: string,
+): Promise<Map<string, PublishedGroupMember[]>> {
+  const members = await readGroupMembers(
+    eq(schema.publishedSeries.workspaceId, workspaceId),
+  );
+  const groups = new Map<string, PublishedGroupMember[]>();
+  for (const m of members) {
+    const group = groups.get(m.slug);
+    if (group) group.push(m);
+    else groups.set(m.slug, [m]);
+  }
+  return groups;
+}
+
+async function readGroupMembers(where: SQL): Promise<PublishedGroupMember[]> {
   const rows = await getDb()
     .select({
       seriesName: schema.series.name,
@@ -271,12 +298,7 @@ export async function getPublishedGroupByWorkspaceSlug(
       schema.series,
       eq(schema.publishedSeries.seriesId, schema.series.id),
     )
-    .where(
-      and(
-        eq(schema.publishedSeries.workspaceId, workspaceId),
-        eq(schema.publishedSeries.slug, slug),
-      ),
-    )
+    .where(where)
     .orderBy(
       asc(schema.series.displayOrder),
       desc(schema.publishedSeries.publishedAt),
@@ -288,20 +310,37 @@ export async function getPublishedGroupByWorkspaceSlug(
   }));
 }
 
-/** Resolve a workspace from its public slug: id, display name, own logo, and
- *  its enabled features. Drives the public route's workspace lookup, listing
- *  heading and hero logo (#162).
+/** A workspace as the public pages show it: id, public slug, display name,
+ *  own logo, and its enabled features. */
+export interface PublicWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  logo: string;
+  features: OrgMetadata['enabledFeatures'];
+}
+
+/** Resolve a workspace from its public slug. Drives the public route's
+ *  workspace lookup, listing heading and hero logo (#162).
  *
  *  The features come back here rather than from `workspaceOwnFeatureOn`
  *  because they live in `organization.metadata` — the very row this query
  *  already reads. Every `/p/` handler needs at least one flag, so fetching
  *  them separately meant re-reading the same row once per flag. */
-export async function getWorkspaceBySlug(workspaceSlug: string): Promise<{
-  id: string;
-  name: string;
-  logo: string;
-  features: OrgMetadata['enabledFeatures'];
-} | null> {
+export async function getWorkspaceBySlug(
+  workspaceSlug: string,
+): Promise<PublicWorkspace | null> {
+  return readPublicWorkspace(eq(schema.organization.slug, workspaceSlug));
+}
+
+/** {@link getWorkspaceBySlug} by id, for the public site snapshot. */
+export async function getPublicWorkspace(
+  workspaceId: string,
+): Promise<PublicWorkspace | null> {
+  return readPublicWorkspace(eq(schema.organization.id, workspaceId));
+}
+
+async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> {
   const [row] = await getDb()
     .select({
       id: schema.organization.id,
@@ -311,11 +350,12 @@ export async function getWorkspaceBySlug(workspaceSlug: string): Promise<{
       slug: schema.organization.slug,
     })
     .from(schema.organization)
-    .where(eq(schema.organization.slug, workspaceSlug))
+    .where(where)
     .limit(1);
   return row
     ? {
         id: row.id,
+        slug: row.slug,
         name: row.name,
         logo: row.logo ?? '',
         features: parseOrgMetadata(row.metadata, row.slug).enabledFeatures,
@@ -840,6 +880,22 @@ export async function getPublishedRedirect(
     )
     .limit(1);
   return row?.toPath ?? null;
+}
+
+/** Every redirect in a workspace's table (ADR-011), from-path → to-path:
+ *  the public site snapshot carries them all, so a 404 can be redirected
+ *  without a query. */
+export async function listPublishedRedirects(
+  workspaceId: string,
+): Promise<Map<string, string>> {
+  const rows = await getDb()
+    .select({
+      fromPath: schema.publishedRedirects.fromPath,
+      toPath: schema.publishedRedirects.toPath,
+    })
+    .from(schema.publishedRedirects)
+    .where(eq(schema.publishedRedirects.workspaceId, workspaceId));
+  return new Map(rows.map((r) => [r.fromPath, r.toPath]));
 }
 
 /** Folder metadata rows for a workspace (ADR-011), keyed by path. The tree
