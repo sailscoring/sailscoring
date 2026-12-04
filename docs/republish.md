@@ -80,8 +80,9 @@ skipped for rendering identically on its own.
 
 Two production notes:
 
-- The pass runs from a laptop, so it cannot purge the CDN cache the way
-  an in-app publish does, and a rebuilt page stays cached at the edge
+- The pass rebuilds the public site snapshot as an in-app publish does,
+  but it runs from a laptop, so it cannot purge the CDN cache, and a
+  rebuilt page stays cached at the edge
   until something purges it. When it has rebuilt anything, the pass ends
   by printing the `pnpm public-cache:purge:prod …` command for the
   workspaces it touched; run it.

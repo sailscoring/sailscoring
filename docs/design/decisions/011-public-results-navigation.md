@@ -158,6 +158,9 @@ A fourth shape — generating static index pages per node at publish time —
 was already tried and rejected in #162 (Vercel Blob's overwrite
 propagation window makes freshly-published results stale); nothing has
 changed there, and this ADR keeps the always-fresh dynamic read path.
+(Since #792 that path renders from a snapshot in Blob rather than
+Postgres, rebuilt on each write; the pages are still rendered per request.
+See [public-site-snapshot.md](../public-site-snapshot.md).)
 
 ## Decision
 

@@ -5,8 +5,11 @@
  * Every write the app makes on a request purges for itself. This command is
  * for the writes that happen outside a request, where there's no CDN to
  * reach: `provision-org`'s rename, feature toggles and delete, `republish`,
- * the publication backfills, a migration, anything run through `db:psql`.
- * Those scripts print the command to run when they've written.
+ * the publication backfills, `public-site:refresh`. Those rebuild the public
+ * site snapshot the pages are served from, then print the command to run. A
+ * migration or a `db:psql` change rebuilds nothing, so run
+ * `public-site:refresh:prod` first; purging alone would re-serve the old
+ * snapshot.
  *
  *   pnpm public-cache:purge:prod <workspace-id>…   # those workspaces' pages and the directory
  *   pnpm public-cache:purge:prod --directory       # the directory (/p, /p/index.json) alone

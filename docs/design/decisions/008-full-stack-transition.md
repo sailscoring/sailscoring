@@ -270,6 +270,18 @@ public index destination.
 > blobs. Trade-off: each view costs a function invocation and an indexed
 > Postgres read instead of a pure CDN hit; the freshness win was preferred.
 >
+> **Amended 2026-12-04 (#792): `/p` reads Blob, never Postgres.** The CDN
+> now holds each page for a day and every writer purges, but a crawler
+> walking an archive misses the CDN on every page, and each miss woke
+> Neon. So every `/p` page — listings, indexes, rankings, competitor
+> pages, the directory, redirects — is now rendered from a per-workspace
+> **public site snapshot** in Blob, which writers rebuild after they
+> commit. The function and the always-fresh ETag contract stay; only the
+> source moves. The overwrite-propagation objection above is met the same
+> way as for pages: content objects are content-addressed, and only one
+> small navigation object per workspace is overwritten, read with a
+> conditional get. See [public-site-snapshot.md](../public-site-snapshot.md).
+>
 > The original cut leaned on overwriting a stable Blob pathname and appending
 > `?v={contentHash}` as a read-time cache-buster. That defeats Blob's *CDN*
 > cache but not the *overwrite-propagation* window at the storage layer (a new

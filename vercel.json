@@ -5,6 +5,10 @@
       "schedule": "0 3 * * *"
     },
     {
+      "path": "/api/cron/rebuild-public-site",
+      "schedule": "30 3 * * *"
+    },
+    {
       "path": "/api/cron/sweep-deleted-series",
       "schedule": "0 4 * * *"
     },

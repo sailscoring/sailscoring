@@ -375,11 +375,13 @@ where it is going before it goes there.
 
 ### Purging the public pages afterwards
 
-The public `/p` pages are cached at Vercel's edge until something purges
-them. The app purges on every change it makes itself, but a command run
-from a terminal can't reach the CDN. So `rename-org`, `enable-feature`,
-`disable-feature` and `delete-org` end by printing the purge command for
-the workspace they changed:
+The public `/p` pages are served from the public site snapshot in Blob
+storage, and cached at Vercel's edge until something purges them. The app
+rebuilds the snapshot and purges on every change it makes itself. A
+command run from a terminal rebuilds the snapshot too, but it can't reach
+the CDN. So `rename-org`, `enable-feature`, `disable-feature` and
+`delete-org` end by printing the purge command for the workspace they
+changed:
 
 ```bash
 pnpm public-cache:purge:prod <workspace-id>
@@ -389,9 +391,19 @@ It takes ids, not slugs, so it needs only the Vercel token and works for
 a workspace that has just been deleted (`--dry-run` prints the Vercel CLI
 command instead of running it, `--directory` purges just `/p`). The same
 goes for anything else that writes what `/p` shows from outside the app:
-the publication backfills and `republish` print the command too. For a
-migration or a hand-run `db:psql` change, purge the workspaces it touched,
-or `pnpm vercel cache purge` to empty the project's whole CDN.
+the publication backfills and `republish` print the command too. A
+migration or a hand-run `db:psql` change doesn't refresh the snapshot, so
+rebuild it first, then purge what it prints:
+
+```bash
+pnpm public-site:refresh:prod <workspace-id>…   # or --all
+```
+
+A daily cron rebuilds every snapshot anyway, so a missed refresh puts a
+page right within a day; the command is for when a day is too long. After
+a deploy that changes the snapshot's format, the first read of each
+workspace builds its own, so `--all` only saves those first visitors the
+wait.
 
 ## What Phase 7 deliberately left out (since shipped in Phase 10)
 

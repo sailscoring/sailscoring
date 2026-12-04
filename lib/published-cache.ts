@@ -46,8 +46,11 @@ export const DIRECTORY_CACHE_TAG = 'p:directory';
  * and failing it would be worse than the staleness, which `s-maxage` bounds
  * (a day for most pages; see `app/p/[[...slug]]/route.ts`).
  *
- * Call it after the write commits, never inside its transaction: a reader
- * arriving between the purge and the commit would re-cache the old state.
+ * Call it after the write commits and the public site snapshot is rebuilt,
+ * never before: the pages render from the snapshot, so a reader arriving
+ * between the purge and the rebuild would re-cache the old state. Writers
+ * don't call it directly — `refreshPublicSite` (`lib/public-site/refresh.ts`)
+ * rebuilds and then purges.
  */
 export async function purgePublishedCache(workspaceId: string): Promise<void> {
   await deleteTags([publishedCacheTag(workspaceId), DIRECTORY_CACHE_TAG]);

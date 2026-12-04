@@ -1,0 +1,54 @@
+# The public site snapshot
+
+Every `/p` page is rendered from a snapshot in Blob storage, never from
+Postgres (#792). The CDN keeps a page for a day, but a crawler walking an
+archive misses the CDN on every page, and when a miss read Postgres it kept
+Neon awake for hours. Now a miss costs a function invocation and a couple of
+Blob reads.
+
+## Shape
+
+Under `site/v1/` (`lib/public-site/format.ts`):
+
+- `workspaces.json` — slug → workspace id, for every workspace with
+  something public. `directory.json` — the `/p` directory.
+- `{ws}/nav.json` — one per workspace, overwritten on each rebuild: the
+  workspace's name, logo and features, folder metadata, season rows,
+  categories, redirects, and the hashed keys of everything else.
+- `{ws}/{name}.{hash}.json` — content-addressed objects the nav names: one
+  per published slug group, the listing, the `index.json` rows, the
+  competitor index, each ranking (computed ladders are computed here, over
+  published placings).
+- `{ws}/competitor/{slug}.json` — a timeline at a fixed key, so the nav
+  needn't list thousands of them; `people.json` records their hashes so a
+  rebuild writes only those that changed. The identity id's key holds an
+  alias to the slug.
+
+Results pages and data files stay where publishing puts them; the slug group
+carries their keys.
+
+## Rebuilding
+
+Writers call `refreshPublicSite(ws)` (`lib/public-site/refresh.ts`) after
+they commit, where they used to purge the CDN; it rebuilds, then purges.
+Within an API request the calls are held back and made once at the end.
+
+A rebuild computes three digests in Postgres — the site part, the people
+part, the instance — and rebuilds only the parts whose digest changed, and
+then writes only objects whose key is new. Afterwards it rechecks the
+digests and goes round again if a concurrent write moved them. Keys the nav
+stops naming are deleted a day later, so a reader holding the old nav can
+still follow it.
+
+A missing snapshot, or one in an older format, is built on first read. A
+daily cron forces a full rebuild and purges whatever changed, so a writer
+that missed its refresh is stale for a day at most. For a change made
+outside the app, `pnpm public-site:refresh:prod`.
+
+## Reading
+
+`lib/public-site/read.ts` holds the nav in instance memory and revalidates it
+with a conditional get on each request; content objects are immutable and
+kept in a small LRU. Page ETags are derived from the nav's, so a rebuild
+changes every page's ETag, as broad as the purge that follows it. An ESLint
+rule keeps `app/p` from importing anything that queries Postgres.
