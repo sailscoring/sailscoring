@@ -14,7 +14,9 @@ import { eq } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { getCareerArc } from '@/lib/career-arc';
+import { getCareerArc, listPublicIdentityArcs, loadPublicCompetitors } from '@/lib/career-arc';
+import { toCompetitorIndexEntries } from '@/lib/published-competitor-index';
+import { listPublishedSeriesIds } from '@/lib/published-repository';
 import * as schema from '@/lib/db/schema';
 import type { PublishedSeriesPage } from '@/lib/types';
 
@@ -369,5 +371,28 @@ describe.skipIf(skip)('getCareerArc placements', () => {
 
   test('returns null for an unknown identity', async () => {
     expect(await getCareerArc(workspaceId, uuid())).toBeNull();
+  });
+
+  // Last, so it runs over every identity the cases above left behind.
+  test('the bulk load gives each public identity the arc getCareerArc gives', async () => {
+    const { arcs, index } = await loadPublicCompetitors(workspaceId);
+    const identities = await db
+      .select({ id: schema.competitorIdentities.id })
+      .from(schema.competitorIdentities)
+      .where(eq(schema.competitorIdentities.workspaceId, workspaceId));
+    const expected = [];
+    for (const { id } of identities) {
+      const arc = await getCareerArc(workspaceId, id);
+      if (arc && (arc.entries.length > 0 || arc.rankingEntries.length > 0)) expected.push(arc);
+    }
+    expect(expected.length).toBeGreaterThan(1);
+    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+    expect([...arcs].sort(byId)).toEqual(expected.sort(byId));
+    expect(index).toEqual(
+      toCompetitorIndexEntries(
+        await listPublicIdentityArcs(workspaceId),
+        await listPublishedSeriesIds(workspaceId),
+      ),
+    );
   });
 });

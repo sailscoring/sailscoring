@@ -10,7 +10,15 @@ import {
   type ArcEntry,
   type IdentityWithArc,
 } from './competitor-identity-repository';
-import { publishedArcEntries, publishedCompetitors } from './published-placings';
+import {
+  publishedArcEntries,
+  publishedCompetitors,
+  type PublishedCompetitor,
+} from './published-placings';
+import {
+  toCompetitorIndexEntries,
+  type CompetitorIndexEntry,
+} from './published-competitor-index';
 import {
   getPublishedPathsBySeries,
   getPublishedPlacingsOfCompetitors,
@@ -102,30 +110,139 @@ export async function getCareerArc(
     workspaceId,
     identity.entries.map((e) => e.seriesId),
   );
-
-  // Public = published: an unpublished series is the club's explicit "not
-  // public", so it must not surface here at all — not even as a placing-only
-  // row — and nor does a competitor entered since the series was last
-  // published. The year span is recomputed from what survives, since the
-  // identity's first/last year span every entry.
   const placings = await getPublishedPlacingsOfCompetitors(
     workspaceId,
     identity.entries.filter((e) => !e.asPublished).map((e) => e.competitorId),
   );
-  const published = publishedArcEntries(
-    identity.entries,
-    new Set(publishedPaths.keys()),
-    publishedCompetitors(placings),
-  );
-
-  // As-published series (ADR-010) carry their places in the stored results.
+  const published = publishedCompetitors(placings);
   const { placements: storedPlacements } = await loadAsPublishedPlacements(
     getDb(),
-    [...new Set(published.filter((e) => e.asPublished).map((e) => e.seriesId))],
+    asPublishedSeriesOnRecord([identity], publishedPaths, published),
+  );
+  const rankingRows = identity.slug ? await readAsPublishedRankingRows(workspaceId) : [];
+  return assembleCareerArc(identity, { publishedPaths, published, storedPlacements, rankingRows });
+}
+
+/**
+ * Every identity in the workspace with something public — its timeline as
+ * {@link getCareerArc} gives it — and the public competitor index, from a
+ * handful of reads for the whole workspace rather than several per identity.
+ * The public site snapshot is built from this.
+ */
+export async function loadPublicCompetitors(workspaceId: string): Promise<{
+  arcs: CareerArc[];
+  index: CompetitorIndexEntry[];
+}> {
+  const identities = await listIdentitiesWithArcs(workspaceId);
+  const seriesIds = [...new Set(identities.flatMap((i) => i.entries.map((e) => e.seriesId)))];
+  const [publishedPaths, placings, rankingRows] = await Promise.all([
+    getPublishedPathsBySeries(workspaceId, seriesIds),
+    getWorkspacePublishedPlacings(workspaceId),
+    readAsPublishedRankingRows(workspaceId),
+  ]);
+  const published = publishedCompetitors(placings);
+  const { placements: storedPlacements } = await loadAsPublishedPlacements(
+    getDb(),
+    asPublishedSeriesOnRecord(identities, publishedPaths, published),
+  );
+  const inputs = { publishedPaths, published, storedPlacements, rankingRows };
+  const arcs = identities
+    .map((identity) => assembleCareerArc(identity, inputs))
+    .filter((arc) => arc.entries.length > 0 || arc.rankingEntries.length > 0);
+
+  const publishedIds = new Set(publishedPaths.keys());
+  const index = toCompetitorIndexEntries(
+    identities.map((identity) => ({
+      ...identity,
+      entries: publishedArcEntries(identity.entries, publishedIds, published),
+    })),
+    publishedIds,
+    rankingSeasonsBySlug(rankingRows),
+  );
+  return { arcs, index };
+}
+
+/** Each identity slug's seasons in the workspace's as-published rankings:
+ *  what the public competitor index adds to a competitor's years. */
+export function rankingSeasonsBySlug(
+  rankingRows: readonly Pick<AsPublishedRankingRow, 'season' | 'table'>[],
+): Map<string, number[]> {
+  const bySlug = new Map<string, number[]>();
+  for (const r of rankingRows) {
+    for (const row of r.table.rows) {
+      if (!row.identity) continue;
+      const seasons = bySlug.get(row.identity) ?? [];
+      seasons.push(r.season);
+      bySlug.set(row.identity, seasons);
+    }
+  }
+  return bySlug;
+}
+
+type AsPublishedRankingRow = Awaited<ReturnType<typeof readAsPublishedRankingRows>>[number];
+
+/** The workspace's as-published rankings with their tables. Volumes are
+ *  small (tens of rankings), so rows are matched to identities in memory
+ *  rather than teaching the DB about jsonb row shapes. */
+async function readAsPublishedRankingRows(workspaceId: string) {
+  return getDb()
+    .select({
+      id: asPublishedRankings.id,
+      name: asPublishedRankings.name,
+      slug: asPublishedRankings.slug,
+      season: asPublishedRankings.season,
+      fleetLabel: asPublishedRankings.fleetLabel,
+      rankedCount: asPublishedRankings.rankedCount,
+      table: asPublishedRankings.table,
+    })
+    .from(asPublishedRankings)
+    .where(eq(asPublishedRankings.workspaceId, workspaceId));
+}
+
+/** The as-published series whose stored ranks the given identities' public
+ *  entries need. */
+function asPublishedSeriesOnRecord(
+  identities: readonly IdentityWithArc[],
+  publishedPaths: ReadonlyMap<string, string>,
+  published: ReadonlyMap<string, PublishedCompetitor>,
+): string[] {
+  const publishedIds = new Set(publishedPaths.keys());
+  const ids = new Set<string>();
+  for (const identity of identities) {
+    for (const e of publishedArcEntries(identity.entries, publishedIds, published)) {
+      if (e.asPublished) ids.add(e.seriesId);
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * One identity's public arc from what was read for it. Public = published:
+ * an unpublished series is the club's explicit "not public", so it must not
+ * surface here at all — not even as a placing-only row — and nor does a
+ * competitor entered since the series was last published. The year span is
+ * recomputed from what survives, since the identity's first/last year span
+ * every entry. As-published series (ADR-010) carry their places in the
+ * stored results.
+ */
+function assembleCareerArc(
+  identity: IdentityWithArc,
+  inputs: {
+    publishedPaths: ReadonlyMap<string, string>;
+    published: ReadonlyMap<string, PublishedCompetitor>;
+    storedPlacements: ReadonlyMap<string, ReadonlyMap<string, ArcPlacement>>;
+    rankingRows: readonly AsPublishedRankingRow[];
+  },
+): CareerArc {
+  const { publishedPaths, published, storedPlacements, rankingRows } = inputs;
+  const onRecord = publishedArcEntries(
+    identity.entries,
+    new Set(publishedPaths.keys()),
+    published,
   );
 
   const unplaced: ArcPlacement = { rank: null, fleetSize: null, fleetName: null };
-  const entries: CareerArcEntry[] = published.map(({ published: record, ...entry }) => {
+  const entries: CareerArcEntry[] = onRecord.map(({ published: record, ...entry }) => {
     const placement: ArcPlacement = record
       ? { rank: record.rank, fleetSize: record.fleetSize, fleetName: record.fleetName }
       : (storedPlacements.get(entry.seriesId)?.get(entry.competitorId) ?? unplaced);
@@ -141,22 +258,9 @@ export async function getCareerArc(
   const lastYear = years.length ? Math.max(...years) : null;
 
   // Season-ranking achievements: every as-published ranking row carrying
-  // this identity's slug. Volumes are small (tens of rankings), so filter
-  // in memory rather than teaching the DB about jsonb row shapes.
+  // this identity's slug.
   const rankingEntries: CareerArcRankingEntry[] = [];
   if (identity.slug) {
-    const rankingRows = await getDb()
-      .select({
-        id: asPublishedRankings.id,
-        name: asPublishedRankings.name,
-        slug: asPublishedRankings.slug,
-        season: asPublishedRankings.season,
-        fleetLabel: asPublishedRankings.fleetLabel,
-        rankedCount: asPublishedRankings.rankedCount,
-        table: asPublishedRankings.table,
-      })
-      .from(asPublishedRankings)
-      .where(eq(asPublishedRankings.workspaceId, workspaceId));
     for (const r of rankingRows) {
       const row = r.table.rows.find((x) => x.identity === identity.slug);
       if (!row) continue;
