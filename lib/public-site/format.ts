@@ -39,8 +39,8 @@ import type {
   listPublishedByWorkspace,
   PublicWorkspace,
   PublishedGroupMember,
-  PublishedSeasonTreeRows,
 } from '../published-repository';
+import type { PublishedSeasonTreeRows } from '../published-season-tree';
 import type { RankingConfig } from '../ranking';
 import type {
   AsPublishedRankingRecord,

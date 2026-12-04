@@ -78,23 +78,6 @@ export interface CareerArcRankingEntry {
 }
 
 /**
- * Every identity in the workspace with only the public part of its arc —
- * what {@link getCareerArc} shows, for the public competitor index.
- */
-export async function listPublicIdentityArcs(workspaceId: string): Promise<IdentityWithArc[]> {
-  const [identities, publishedIds, placings] = await Promise.all([
-    listIdentitiesWithArcs(workspaceId),
-    listPublishedSeriesIds(workspaceId),
-    getWorkspacePublishedPlacings(workspaceId),
-  ]);
-  const published = publishedCompetitors(placings);
-  return identities.map((identity) => ({
-    ...identity,
-    entries: publishedArcEntries(identity.entries, publishedIds, published),
-  }));
-}
-
-/**
  * One identity's public career arc with finishing positions, or null if the
  * identity isn't in the workspace. Nothing is scored: the placings are read
  * as they were published.

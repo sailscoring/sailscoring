@@ -1,7 +1,8 @@
 /**
  * The static public-URL redirect table (ADR-011): operator-maintained rows
- * the `/p/` route consults only after everything else 404s. Route wiring is
- * a thin 301; the lookup contract is what's worth pinning here.
+ * the `/p/` route consults only after everything else 404s, from the public
+ * site snapshot. Route wiring is a thin 301; the table's contract is what's
+ * worth pinning here.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
@@ -9,7 +10,10 @@ import { eq } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
 
 import * as schema from '@/lib/db/schema';
-import { getPublishedRedirect } from '@/lib/published-repository';
+import { listPublishedRedirects } from '@/lib/published-repository';
+
+const getPublishedRedirect = async (workspaceId: string, fromPath: string) =>
+  (await listPublishedRedirects(workspaceId)).get(fromPath) ?? null;
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;

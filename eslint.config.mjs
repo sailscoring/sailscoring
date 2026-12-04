@@ -141,6 +141,32 @@ const config = [
       ],
     },
   },
+  /**
+   * The public `/p` pages read only the public site snapshot, never Postgres
+   * (#792): a crawler walking an archive must not wake the database. These
+   * modules query it, so the route and the snapshot reader may not import
+   * them. What a page needs goes into the snapshot (`lib/public-site/build.ts`)
+   * instead.
+   */
+  {
+    files: ['app/p/**/*.{ts,tsx}', 'lib/public-site/read.ts', 'lib/public-site/format.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex:
+                '(^@/lib/|\\.\\./|^\\./)(db/|published-repository|competitor-identity-repository|career-arc$|ranking-standings|postgres-repository|public-site/(build|digest|refresh))',
+              allowTypeImports: true,
+              message:
+                '/p reads the public site snapshot, never Postgres — put what the page needs in the snapshot (lib/public-site/build.ts).',
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     ignores: [
       // Agent worktrees: a second checkout of this repo living inside it.

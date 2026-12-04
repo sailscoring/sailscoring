@@ -8,7 +8,19 @@ import { refreshPublicSite } from './public-site/refresh';
 import type { PublishedPlacing } from './published-placings';
 import { humanizeSlug, kebab } from './publishing';
 import type { PublishedCategory } from './published-category';
-import { publicationPath, seasonLikeSlug } from './published-tree';
+import { publicationPath } from './published-tree';
+import {
+  assemblePublishedSeasonTree,
+  seasonOf,
+  type PublishedSeason,
+  type PublishedSeasonTreeRows,
+} from './published-season-tree';
+
+export {
+  assemblePublishedSeasonTree,
+  type PublishedSeason,
+  type PublishedSeasonTreeRows,
+} from './published-season-tree';
 import type { PublicationSummary, PublishedSeries, PublishedSeriesPage } from './types';
 
 /**
@@ -560,95 +572,6 @@ export async function listPublishedByWorkspace(workspaceId: string): Promise<
     .sort((a, b) => b.publishedAt - a.publishedAt);
 }
 
-/**
- * The freshness inputs for the public workspace listing, without the `pages`
- * JSONB. Same rows, joins and ordering as {@link listPublishedByWorkspace} —
- * only the page detail is condensed, into an `md5` Postgres computes so the
- * column itself never crosses the wire.
- *
- * The listing needs the full page lists to render, but a client revalidating a
- * copy it already holds does not. Reading this first lets an unchanged page
- * answer 304 without transferring every publication's pages, which on a
- * workspace with a large archive is the bulk of the request.
- *
- * One row per publication rather than per slug: everything the grouped listing
- * derives — the title, the season, `fleetCount`, the representative series'
- * placement — is a function of these fields plus the folder metadata the
- * caller already folds into the ETag, so hashing the rows is a sound (and
- * slightly broader) basis than hashing the grouped result.
- */
-export async function listPublishedByWorkspaceDigest(
-  workspaceId: string,
-): Promise<
-  {
-    slug: string;
-    seriesId: string | null;
-    publishedAt: number;
-    publishedVersion: number;
-    contentHash: string;
-    pagesHash: string;
-    /** md5 of the publish-time summary; '' while it is null. */
-    summaryHash: string;
-    /** The publication's id while its API resources exist (ADR-015), else
-     *  null: what its `index.json` entry links. */
-    apiId: string | null;
-    seriesName: string | null;
-    archived: boolean | null;
-    seriesOrder: number | null;
-    startYear: number | null;
-    categoryName: string | null;
-    categoryOrder: number | null;
-  }[]
-> {
-  const rows = await getDb()
-    .select({
-      slug: schema.publishedSeries.slug,
-      seriesId: schema.publishedSeries.seriesId,
-      publishedAt: schema.publishedSeries.publishedAt,
-      publishedVersion: schema.publishedSeries.publishedVersion,
-      contentHash: schema.publishedSeries.contentHash,
-      // jsonb has a canonical text form, so this digest is stable for a given
-      // stored value — the same page list always hashes the same way.
-      pagesHash: sql<string>`md5(${schema.publishedSeries.pages}::text)`,
-      summaryHash: sql<string>`coalesce(md5(${schema.publishedSeries.summary}::text), '')`,
-      id: schema.publishedSeries.id,
-      apiView: schema.publishedSeries.apiView,
-      seriesName: schema.series.name,
-      archived: schema.series.archived,
-      seriesOrder: schema.series.displayOrder,
-      startDate: schema.series.startDate,
-      categoryName: schema.categories.name,
-      categoryOrder: schema.categories.displayOrder,
-    })
-    .from(schema.publishedSeries)
-    .leftJoin(
-      schema.series,
-      eq(schema.publishedSeries.seriesId, schema.series.id),
-    )
-    .leftJoin(
-      schema.categories,
-      eq(schema.series.categoryId, schema.categories.id),
-    )
-    .where(eq(schema.publishedSeries.workspaceId, workspaceId))
-    .orderBy(desc(schema.publishedSeries.publishedAt));
-  return rows.map((r) => ({
-    slug: r.slug,
-    seriesId: r.seriesId,
-    publishedAt: r.publishedAt.getTime(),
-    publishedVersion: r.publishedVersion,
-    contentHash: r.contentHash,
-    pagesHash: r.pagesHash,
-    summaryHash: r.summaryHash,
-    apiId: r.apiView ? r.id : null,
-    seriesName: r.seriesName,
-    archived: r.archived,
-    seriesOrder: r.seriesOrder,
-    startYear: yearOf(r.startDate),
-    categoryName: r.categoryName,
-    categoryOrder: r.categoryOrder,
-  }));
-}
-
 /** One publication as the public `index.json` lists it (#669). */
 export interface IndexPublicationRow {
   slug: string;
@@ -837,27 +760,6 @@ export async function readPublicationPages(
   );
 }
 
-/** The redirect target for a moved public path (ADR-011), or null. `fromPath`
- *  is the path under `/p/{ws}/` (no leading slash); the returned target is
- *  the same shape. Consulted by the `/p/` route only after everything else
- *  404s, so a redirect can never shadow a live page. */
-export async function getPublishedRedirect(
-  workspaceId: string,
-  fromPath: string,
-): Promise<string | null> {
-  const [row] = await getDb()
-    .select({ toPath: schema.publishedRedirects.toPath })
-    .from(schema.publishedRedirects)
-    .where(
-      and(
-        eq(schema.publishedRedirects.workspaceId, workspaceId),
-        eq(schema.publishedRedirects.fromPath, fromPath),
-      ),
-    )
-    .limit(1);
-  return row?.toPath ?? null;
-}
-
 /** Every redirect in a workspace's table (ADR-011), from-path → to-path:
  *  the public site snapshot carries them all, so a 404 can be redirected
  *  without a query. */
@@ -937,30 +839,6 @@ export async function pinPublishedFolderLabelIfAbsent(
   await refreshPublicSite(workspaceId);
 }
 
-/** The season a published slug files under (ADR-011): the folder-metadata
- *  pin, a season-like slug itself, or the representative series' start year.
- *  Null = undated. */
-function seasonOf(
-  slug: string,
-  meta: { season: string | null } | undefined,
-  year: number | null,
-): string | null {
-  if (meta?.season) return meta.season;
-  if (seasonLikeSlug(slug)) return slug;
-  return year != null ? String(year) : null;
-}
-
-/** One season of the workspace's publication tree (ADR-011). `segment` is
- *  its URL form under `/p/{ws}/`; `folders` are the published top-level
- *  folders filed in it (for the archive shape, the single folder whose slug
- *  IS the season). */
-export interface PublishedSeason {
-  label: string;
-  segment: string;
-  current: boolean;
-  folders: { slug: string; label: string }[];
-}
-
 /**
  * The workspace's seasons, newest first, each with its published top-level
  * folders (ADR-011). Seasons union the defined rows (`workspace_seasons`)
@@ -978,17 +856,6 @@ export async function getPublishedSeasonTree(
   ]);
   return assemblePublishedSeasonTree(rows, meta);
 }
-
-/** The rows behind {@link getPublishedSeasonTree}. */
-export type PublishedSeasonTreeRows = {
-  publications: {
-    slug: string;
-    seriesName: string | null;
-    publishedAt: Date;
-    startDate: string | null;
-  }[];
-  defined: { label: string; isCurrent: boolean }[];
-};
 
 /**
  * The season tree's two reads, issued together.
@@ -1026,73 +893,6 @@ export async function readPublishedSeasonTreeRows(
       .where(eq(schema.workspaceSeasons.workspaceId, workspaceId)),
   ]);
   return { publications, defined };
-}
-
-/** Assemble the season tree from its rows and the folder metadata. Pure — no
- *  reads, so a caller that already has both can skip straight to this. */
-export function assemblePublishedSeasonTree(
-  { publications: rows, defined }: PublishedSeasonTreeRows,
-  meta: Map<string, { label: string | null; season: string | null }>,
-): { seasons: PublishedSeason[]; undated: { slug: string; label: string }[] } {
-  const groups = new Map<
-    string,
-    { names: (string | null)[]; at: number; year: number | null }
-  >();
-  for (const r of rows) {
-    const g = groups.get(r.slug) ?? { names: [], at: 0, year: null };
-    g.names.push(r.seriesName);
-    if (r.publishedAt.getTime() > g.at) {
-      g.at = r.publishedAt.getTime();
-      g.year = yearOf(r.startDate);
-    }
-    groups.set(r.slug, g);
-  }
-
-  const folderOf = (slug: string, g: { names: (string | null)[] }) => ({
-    slug,
-    label:
-      meta.get(slug)?.label ??
-      (g.names.length === 1 && g.names[0] !== null
-        ? g.names[0]
-        : humanizeSlug(slug)),
-  });
-
-  const bySeason = new Map<string, { slug: string; label: string; at: number }[]>();
-  const undated: { slug: string; label: string }[] = [];
-  for (const [slug, g] of groups) {
-    const season = seasonOf(slug, meta.get(slug), g.year);
-    if (season === null) {
-      undated.push(folderOf(slug, g));
-      continue;
-    }
-    const list = bySeason.get(season) ?? [];
-    list.push({ ...folderOf(slug, g), at: g.at });
-    bySeason.set(season, list);
-  }
-
-  for (const d of defined) {
-    if (!bySeason.has(d.label)) bySeason.set(d.label, []);
-  }
-
-  const labels = [...bySeason.keys()].sort((a, b) => b.localeCompare(a));
-  const explicitCurrent = defined.find((d) => d.isCurrent)?.label;
-  const current =
-    explicitCurrent !== undefined && bySeason.has(explicitCurrent)
-      ? explicitCurrent
-      : labels[0];
-  const seasons: PublishedSeason[] = labels.map((label) => ({
-    label,
-    segment: kebab(label),
-    current: label === current,
-    folders: (bySeason.get(label) ?? [])
-      // A season-named folder (the archive shape) leads; the rest newest
-      // publish first.
-      .sort((a, b) =>
-        a.slug === kebab(label) ? -1 : b.slug === kebab(label) ? 1 : b.at - a.at,
-      )
-      .map(({ slug, label: l }) => ({ slug, label: l })),
-  }));
-  return { seasons, undated };
 }
 
 /**

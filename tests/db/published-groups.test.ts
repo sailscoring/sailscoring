@@ -12,7 +12,6 @@ import * as schema from '@/lib/db/schema';
 import {
   getPublicWorkspace,
   getPublishedGroupByWorkspaceSlug,
-  getPublishedRedirect,
   getWorkspaceBySlug,
   listPublishedGroups,
   listPublishedRedirects,
@@ -102,9 +101,6 @@ describe.skipIf(!DATABASE_URL)('bulk published reads', () => {
       summer: '2026/summer',
       'winter/main': '2025/winter/main',
     });
-    for (const [from, to] of redirects) {
-      expect(await getPublishedRedirect(workspaceId, from)).toBe(to);
-    }
     expect(await getPublicWorkspace(workspaceId)).toEqual(await getWorkspaceBySlug(slug));
     expect((await getPublicWorkspace(workspaceId))?.slug).toBe(slug);
   });

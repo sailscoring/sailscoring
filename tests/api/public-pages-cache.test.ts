@@ -5,8 +5,9 @@
  * writer purges it first. So a page's ETag must change whenever anything the
  * page shows changes. After a purge, a browser revalidates with the ETag it
  * holds, and an unchanged ETag gets a 304: the old copy stays on screen. The
- * workspace and series names are read live rather than from the
- * publication, so they are the inputs at risk.
+ * workspace and series names come from their own rows rather than from the
+ * publication, so they are the inputs at risk. The renames below are written
+ * directly, standing for any writer, and refreshed as a writer would.
  *
  * Skipped when DATABASE_URL is unset.
  */
@@ -25,6 +26,7 @@ import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
 import { GET } from '@/app/p/[[...slug]]/route';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -151,6 +153,7 @@ describe.skipIf(!DATABASE_URL)('public pages in the CDN', () => {
       .update(schema.organization)
       .set({ name: 'Renamed Club' })
       .where(eq(schema.organization.id, workspaceId));
+    await refreshPublicSite(workspaceId);
     await expectChanged(before);
   });
 
@@ -162,6 +165,7 @@ describe.skipIf(!DATABASE_URL)('public pages in the CDN', () => {
       `${base}/summer-series/standings`,
     ]);
     await db.update(schema.series).set({ name: 'Summer League' }).where(eq(schema.series.id, seriesId));
+    await refreshPublicSite(workspaceId);
     await expectChanged(before);
   });
 });

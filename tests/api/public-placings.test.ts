@@ -23,11 +23,12 @@ import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
-import { getCareerArc, listPublicIdentityArcs } from '@/lib/career-arc';
+import { getCareerArc, loadPublicCompetitors } from '@/lib/career-arc';
 import { computeRankingStandings } from '@/lib/ranking-standings';
 import type { RankingConfig } from '@/lib/ranking';
 import { serializeOrgMetadata } from '@/lib/features';
 import { GET } from '@/app/p/[[...slug]]/route';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -150,6 +151,8 @@ describe.skipIf(skip)('public pages read the published placings', () => {
     await db.insert(schema.rankings).values({
       id: uuid(), workspaceId, name: 'Season', slug: 'season', config, publishedAt: new Date(),
     });
+    // Written directly, so refreshed as the rankings handler would.
+    await refreshPublicSite(workspaceId);
   });
 
   afterAll(async () => {
@@ -189,13 +192,18 @@ describe.skipIf(skip)('public pages read the published placings', () => {
       expect(html, path).not.toContain('Cara');
       expect(html, path).not.toContain('111');
     }
-    const index = await listPublicIdentityArcs(workspaceId);
-    expect(
-      index
-        .filter((i) => i.entries.length > 0)
-        .map((i) => [i.label, i.entries.map((e) => e.sailNumber)])
-        .sort(),
-    ).toEqual([['Aoife', ['1']], ['Brian', ['2']]]);
+    // A link made before slugs names the identity's id, and lands on the
+    // same timeline.
+    const byId = await get(`${base}/competitor/${sailors.get('Aoife')!.identityId}`);
+    expect(byId.status).toBe(200);
+    expect(await byId.text()).toContain('Aoife');
+    expect((await get(`${base}/competitor/${uuid()}`)).status).toBe(404);
+
+    const { index } = await loadPublicCompetitors(workspaceId);
+    expect(index.map((i) => [i.name, i.sailNumbers]).sort()).toEqual([
+      ['Aoife', ['1']],
+      ['Brian', ['2']],
+    ]);
 
     // Publishing takes it all.
     await publishSeries(ctx, seriesId, {});

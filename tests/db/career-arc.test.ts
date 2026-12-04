@@ -14,9 +14,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { getCareerArc, listPublicIdentityArcs, loadPublicCompetitors } from '@/lib/career-arc';
-import { toCompetitorIndexEntries } from '@/lib/published-competitor-index';
-import { listPublishedSeriesIds } from '@/lib/published-repository';
+import { getCareerArc, loadPublicCompetitors } from '@/lib/career-arc';
 import * as schema from '@/lib/db/schema';
 import type { PublishedSeriesPage } from '@/lib/types';
 
@@ -388,11 +386,9 @@ describe.skipIf(skip)('getCareerArc placements', () => {
     expect(expected.length).toBeGreaterThan(1);
     const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
     expect([...arcs].sort(byId)).toEqual(expected.sort(byId));
-    expect(index).toEqual(
-      toCompetitorIndexEntries(
-        await listPublicIdentityArcs(workspaceId),
-        await listPublishedSeriesIds(workspaceId),
-      ),
+    // The index lists each public timeline that has a public URL.
+    expect(index.map((e) => e.slug).sort()).toEqual(
+      expected.flatMap((a) => (a.slug ? [a.slug] : [])).sort(),
     );
   });
 });
