@@ -1,0 +1,344 @@
+import 'server-only';
+
+import { mapWithConcurrency } from '../concurrency';
+import { getDb } from '../db/client';
+import { sql } from 'drizzle-orm';
+import { purgeDirectoryCache, purgePublishedCache } from '../published-cache';
+import {
+  getPublicWorkspace,
+  seriesHasPublication,
+  workspaceHasPublished,
+} from '../published-repository';
+import { buildInstancePart, buildPeoplePart, buildSitePart } from './build';
+import { instanceDigest, peopleDigest, siteDigest } from './digest';
+import {
+  competitorKey,
+  contentKey,
+  directoryKey,
+  navKey,
+  peopleKey,
+  SITE_FORMAT_VERSION,
+  workspacesKey,
+  type ContentRef,
+  type SiteCompetitor,
+  type SiteDirectory,
+  type SiteNav,
+  type SitePeople,
+  type SiteWorkspaces,
+} from './format';
+import { deleteKey, hashOf, putJson, readCurrent } from './store';
+
+/**
+ * Keeping the public site snapshot current (#792).
+ *
+ * Every write that changes what `/p` shows calls one of the `refreshPublic*`
+ * functions after it commits — never inside its transaction, or a reader
+ * could rebuild from the state before it. Each rebuilds what the write
+ * changed, writes it, and only then drops the CDN's copies, so the next
+ * reader is served the new snapshot rather than re-caching the old one.
+ *
+ * A failure is logged, not thrown: the write it follows has succeeded, and
+ * the daily rebuild repairs what a failed refresh left behind.
+ */
+
+/** How many times a rebuild goes round when writes keep landing under it. */
+const ROUNDS = 3;
+/** How long an object the nav stopped naming is kept for readers that
+ *  fetched the previous nav. */
+const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
+const WRITE_CONCURRENCY = 16;
+
+/** Rebuild what changed in a workspace's snapshot and the instance's, then
+ *  drop its pages from the CDN. */
+export async function refreshPublicSite(workspaceId: string): Promise<void> {
+  await rebuildQuietly(() => rebuildWorkspace(workspaceId), workspaceId);
+  await rebuildQuietly(() => rebuildInstance(), 'instance');
+  await purgePublishedCache(workspaceId);
+}
+
+/** {@link refreshPublicSite}, for a write to a series: only a published
+ *  series is on `/p`. */
+export async function refreshPublicSiteForSeries(
+  workspaceId: string,
+  seriesId: string,
+): Promise<void> {
+  if (await seriesHasPublication(seriesId)) await refreshPublicSite(workspaceId);
+}
+
+/** {@link refreshPublicSite}, for a workspace-wide write: only a workspace
+ *  that has published is on `/p`. */
+export async function refreshPublicSiteIfPublished(workspaceId: string): Promise<void> {
+  if (await workspaceHasPublished(workspaceId)) await refreshPublicSite(workspaceId);
+}
+
+/** For a change to how a workspace is listed in the directory rather than
+ *  to what it publishes. */
+export async function refreshPublicDirectory(): Promise<void> {
+  await rebuildQuietly(() => rebuildInstance(), 'instance');
+  await purgeDirectoryCache();
+}
+
+/**
+ * Rebuild every snapshot from scratch, ignoring the digests: the daily
+ * backstop for a writer that missed its refresh, or an input a digest misses.
+ * Only objects whose content changed are written, and only workspaces whose
+ * snapshot changed are purged. Returns the workspaces that changed.
+ */
+export async function rebuildAllPublicSites(): Promise<string[]> {
+  const rows = await getDb().execute<{ id: string }>(sql`
+    select id from organization o
+    where exists (select 1 from published_series p where p.workspace_id = o.id)
+       or exists (select 1 from rankings k where k.workspace_id = o.id and k.published_at is not null)
+       or exists (select 1 from as_published_rankings a where a.workspace_id = o.id)`);
+  const changed: string[] = [];
+  for (const { id } of rows) {
+    if (await rebuildQuietly(() => rebuildWorkspace(id, { force: true }), id)) {
+      changed.push(id);
+      await purgePublishedCache(id);
+    }
+  }
+  if (await rebuildQuietly(() => rebuildInstance({ force: true }), 'instance')) {
+    await purgeDirectoryCache();
+  }
+  return changed;
+}
+
+async function rebuildQuietly(rebuild: () => Promise<boolean>, what: string): Promise<boolean> {
+  try {
+    return await rebuild();
+  } catch (err) {
+    console.error(`public site rebuild failed for ${what} (non-fatal):`, err);
+    return false;
+  }
+}
+
+/**
+ * Rebuild a workspace's snapshot where its digests say it changed (every
+ * part when `force`). Returns whether anything was written.
+ *
+ * Two writes landing together each refresh, and the one whose rebuild read
+ * the older state may finish last. So after writing, the digests are taken
+ * again: if they moved while this rebuild ran, it goes round again, and the
+ * last refresh to finish leaves the snapshot matching the database.
+ */
+export async function rebuildWorkspace(
+  workspaceId: string,
+  opts: { force?: boolean } = {},
+): Promise<boolean> {
+  let force = opts.force === true;
+  let wrote = false;
+  for (let round = 0; round < ROUNDS; round++) {
+    const [workspace, prev, site, people] = await Promise.all([
+      getPublicWorkspace(workspaceId),
+      readCurrent<SiteNav>(navKey(workspaceId)),
+      siteDigest(workspaceId),
+      peopleDigest(workspaceId),
+    ]);
+    const current = prev?.version === SITE_FORMAT_VERSION ? prev : null;
+    if (!workspace) {
+      if (current) await removeWorkspace(workspaceId, current);
+      return current !== null;
+    }
+    const needSite = force || !current || current.digests.site !== site;
+    const needPeople = force || !current || current.digests.people !== people;
+    if (!needSite && !needPeople) return wrote;
+
+    const written = new Set([...namedKeys(workspaceId, current), ...Object.keys(current?.retired ?? {})]);
+    /** Write a content object unless the nav already has this version. */
+    const write = async (name: string, body: unknown): Promise<ContentRef> => {
+      const text = JSON.stringify(body);
+      const ref = { name, hash: hashOf(text) };
+      const key = contentKey(workspaceId, name, ref.hash);
+      if (!written.has(key)) await putJson(key, text);
+      written.add(key);
+      return ref;
+    };
+
+    const next: SiteNav = current
+      ? { ...current, workspace, digests: { site, people } }
+      : {
+          version: SITE_FORMAT_VERSION,
+          digests: { site, people },
+          workspace,
+          folderMeta: [],
+          seasonRows: { publications: [], defined: [] },
+          categories: [],
+          redirects: {},
+          groups: {},
+          listing: null,
+          indexRows: null,
+          competitorsLink: false,
+          competitorIndex: null,
+          rankings: [],
+          retired: {},
+        };
+
+    if (needSite) {
+      const part = await buildSitePart(workspace);
+      const groups = await mapWithConcurrency(
+        [...part.groups],
+        WRITE_CONCURRENCY,
+        async ([slug, members]) => [slug, await write(`group/${slug}`, members)] as const,
+      );
+      Object.assign(next, {
+        folderMeta: part.folderMeta,
+        seasonRows: part.seasonRows,
+        categories: part.categories,
+        redirects: part.redirects,
+        groups: Object.fromEntries(groups),
+        listing: part.listing ? await write('listing', part.listing) : null,
+        indexRows: part.indexRows ? await write('index-rows', part.indexRows) : null,
+      });
+    }
+
+    if (needPeople) {
+      const part = await buildPeoplePart(workspace);
+      await writeTimelines(workspaceId, part.timelines);
+      next.competitorsLink = part.competitorsLink;
+      next.competitorIndex = part.competitorIndex
+        ? await write('competitors', part.competitorIndex)
+        : null;
+      next.rankings = [];
+      for (const r of part.rankings) {
+        const ref = await write(`ranking/${r.slug}`, r.body);
+        next.rankings.push({ ...ref, slug: r.slug, title: r.title, kind: r.body.kind });
+      }
+    }
+
+    // Objects the new nav stops naming are kept a day, then deleted.
+    const now = Date.now();
+    const named = new Set(namedKeys(workspaceId, next));
+    const retired: Record<string, number> = { ...(current?.retired ?? {}) };
+    for (const key of namedKeys(workspaceId, current)) {
+      if (!named.has(key)) retired[key] ??= now;
+    }
+    for (const key of named) delete retired[key];
+    const expired = Object.keys(retired).filter((k) => now - retired[k]! > RETIRE_AFTER_MS);
+    for (const key of expired) delete retired[key];
+    next.retired = retired;
+
+    const text = JSON.stringify(next);
+    if (current === null || text !== JSON.stringify(current)) {
+      await putJson(navKey(workspaceId), text);
+      wrote = true;
+    }
+    await mapWithConcurrency(expired, WRITE_CONCURRENCY, deleteKey);
+
+    force = false;
+    const [siteAfter, peopleAfter] = await Promise.all([
+      siteDigest(workspaceId),
+      peopleDigest(workspaceId),
+    ]);
+    if (siteAfter === site && peopleAfter === people) return wrote;
+  }
+  console.warn(`public site rebuild for ${workspaceId} did not settle in ${ROUNDS} rounds`);
+  return wrote;
+}
+
+/** Every content key a nav names. */
+function namedKeys(workspaceId: string, nav: SiteNav | null): string[] {
+  if (!nav) return [];
+  const refs: (ContentRef | null)[] = [
+    ...Object.values(nav.groups),
+    nav.listing,
+    nav.indexRows,
+    nav.competitorIndex,
+    ...nav.rankings,
+  ];
+  return refs.flatMap((r) => (r ? [contentKey(workspaceId, r.name, r.hash)] : []));
+}
+
+/**
+ * Write each public timeline at its fixed key, and remove those no longer
+ * public. A timeline is under its identity's slug; its id, which old links
+ * name, holds where to find it (or the timeline itself, for an identity with
+ * no slug yet). The manifest of what was written lets a rebuild write only
+ * the timelines that changed — a workspace can have thousands.
+ */
+async function writeTimelines(
+  workspaceId: string,
+  timelines: Map<string, import('../career-arc').CareerArc>,
+): Promise<void> {
+  const prevPeople = await readCurrent<SitePeople>(peopleKey(workspaceId));
+  const prev = prevPeople?.version === SITE_FORMAT_VERSION ? prevPeople.timelines : {};
+  const next: SitePeople['timelines'] = {};
+  const writes: { key: string; text: string }[] = [];
+  for (const [id, arc] of timelines) {
+    const body: SiteCompetitor = { kind: 'timeline', arc };
+    const text = JSON.stringify(body);
+    const hash = hashOf(text);
+    const refs = arc.slug ? [arc.slug, id] : [id];
+    next[id] = { refs, hash };
+    if (prev[id]?.hash === hash && prev[id]!.refs.join() === refs.join()) continue;
+    writes.push({ key: competitorKey(workspaceId, refs[0]!), text });
+    if (arc.slug) {
+      const alias: SiteCompetitor = { kind: 'alias', slug: arc.slug };
+      writes.push({ key: competitorKey(workspaceId, id), text: JSON.stringify(alias) });
+    }
+  }
+  const stillNamed = new Set(Object.values(next).flatMap((t) => t.refs));
+  const removed = Object.values(prev)
+    .flatMap((t) => t.refs)
+    .filter((ref) => !stillNamed.has(ref));
+  await mapWithConcurrency(writes, WRITE_CONCURRENCY, ({ key, text }) => putJson(key, text));
+  await mapWithConcurrency(removed, WRITE_CONCURRENCY, (ref) =>
+    deleteKey(competitorKey(workspaceId, ref)),
+  );
+  if (writes.length > 0 || removed.length > 0 || !prevPeople) {
+    const manifest: SitePeople = { version: SITE_FORMAT_VERSION, timelines: next };
+    await putJson(peopleKey(workspaceId), JSON.stringify(manifest));
+  }
+}
+
+/** A workspace that no longer exists: remove what its snapshot names. */
+async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void> {
+  const people = await readCurrent<SitePeople>(peopleKey(workspaceId));
+  const keys = [
+    ...namedKeys(workspaceId, nav),
+    ...Object.keys(nav.retired),
+    ...Object.values(people?.timelines ?? {}).flatMap((t) =>
+      t.refs.map((ref) => competitorKey(workspaceId, ref)),
+    ),
+    peopleKey(workspaceId),
+  ];
+  await mapWithConcurrency(keys, WRITE_CONCURRENCY, deleteKey);
+  await deleteKey(navKey(workspaceId));
+}
+
+/** Rebuild the workspace map and the directory if their digest moved (or
+ *  `force`). Returns whether anything was written. */
+export async function rebuildInstance(opts: { force?: boolean } = {}): Promise<boolean> {
+  let force = opts.force === true;
+  let wrote = false;
+  for (let round = 0; round < ROUNDS; round++) {
+    const [digest, prev, prevDirectory] = await Promise.all([
+      instanceDigest(),
+      readCurrent<SiteWorkspaces>(workspacesKey()),
+      readCurrent<SiteDirectory>(directoryKey()),
+    ]);
+    const current = prev?.version === SITE_FORMAT_VERSION ? prev : null;
+    if (!force && current?.digest === digest && prevDirectory?.version === SITE_FORMAT_VERSION) {
+      return wrote;
+    }
+    const part = await buildInstancePart();
+    const directoryText = JSON.stringify(part.directory);
+    const directory: SiteDirectory = {
+      version: SITE_FORMAT_VERSION,
+      directory: part.directory,
+      hash: hashOf(directoryText),
+    };
+    if (prevDirectory?.hash !== directory.hash || prevDirectory.version !== SITE_FORMAT_VERSION) {
+      await putJson(directoryKey(), JSON.stringify(directory));
+      wrote = true;
+    }
+    const workspaces: SiteWorkspaces = { version: SITE_FORMAT_VERSION, digest, bySlug: part.bySlug };
+    if (JSON.stringify(workspaces) !== JSON.stringify(current)) {
+      await putJson(workspacesKey(), JSON.stringify(workspaces));
+      wrote = true;
+    }
+    force = false;
+    if ((await instanceDigest()) === digest) return wrote;
+  }
+  console.warn(`public site instance rebuild did not settle in ${ROUNDS} rounds`);
+  return wrote;
+}

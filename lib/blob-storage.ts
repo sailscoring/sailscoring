@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import { del, get, put } from '@vercel/blob';
 import { eq } from 'drizzle-orm';
 
@@ -109,18 +110,55 @@ export async function deletePublishedHtml(locator: string): Promise<void> {
  * already sits behind that CDN, so the origin sees one read per resource per
  * cache period, not one per request.
  */
-export async function readPublishedObject(key: string): Promise<string | null> {
-  if (!blobTokenConfigured()) {
-    const [row] = await getDb()
-      .select({ html: schema.publishedBlobs.html })
-      .from(schema.publishedBlobs)
-      .where(eq(schema.publishedBlobs.key, key))
-      .limit(1);
-    return row?.html ?? null;
-  }
-  const result = await get(key, { access: 'public', useCache: false });
+export async function readPublishedObject(
+  key: string,
+  opts: { immutable?: boolean } = {},
+): Promise<string | null> {
+  if (!blobTokenConfigured()) return readFallbackObject(key);
+  // An object written once at a content-addressed key and never overwritten
+  // can come from Blob's edge cache: no version of it can be stale.
+  const result = await get(key, { access: 'public', useCache: opts.immutable === true });
   if (!result || result.statusCode !== 200) return null;
   return new Response(result.stream).text();
+}
+
+/**
+ * Read the object at `key` unless it still has the ETag `etag`: for a reader
+ * that holds a copy and wants it only if it changed. Like
+ * {@link readPublishedObject}, from Blob's origin rather than its edge cache.
+ * Null when nothing is stored at `key`.
+ */
+export async function readPublishedObjectIfChanged(
+  key: string,
+  etag?: string,
+): Promise<{ unchanged: true } | { unchanged: false; text: string; etag: string } | null> {
+  if (!blobTokenConfigured()) {
+    const text = await readFallbackObject(key);
+    if (text === null) return null;
+    const tag = createHash('md5').update(text).digest('hex');
+    return tag === etag ? { unchanged: true } : { unchanged: false, text, etag: tag };
+  }
+  const result = await get(key, {
+    access: 'public',
+    useCache: false,
+    ...(etag ? { ifNoneMatch: etag } : {}),
+  });
+  if (!result) return null;
+  if (result.statusCode === 304) return { unchanged: true };
+  return {
+    unchanged: false,
+    text: await new Response(result.stream).text(),
+    etag: result.blob.etag,
+  };
+}
+
+async function readFallbackObject(key: string): Promise<string | null> {
+  const [row] = await getDb()
+    .select({ html: schema.publishedBlobs.html })
+    .from(schema.publishedBlobs)
+    .where(eq(schema.publishedBlobs.key, key))
+    .limit(1);
+  return row?.html ?? null;
 }
 
 /** Delete the object at `key`, as stored by `putPublishedHtml`. Idempotent. */
