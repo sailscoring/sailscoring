@@ -572,6 +572,15 @@ export function injectAfterBodyTag(html: string, fragment: string): string {
   return html.slice(0, at) + fragment + html.slice(at);
 }
 
+/** Insert a fragment immediately before the first closing `</head>`, for
+ *  markup added to a stored page's head at serve time. Same contract as
+ *  `injectAfterBodyTag`: a document without the tag comes back unchanged. */
+export function injectBeforeHeadEnd(html: string, fragment: string): string {
+  const at = html.toLowerCase().indexOf('</head>');
+  if (at === -1) return html;
+  return html.slice(0, at) + fragment + html.slice(at);
+}
+
 /** Insert a fragment immediately before the closing `</body>`. The twin of
  *  `injectAfterBodyTag`, for chrome that belongs at the foot of the page; same
  *  contract, including returning a document without the tag unchanged. Matches

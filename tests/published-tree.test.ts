@@ -5,6 +5,7 @@ import {
   folderSegmentOf,
   injectAfterBodyTag,
   injectBeforeBodyEnd,
+  injectBeforeHeadEnd,
   leafLabel,
   pagesInFolder,
   publicationPath,
@@ -695,5 +696,18 @@ describe('injectBeforeBodyEnd', () => {
 
   it('leaves a document without a body tag unchanged', () => {
     expect(injectBeforeBodyEnd('<p>bare</p>', '<footer/>')).toBe('<p>bare</p>');
+  });
+});
+
+describe('injectBeforeHeadEnd', () => {
+  it('inserts the fragment right before the closing head tag', () => {
+    const html = '<html><head><title>t</title></HEAD><body></body></html>';
+    expect(injectBeforeHeadEnd(html, '<link rel="canonical" href="/x">')).toBe(
+      '<html><head><title>t</title><link rel="canonical" href="/x"></HEAD><body></body></html>',
+    );
+  });
+
+  it('leaves a document without a head tag unchanged', () => {
+    expect(injectBeforeHeadEnd('<p>bare</p>', '<link>')).toBe('<p>bare</p>');
   });
 });

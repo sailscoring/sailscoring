@@ -67,6 +67,11 @@ test('a club that publishes appears in the directory until it opts out', async (
   // A club publishes into its season folder; the link lands on the event.
   await entry.getByRole('link', { name: 'Bay Series' }).click();
   await expect(reader).toHaveURL(new RegExp(`/p/${org.slug}/2026/bay-series$`));
+  // Every public page names itself as the address to keep (#794).
+  await expect(reader.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    new RegExp(`^https?://[^/]+/p/${org.slug}/2026/bay-series$`),
+  );
 
   const json = await (await reader.request.get('/p/index.json')).json();
   expect(json.timeZone).toBe('Europe/Dublin');

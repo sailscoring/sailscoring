@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { readPublishedHtml } from '@/lib/blob-storage';
+import { escapeHtml } from '@/lib/html';
 import { renderCareerArcHtml } from '@/lib/career-arc-render';
 import { instanceTimeZone } from '@/lib/instance-time-zone';
 import { renderCompetitorIndexHtml } from '@/lib/published-competitor-index';
@@ -28,6 +29,7 @@ import {
   folderSegmentOf,
   injectAfterBodyTag,
   injectBeforeBodyEnd,
+  injectBeforeHeadEnd,
   interiorFolderLabels,
   pagesInFolder,
   renderFolderIndexHtml,
@@ -131,13 +133,26 @@ function notModified(req: NextRequest, contentEtag: string): Response | null {
   });
 }
 
+/**
+ * An HTML page, with the sponsor footer and a self-canonical link added (the
+ * canonical since #794). The canonical names the page at the public origin,
+ * so a copy reached through another host, or with a query string, credits
+ * the one address search engines should keep. It is added here rather than
+ * stored: the stored results page stays exactly what was published, and the
+ * download and FTP copies of it, which live elsewhere, carry none.
+ */
 function htmlResponse(
+  req: NextRequest,
   html: string,
   contentEtag: string,
   cacheTag: string,
   cdnCacheControl: string = CDN_CACHE_CONTROL,
 ): Response {
-  return new Response(injectBeforeBodyEnd(html, renderSponsorFooterHtml()), {
+  const canonical = `<link rel="canonical" href="${escapeHtml(
+    publicOrigin(req) + req.nextUrl.pathname,
+  )}">\n`;
+  const page = injectBeforeHeadEnd(html, canonical);
+  return new Response(injectBeforeBodyEnd(page, renderSponsorFooterHtml()), {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',
@@ -378,7 +393,7 @@ async function workspaceIndex(
       ),
     },
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** A category link's contribution to a page ETag. */
@@ -435,7 +450,7 @@ async function categoryPage(
     events,
     logoUrl: workspace.logo,
   });
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p` — the public directory of club workspaces (#670). */
@@ -445,7 +460,7 @@ async function directory(req: NextRequest): Promise<Response> {
   const etag = `"${await contentHash([`v:${PUBLIC_DIRECTORY_VERSION}`, snapshot.hash])}"`;
   const cached = notModified(req, etag);
   if (cached) return cached;
-  return htmlResponse(renderDirectoryHtml(snapshot.directory), etag, DIRECTORY_CACHE_TAG);
+  return htmlResponse(req, renderDirectoryHtml(snapshot.directory), etag, DIRECTORY_CACHE_TAG);
 }
 
 /** `/p/index.json` — the directory as JSON (#670), each workspace linking
@@ -606,7 +621,7 @@ async function rankingIndex(
     entries,
     workspace.logo,
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/ranking/{slug}` — a public cross-series season ladder (#209), or
@@ -656,7 +671,7 @@ async function rankingPage(
           new Set(ranking.linkable),
           opts,
         );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/competitor/{ref}` — a recurring competitor's timeline across every
@@ -687,7 +702,7 @@ async function careerArc(
     timeline.arc,
     workspace.logo,
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/competitors` — the browsable, searchable index of every recurring
@@ -715,7 +730,7 @@ async function competitorIndex(
     competitors,
     workspace.logo,
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** A slug group's members, or none when nothing is published at the slug. */
@@ -805,7 +820,7 @@ async function seriesIndex(
     cascade,
     seasonForSlug ? `/p/${workspaceSlug}/${seriesSlug}/index.json` : '',
   );
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/{series}/{subPath}` — a single fleet's results HTML. The fleet may
@@ -883,7 +898,7 @@ async function fleetPage(
     },
     'float',
   );
-  return htmlResponse(cascade ? injectAfterBodyTag(html, cascade) : html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, cascade ? injectAfterBodyTag(html, cascade) : html, etag, publishedCacheTag(workspace.id));
 }
 
 /** `/p/{ws}/{season}` for a season with no same-named published slug
@@ -925,7 +940,7 @@ async function seasonIndex(
     nav: cascade,
     indexJsonHref: `/p/${workspaceSlug}/${segment}/index.json`,
   });
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
 
 /** The slug group's pages flattened into tree pages, each carrying its
@@ -1017,5 +1032,5 @@ async function folderIndex(
     logoUrl: workspace.logo,
     nav: cascade,
   });
-  return htmlResponse(html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
