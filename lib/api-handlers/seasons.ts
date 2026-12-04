@@ -7,8 +7,8 @@ import { BadRequestError } from '@/app/api/v1/_lib/handler';
 import type { WorkspaceContext } from '@/lib/auth/require-workspace';
 import { getDb } from '@/lib/db/client';
 import * as schema from '@/lib/db/schema';
-import { purgePublishedCache } from '@/lib/published-cache';
 import { getPublishedSeasonTree } from '@/lib/published-repository';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 /**
  * Workspace seasons (ADR-011). Seasons mostly derive from what's published —
@@ -55,7 +55,7 @@ export async function createSeason(
     .values({ workspaceId: workspace.workspaceId, label })
     .onConflictDoNothing();
   // The season tree is in every public page's navigation.
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
   return listSeasons(workspace);
 }
 
@@ -83,6 +83,6 @@ export async function setCurrentSeason(
       target: [schema.workspaceSeasons.workspaceId, schema.workspaceSeasons.label],
       set: { isCurrent: true },
     });
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
   return listSeasons(workspace);
 }

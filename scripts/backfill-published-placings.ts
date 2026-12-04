@@ -32,11 +32,11 @@ import { getDb, getDbClient } from '@/lib/db/client';
 import { organization } from '@/lib/db/schema/auth';
 import { publishedPlacings, publishedSeries, series } from '@/lib/db/schema/series';
 import { createRepos } from '@/lib/postgres-repository';
-import { purgePublishedCache } from '@/lib/published-cache';
 import { coverageOf, followPages, groupCoverage, type PublishedPlacing } from '@/lib/published-placings';
 import { currentPlacings } from '@/lib/results-export';
 import type { PublishedSeriesPage } from '@/lib/types';
 import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 interface Row {
   id: string;
@@ -150,7 +150,7 @@ export async function runCli(argv: string[]): Promise<number> {
     }
   }
   // The public ranking and competitor pages now read what was written.
-  for (const workspaceId of touched) await purgePublishedCache(workspaceId);
+  for (const workspaceId of touched) await refreshPublicSite(workspaceId);
   // Run from a terminal, that purge is a no-op: it only reaches the CDN
   // from inside a Vercel function.
   printPublicCacheReminder(touched);

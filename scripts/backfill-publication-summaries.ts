@@ -38,7 +38,6 @@ import {
   publishedSeries,
   series,
 } from '@/lib/db/schema/series';
-import { purgePublishedCache } from '@/lib/published-cache';
 import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
 import {
   summariseArchive,
@@ -48,6 +47,7 @@ import {
 import type { PublicSeriesExport } from '@/lib/public-export';
 import { loadSeriesSnapshot } from '@/lib/series-snapshot';
 import type { PublicationSummary } from '@/lib/types';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 interface Row {
   id: string;
@@ -184,7 +184,7 @@ export async function runCli(argv: string[]): Promise<number> {
     }
     filled++;
   }
-  for (const workspaceId of touched) await purgePublishedCache(workspaceId);
+  for (const workspaceId of touched) await refreshPublicSite(workspaceId);
   // Run from a terminal, that purge is a no-op: it only reaches the CDN
   // from inside a Vercel function.
   printPublicCacheReminder(touched);

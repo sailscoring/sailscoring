@@ -20,11 +20,11 @@ import {
   type FeatureKey,
   type DirectorySettings,
 } from '@/lib/features';
-import { purgeDirectoryCache, purgePublishedCache } from '@/lib/published-cache';
 import {
   directorySettingsSchema,
   featureToggleSchema,
 } from '@/lib/validation/workspace';
+import { refreshPublicDirectory, refreshPublicSite } from '@/lib/public-site/refresh';
 
 /**
  * ADR-009 M4 — the caller's resolved identity and active workspace, for
@@ -114,9 +114,9 @@ export async function setWorkspaceFeature(
   // Features decide which public pages exist and what the workspace listing
   // links to. The ones that do so today (competitor identity, rankings) are
   // operator-managed, but a self-service one could join them unnoticed, and a
-  // toggle is rare enough to purge on every change.
+  // toggle is rare enough to refresh on every change.
   if (next.enabledFeatures.includes(input.feature) !== wasEnabled) {
-    await purgePublishedCache(workspace.workspaceId);
+    await refreshPublicSite(workspace.workspaceId);
   }
   return {
     enabledFeatures: next.enabledFeatures,
@@ -188,7 +188,7 @@ export async function setDirectorySettings(
             : 'Took the workspace out of the public directory'
           : 'Changed the workspace’s directory description',
     });
-    await purgeDirectoryCache();
+    await refreshPublicDirectory();
   }
   return after;
 }

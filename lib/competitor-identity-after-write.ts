@@ -9,21 +9,21 @@ import {
 import { workspaceHasCompetitors } from '@/lib/competitor-identity-repository';
 import { getDb } from '@/lib/db/client';
 import { competitorIdentities } from '@/lib/db/schema/series';
-import { purgePublishedCache } from '@/lib/published-cache';
 import { anyCompetitorPublished } from '@/lib/published-repository';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 /**
  * The identity passes a handler runs after its own write commits: the lazy
  * relink after competitors are written, the orphan sweep after they're
  * deleted. Both are best effort and never fail the write they follow.
  *
- * They also keep the public pages honest, which the CDN holds until
- * something purges them. The workspace listing links to the competitor index
+ * They also keep the public pages honest, which show the public site
+ * snapshot until something refreshes it. The workspace listing links to the competitor index
  * only while the workspace has a competitor to show, so the link appears with
  * the first identity and goes with the last. The competitor pages and ranking
  * ladders show published placings under the identity each competitor is
  * linked to, so a pass that links a competitor already published changes
- * them. These purge on exactly those changes, not on every pass: the lazy
+ * them. These refresh on exactly those changes, not on every pass: the lazy
  * relink runs after every competitor write on race day, and a competitor
  * entered since the last publish isn't on any public page yet.
  */
@@ -39,7 +39,7 @@ export async function relinkIdentitiesAfterCompetitorWrite(workspaceId: string):
       (await isFirstIdentities(workspaceId, result.identitiesCreated))) ||
     (await anyCompetitorPublished(result.linkedCompetitorIds))
   ) {
-    await purgePublishedCache(workspaceId);
+    await refreshPublicSite(workspaceId);
   }
 }
 
@@ -47,7 +47,7 @@ export async function relinkIdentitiesAfterCompetitorWrite(workspaceId: string):
 export async function sweepIdentitiesAfterCompetitorDelete(workspaceId: string): Promise<void> {
   const removed = await sweepOrphanIdentitiesBestEffort(workspaceId);
   if (removed > 0 && !(await workspaceHasCompetitors(workspaceId))) {
-    await purgePublishedCache(workspaceId);
+    await refreshPublicSite(workspaceId);
   }
 }
 

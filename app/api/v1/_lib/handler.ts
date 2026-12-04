@@ -1,5 +1,6 @@
 import 'server-only';
 import type { NextRequest } from 'next/server';
+import { withPublicSiteRefresh } from '@/lib/public-site/refresh';
 import { APIError } from 'better-auth/api';
 import { ZodError } from 'zod';
 
@@ -163,7 +164,9 @@ export function workspaceRoute<P, R>(
         if (hit) return jsonResponse(hit.status, hit.body);
       }
 
-      const result = await handler(req, { workspace, params });
+      // Every write the handler makes that changes the public site is
+      // refreshed once, when it is done (see `withPublicSiteRefresh`).
+      const result = await withPublicSiteRefresh(() => handler(req, { workspace, params }));
       // A handler that serves something other than JSON — a stored file —
       // builds its own response. Reads only: a write's reply is what an
       // Idempotency-Key replays, and that is stored as JSON.

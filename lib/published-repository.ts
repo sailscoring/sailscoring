@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { getDb } from './db/client';
 import * as schema from './db/schema';
 import { listedInDirectory, parseOrgMetadata, type OrgMetadata } from './features';
-import { purgePublishedCache } from './published-cache';
+import { refreshPublicSite } from './public-site/refresh';
 import type { PublishedPlacing } from './published-placings';
 import { humanizeSlug, kebab } from './publishing';
 import type { PublishedCategory } from './published-category';
@@ -128,30 +128,6 @@ export async function seriesHasPublication(seriesId: string): Promise<boolean> {
     .where(eq(schema.publishedSeries.seriesId, seriesId))
     .limit(1);
   return rows.length > 0;
-}
-
-/**
- * Drop a workspace's public pages from the CDN after a write to a series row
- * that has a publication. The public listings, the season tree and every
- * page's navigation read the series' name, start date, order, category and
- * archive flag live from the series row, not from the publication. A change
- * to any of them shows on `/p` only once the cached copies go.
- *
- * Call this after the write has committed, never inside its transaction.
- * A reader arriving between the purge and the commit would re-cache the old
- * state for the full CDN lifetime.
- */
-export async function purgePublishedCacheForSeries(
-  workspaceId: string,
-  seriesId: string,
-): Promise<void> {
-  if (await seriesHasPublication(seriesId)) await purgePublishedCache(workspaceId);
-}
-
-/** The same for a workspace-wide change that publications read (series
- *  order, categories): purge only when there's something published. */
-export async function purgePublishedCacheIfPublished(workspaceId: string): Promise<void> {
-  if (await workspaceHasPublished(workspaceId)) await purgePublishedCache(workspaceId);
 }
 
 /** The workspace's categories that hold at least one publication, in display
@@ -935,7 +911,7 @@ export async function upsertPublishedFolder(
       ],
       set,
     });
-  await purgePublishedCache(workspaceId);
+  await refreshPublicSite(workspaceId);
 }
 
 /** Pin a folder's display label unless one is already pinned — first
@@ -958,7 +934,7 @@ export async function pinPublishedFolderLabelIfAbsent(
         label: sql`coalesce(${schema.publishedFolders.label}, excluded.label)`,
       },
     });
-  await purgePublishedCache(workspaceId);
+  await refreshPublicSite(workspaceId);
 }
 
 /** The season a published slug files under (ADR-011): the folder-metadata
@@ -1255,7 +1231,7 @@ export async function deletePublished(id: string): Promise<void> {
     .delete(schema.publishedSeries)
     .where(eq(schema.publishedSeries.id, id))
     .returning({ workspaceId: schema.publishedSeries.workspaceId });
-  if (row) await purgePublishedCache(row.workspaceId);
+  if (row) await refreshPublicSite(row.workspaceId);
 }
 
 /** Insert or overwrite a publication, keyed by `id`. `placings`, when
@@ -1316,7 +1292,7 @@ export async function savePublished(
       }
     }
   });
-  await purgePublishedCache(p.workspaceId);
+  await refreshPublicSite(p.workspaceId);
 }
 
 const PLACINGS_BATCH = 500;

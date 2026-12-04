@@ -1,5 +1,6 @@
 import 'server-only';
 import type { NextRequest } from 'next/server';
+import { withPublicSiteRefresh } from '@/lib/public-site/refresh';
 import { ZodError, type z } from 'zod';
 
 import {
@@ -218,7 +219,9 @@ export function publicRoute<P = Record<string, never>>(
         const hit = await lookupIdempotency(workspace.workspaceId, stored);
         if (hit) return respond(hit.status, hit.body);
       }
-      const result = await handler(req, { workspace, params });
+      // Refreshes the public site once for the whole request (see
+      // `withPublicSiteRefresh`).
+      const result = await withPublicSiteRefresh(() => handler(req, { workspace, params }));
       const status = result === undefined || result === null ? 204 : 200;
       if (stored) await storeIdempotency(workspace.workspaceId, stored, status, status === 204 ? null : result);
       return respond(status, result);

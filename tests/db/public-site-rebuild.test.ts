@@ -11,7 +11,12 @@ import postgres, { type Sql } from 'postgres';
 import * as schema from '@/lib/db/schema';
 import { contentKey, navKey, type SiteGroup, type SiteNav } from '@/lib/public-site/format';
 import { readNamed, readWorkspaceNav } from '@/lib/public-site/read';
-import { rebuildInstance, rebuildWorkspace } from '@/lib/public-site/refresh';
+import {
+  rebuildInstance,
+  rebuildWorkspace,
+  refreshPublicSite,
+  withPublicSiteRefresh,
+} from '@/lib/public-site/refresh';
 import { readCurrent } from '@/lib/public-site/store';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -97,5 +102,20 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
     const read = await readWorkspaceNav(slug);
     expect(read?.nav.workspace.id).toBe(workspaceId);
     expect(await readWorkspaceNav(`${slug}-nobody`)).toBeNull();
+  });
+
+  test('refreshes asked for during a request are made once it is done', async () => {
+    const nameNow = async () => {
+      const nav = (await readCurrent<SiteNav>(navKey(workspaceId)))!;
+      return (await readNamed<SiteGroup>(nav, nav.groups['autumn-league']!))?.[0]?.seriesName;
+    };
+    await withPublicSiteRefresh(async () => {
+      for (const name of ['Autumn Cup', 'Autumn Trophy']) {
+        await db.update(schema.series).set({ name }).where(eq(schema.series.id, seriesId));
+        await refreshPublicSite(workspaceId);
+      }
+      expect(await nameNow()).toBe('Autumn Series');
+    });
+    expect(await nameNow()).toBe('Autumn Trophy');
   });
 });

@@ -4,16 +4,14 @@ import { BadRequestError, NotFoundError } from '@/app/api/v1/_lib/handler';
 import type { WorkspaceContext } from '@/lib/auth/require-workspace';
 import { createRepos } from '@/lib/postgres-repository';
 import { categoryPagePath } from '@/lib/published-category';
-import {
-  listPublishedCategories,
-  purgePublishedCacheIfPublished,
-} from '@/lib/published-repository';
+import { listPublishedCategories } from '@/lib/published-repository';
 import {
   categoryCreateSchema,
   categoryRenameSchema,
   categoryReorderSchema,
 } from '@/lib/validation/category';
 import type { Category } from '@/lib/types';
+import { refreshPublicSiteIfPublished } from '@/lib/public-site/refresh';
 
 /**
  * Scorer-defined series categories (#154). Per-workspace, scorer-editable.
@@ -72,7 +70,7 @@ export async function renameCategory(
   const updated = await repos.categories.rename(id, name);
   if (!updated) throw new NotFoundError('category');
   // The public workspace listing groups and orders by category.
-  await purgePublishedCacheIfPublished(workspace.workspaceId);
+  await refreshPublicSiteIfPublished(workspace.workspaceId);
   return updated;
 }
 
@@ -83,7 +81,7 @@ export async function deleteCategory(
   // Series in this category fall back to Uncategorized via ON DELETE SET NULL.
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   await repos.categories.delete(id);
-  await purgePublishedCacheIfPublished(workspace.workspaceId);
+  await refreshPublicSiteIfPublished(workspace.workspaceId);
 }
 
 export async function reorderCategories(
@@ -93,6 +91,6 @@ export async function reorderCategories(
   const { orderedIds } = categoryReorderSchema.parse(body);
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   await repos.categories.reorder(orderedIds);
-  await purgePublishedCacheIfPublished(workspace.workspaceId);
+  await refreshPublicSiteIfPublished(workspace.workspaceId);
   return { items: await repos.categories.list() };
 }

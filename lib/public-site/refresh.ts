@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { mapWithConcurrency } from '../concurrency';
 import { getDb } from '../db/client';
 import { sql } from 'drizzle-orm';
@@ -48,9 +50,49 @@ const ROUNDS = 3;
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
 const WRITE_CONCURRENCY = 16;
 
+/**
+ * Writes made while handling one API request, refreshed once when it is done.
+ * A request can make several writes that each refresh — an archive ingest
+ * files a folder, pins its season and saves the publication — and rebuilding
+ * a large workspace's snapshot for each would be wasted: the last rebuild
+ * sees them all.
+ */
+interface Pending {
+  workspaces: Set<string>;
+  directory: boolean;
+}
+const pending = new AsyncLocalStorage<Pending>();
+
+/**
+ * Run `fn`, holding back the refreshes its writes ask for until it is done,
+ * then making each once — before returning, so a reader that hears the write
+ * succeed is served the new snapshot. The API's request wrappers run every
+ * handler through this. Nested calls join the outermost.
+ */
+export async function withPublicSiteRefresh<T>(fn: () => Promise<T>): Promise<T> {
+  if (pending.getStore()) return fn();
+  const batch: Pending = { workspaces: new Set(), directory: false };
+  try {
+    return await pending.run(batch, fn);
+  } finally {
+    for (const workspaceId of batch.workspaces) await refreshNow(workspaceId);
+    // A workspace's refresh rebuilds the directory and purges it too.
+    if (batch.directory && batch.workspaces.size === 0) await refreshDirectoryNow();
+  }
+}
+
 /** Rebuild what changed in a workspace's snapshot and the instance's, then
  *  drop its pages from the CDN. */
 export async function refreshPublicSite(workspaceId: string): Promise<void> {
+  const batch = pending.getStore();
+  if (batch) {
+    batch.workspaces.add(workspaceId);
+    return;
+  }
+  await refreshNow(workspaceId);
+}
+
+async function refreshNow(workspaceId: string): Promise<void> {
   await rebuildQuietly(() => rebuildWorkspace(workspaceId), workspaceId);
   await rebuildQuietly(() => rebuildInstance(), 'instance');
   await purgePublishedCache(workspaceId);
@@ -74,6 +116,15 @@ export async function refreshPublicSiteIfPublished(workspaceId: string): Promise
 /** For a change to how a workspace is listed in the directory rather than
  *  to what it publishes. */
 export async function refreshPublicDirectory(): Promise<void> {
+  const batch = pending.getStore();
+  if (batch) {
+    batch.directory = true;
+    return;
+  }
+  await refreshDirectoryNow();
+}
+
+async function refreshDirectoryNow(): Promise<void> {
   await rebuildQuietly(() => rebuildInstance(), 'instance');
   await purgeDirectoryCache();
 }

@@ -44,7 +44,6 @@ import {
   savePublished,
   upsertPublishedFolder,
 } from '@/lib/published-repository';
-import { purgePublishedCache } from '@/lib/published-cache';
 import { contentHash, publishedBlobKey } from '@/lib/publishing';
 import { archivePageView, archiveSection } from '@/lib/public-api/archive-view';
 import { publicationFacts } from '@/lib/public-api/facts';
@@ -54,6 +53,7 @@ import { summariseArchiveDoc } from '@/lib/publication-summary';
 import { sharedFolderSegment } from '@/lib/published-tree';
 import type { PageNote, PublishedSeries, PublishedSeriesPage, SeriesSponsor } from '@/lib/types';
 import { tidySponsors } from '@/lib/series-sponsors';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 /**
  * The archive ingest surface (ADR-010, #283): the door through which
@@ -719,8 +719,8 @@ export async function deleteArchiveSeries(
     }
     await deletePublishedView(published.id);
     // Through the repository rather than a direct delete: that is where the
-    // public-cache purge lives, and bypassing it left this path serving a
-    // removed archive from the CDN.
+    // public site refresh lives, and bypassing it left this path serving a
+    // removed archive.
     await deletePublished(published.id);
   }
   const [row] = await getDb()
@@ -844,7 +844,7 @@ export async function applyArchiveIdentities(
   });
   // Identities are the competitor pages, and as-published rankings link
   // to them.
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
 
   return {
     manifest: {
@@ -961,7 +961,7 @@ export async function putArchiveRanking(
   });
   // As-published rankings are always public: their own page, the ranking
   // index, the listing's link, and the ranked seasons on competitor pages.
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
 
   return { rankingId, unchanged: false, linkedRows, rankedCount };
 }
@@ -985,5 +985,5 @@ export async function deleteArchiveRanking(
     action: 'rankings.archive-removed',
     summary: `Deleted as-published ranking “${removed[0].name}”`,
   });
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
 }

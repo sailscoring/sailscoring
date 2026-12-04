@@ -6,7 +6,6 @@ import type { WorkspaceContext } from '@/lib/auth/require-workspace';
 import { relinkIdentitiesAfterCompetitorWrite } from '@/lib/competitor-identity-after-write';
 import { assertSeriesWritable } from '@/lib/api-handlers/series-access';
 import { createRepos, seriesFileReposFor } from '@/lib/postgres-repository';
-import { purgePublishedCacheForSeries } from '@/lib/published-repository';
 import {
   captureRevision,
   exportRevisions,
@@ -25,6 +24,7 @@ import {
   checkpointInputSchema,
   seriesRevisionsImportSchema,
 } from '@/lib/validation/revision';
+import { refreshPublicSiteForSeries } from '@/lib/public-site/refresh';
 
 /**
  * Revision history read endpoint (#166). The write side lives in the mutation
@@ -86,7 +86,7 @@ export async function revertToRevision(
     seriesFileReposFor({ workspaceId: workspace.workspaceId }),
   );
   // A restored name or start date shows on the public listings.
-  await purgePublishedCacheForSeries(workspace.workspaceId, seriesId);
+  await refreshPublicSiteForSeries(workspace.workspaceId, seriesId);
 
   // Seal the pre-revert session so subsequent edits don't fold back into it,
   // then pin the restore as its own revision.

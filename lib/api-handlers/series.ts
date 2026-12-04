@@ -17,12 +17,7 @@ import {
   sweepIdentitiesAfterCompetitorDelete,
 } from '@/lib/competitor-identity-after-write';
 import { captureTombstone } from '@/lib/deleted-series';
-import {
-  purgePublishedCacheForSeries,
-  purgePublishedCacheIfPublished,
-  seriesHasPublication,
-} from '@/lib/published-repository';
-import { purgePublishedCache } from '@/lib/published-cache';
+import { seriesHasPublication } from '@/lib/published-repository';
 import { trackChange } from '@/lib/revision-log';
 import { getDb } from '@/lib/db/client';
 import * as schema from '@/lib/db/schema';
@@ -58,6 +53,7 @@ import {
   seriesResultsStatusInputSchema,
 } from '@/lib/validation/series';
 import type { Competitor, Fleet, Series } from '@/lib/types';
+import { refreshPublicSite, refreshPublicSiteForSeries, refreshPublicSiteIfPublished } from '@/lib/public-site/refresh';
 
 export async function listSeries(workspace: WorkspaceContext): Promise<{ items: Series[] }> {
   const repos = createRepos({ workspaceId: workspace.workspaceId });
@@ -213,7 +209,7 @@ export async function putSeries(
     touch: false,
   });
   // The name and dates feed the public listings and season tree.
-  if (existing) await purgePublishedCacheForSeries(workspace.workspaceId, id);
+  if (existing) await refreshPublicSiteForSeries(workspace.workspaceId, id);
   return saved;
 }
 
@@ -323,7 +319,7 @@ export async function deleteSeries(workspace: WorkspaceContext, id: string): Pro
   // its series id cleared), and its public title and placement change with it.
   const published = await seriesHasPublication(id);
   await repos.series.delete(id);
-  if (published) await purgePublishedCache(workspace.workspaceId);
+  if (published) await refreshPublicSite(workspace.workspaceId);
   // Its competitors went with it; so do the sailors they alone accounted for.
   await sweepIdentitiesAfterCompetitorDelete(workspace.workspaceId);
   // Workspace-level entry: the series page is gone, so it carries the name and
@@ -356,7 +352,7 @@ export async function setSeriesArchived(
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   const saved = await repos.series.setPlacement(id, { archived });
   if (!saved) throw new NotFoundError('series');
-  await purgePublishedCacheForSeries(workspace.workspaceId, id);
+  await refreshPublicSiteForSeries(workspace.workspaceId, id);
   await recordActivity(workspace, {
     action: archived ? 'series.archived' : 'series.unarchived',
     seriesId: id,
@@ -445,7 +441,7 @@ export async function setSeriesCategory(
   }
   const saved = await repos.series.setPlacement(id, { categoryId });
   if (!saved) throw new NotFoundError('series');
-  await purgePublishedCacheForSeries(workspace.workspaceId, id);
+  await refreshPublicSiteForSeries(workspace.workspaceId, id);
   await recordActivity(workspace, {
     action: 'series.recategorized',
     seriesId: id,
@@ -468,7 +464,7 @@ export async function reorderSeries(
   const { orderedIds } = seriesReorderSchema.parse(body);
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   await repos.series.reorder(orderedIds);
-  await purgePublishedCacheIfPublished(workspace.workspaceId);
+  await refreshPublicSiteIfPublished(workspace.workspaceId);
   return { items: await repos.series.list() };
 }
 
@@ -776,7 +772,7 @@ export async function putSeriesFile(
   // Identity is workspace-local and never travels in the file, so the
   // competitor rows this just wrote need re-linking (#222).
   await relinkIdentitiesAfterCompetitorWrite(workspace.workspaceId);
-  if (existing) await purgePublishedCacheForSeries(workspace.workspaceId, seriesId);
+  if (existing) await refreshPublicSiteForSeries(workspace.workspaceId, seriesId);
   return { id: seriesId, created: !existing };
 }
 

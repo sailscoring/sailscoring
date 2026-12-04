@@ -10,13 +10,16 @@
  * Paths are relative to `/p/{ws}/` (no leading slash), e.g.
  * `add m15 2026-westerns/standings 2026/westerns/standings`. `add` upserts;
  * a redirect only fires when the from-path 404s, so entries can be staged
- * before the content moves.
+ * before the content moves. A change rebuilds the workspace's public site
+ * snapshot, which is what `/p` reads the table from.
  */
 
 import { and, asc, eq } from 'drizzle-orm';
 
 import { getDb } from '@/lib/db/client';
 import * as schema from '@/lib/db/schema';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
+import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
 
 const PATH_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
 
@@ -105,6 +108,8 @@ async function main(): Promise<void> {
         set: { toPath },
       });
     console.log(`/p/${wsSlug}/${fromPath} -> /p/${wsSlug}/${toPath}`);
+    await refreshPublicSite(ws);
+    printPublicCacheReminder([ws]);
     return;
   }
 
@@ -120,6 +125,8 @@ async function main(): Promise<void> {
         ),
       );
     console.log(`removed /p/${wsSlug}/${fromPath}`);
+    await refreshPublicSite(ws);
+    printPublicCacheReminder([ws]);
     return;
   }
 

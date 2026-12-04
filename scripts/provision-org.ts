@@ -67,6 +67,7 @@ import {
 } from '@/lib/support-grants';
 
 import { ROLE_PERMISSIONS, type WorkspaceRole } from '@/lib/auth/permissions';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
 
 export type Role = WorkspaceRole;
@@ -1152,6 +1153,7 @@ export async function runCli(argv: string[]): Promise<number> {
         console.log(
           `renamed org "${result.previousName}" to "${result.name}" (slug: ${result.slug}, id: ${result.id})`,
         );
+        await refreshPublicSite(result.id);
         printPublicCacheReminder([result.id]);
         return 0;
       }
@@ -1172,6 +1174,7 @@ export async function runCli(argv: string[]): Promise<number> {
         }
         await deleteOrg(db, { orgSlugOrId: org.id });
         console.log(`\ndeleted org "${org.slug}"`);
+        await refreshPublicSite(org.id);
         printPublicCacheReminder([org.id]);
         return 0;
       }
@@ -1380,6 +1383,7 @@ export async function runCli(argv: string[]): Promise<number> {
             result.enabledFeatures.length > 0 ? result.enabledFeatures.join(', ') : '(none)'
           }`,
         );
+        await refreshPublicSite(result.org.id);
         printPublicCacheReminder([result.org.id]);
         return 0;
       }

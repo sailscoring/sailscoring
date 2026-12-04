@@ -23,7 +23,6 @@ import {
   sha256Hex,
 } from '@/lib/flag-locker-storage';
 import { createRepos } from '@/lib/postgres-repository';
-import { purgePublishedCache } from '@/lib/published-cache';
 import {
   logoCopySchema,
   logoCreateSchema,
@@ -32,6 +31,7 @@ import {
   workspaceLogoSchema,
 } from '@/lib/validation/logo';
 import type { Logo, LogoDefaults } from '@/lib/types';
+import { refreshPublicSite } from '@/lib/public-site/refresh';
 
 // The flag locker (per-workspace logo library) is an experimental, gated
 // feature. The gate is enforced server-side on every endpoint — not just by
@@ -231,7 +231,7 @@ export async function setWorkspaceLogo(
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   const logo = await repos.logos.setWorkspaceLogo(input.logo.trim());
   // Every public page of the workspace shows it, as does the directory.
-  await purgePublishedCache(workspace.workspaceId);
+  await refreshPublicSite(workspace.workspaceId);
   return { logo };
 }
 
