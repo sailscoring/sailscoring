@@ -88,6 +88,8 @@ export function renderCareerArcHtml(
       hero,
       `${back}<p class="empty">No series recorded yet.</p>`,
       ARC_CSS,
+      '',
+      { noindex: true },
     );
   }
 
@@ -142,5 +144,5 @@ export function renderCareerArcHtml(
     .join('\n');
 
   const body = `${back}\n<p class="arcsub">${sub}</p>\n<ul class="arc">\n${rows}\n</ul>`;
-  return renderPublicShell(title, hero, body, ARC_CSS);
+  return renderPublicShell(title, hero, body, ARC_CSS, '', { noindex: true });
 }

@@ -163,6 +163,10 @@ describe('renderCompetitorIndexHtml', () => {
     '',
   );
 
+  it('is kept out of search', () => {
+    expect(html).toContain('<meta name="robots" content="noindex">');
+  });
+
   it('links each row to the timeline by slug', () => {
     expect(html).toContain('href="/p/iodai/competitor/sean-murphy-k4p2"');
     expect(html).toContain('Seán Murphy');

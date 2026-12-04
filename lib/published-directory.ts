@@ -368,7 +368,6 @@ export function renderDirectoryHtml(directory: Directory): string {
       `${intro}<p class="empty">Nothing published yet.</p>`,
       DIRECTORY_CSS,
       jsonAlternateLink('/p/index.json'),
-      { indexable: true },
     );
   }
   const recent = directory.recent.length
@@ -389,6 +388,5 @@ export function renderDirectoryHtml(directory: Directory): string {
     `${intro}${recent}${cards}${data}${RELATIVE_SCRIPT}`,
     DIRECTORY_CSS,
     jsonAlternateLink('/p/index.json'),
-    { indexable: true },
   );
 }

@@ -304,6 +304,14 @@ export default function Publishing() {
           live at its own address. Personal workspaces are never listed.
         </p>
         <p>
+          Published results are open to search engines, and to AI assistants that read the
+          web, so a sailor searching for an event can land on its results. Listed
+          workspaces are named in the sitemaps search engines are given; an unlisted
+          workspace is left out of them, though its pages can still turn up in search if
+          they are linked from elsewhere. The competitor index and timelines are kept out
+          of search.
+        </p>
+        <p>
           The directory is also available as data, at{' '}
           <code className="text-foreground text-sm">/p/index.json</code>, linking each
           club’s own index of its publications — see{' '}

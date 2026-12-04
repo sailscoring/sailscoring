@@ -70,6 +70,15 @@ describe('renderCareerArcHtml deep-links', () => {
     expect(html).toContain('href="/p/iodai/competitors"');
   });
 
+  it('is kept out of search: it gathers one person across years', () => {
+    expect(renderCareerArcHtml('iodai', 'IODAI', arc([arcEntry({})]))).toContain(
+      '<meta name="robots" content="noindex">',
+    );
+    expect(renderCareerArcHtml('iodai', 'IODAI', arc([]))).toContain(
+      '<meta name="robots" content="noindex">',
+    );
+  });
+
   it('renders season-ranking achievements, including for a ranking-only sailor', () => {
     const rankingOnly: CareerArc = {
       ...arc([]),

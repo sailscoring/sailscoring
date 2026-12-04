@@ -1,20 +1,43 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import robots from '@/app/robots';
 
+type Rule = Exclude<ReturnType<typeof robots>['rules'], unknown[]>;
+
+function rule(): Rule {
+  const { rules } = robots();
+  expect(Array.isArray(rules)).toBe(false);
+  return rules as Rule;
+}
+
 describe('robots.txt', () => {
-  it('disallows the whole app domain for every crawler', () => {
-    const { rules } = robots();
-    expect(Array.isArray(rules)).toBe(false);
-    const rule = rules as Exclude<typeof rules, unknown[]>;
-    expect(rule.userAgent).toBe('*');
-    expect(rule.disallow).toBe('/');
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('keeps every crawler out of the app outside the public results tree', () => {
+    const r = rule();
+    expect(r.userAgent).toBe('*');
+    expect(r.disallow).toContain('/');
   });
 
-  it('allows back only the directory page itself — anchored, so nothing beneath it', () => {
-    // Any other Allow would re-open a served path; an unanchored `/p` would
-    // re-open the whole publication tree.
-    const rule = robots().rules as Exclude<ReturnType<typeof robots>['rules'], unknown[]>;
-    expect(rule.allow).toBe('/p$');
+  it('opens the directory and everything beneath /p/', () => {
+    // `/p$` is anchored: an unanchored `/p` would also open any other path
+    // that happens to start with those letters.
+    expect(rule().allow).toEqual(['/p$', '/p/']);
+  });
+
+  it('keeps the competitor index and timelines closed', () => {
+    const { disallow } = rule();
+    expect(disallow).toContain('/p/*/competitors');
+    expect(disallow).toContain('/p/*/competitor/');
+  });
+
+  it('names the sitemap index at the configured origin', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example/');
+    expect(robots().sitemap).toBe('https://app.example/p/sitemap.xml');
+  });
+
+  it('names no sitemap without a configured origin', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+    expect(robots().sitemap).toBeUndefined();
   });
 });

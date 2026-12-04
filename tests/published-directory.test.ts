@@ -160,7 +160,7 @@ describe('directoryJson — the instance time zone', () => {
 describe('renderDirectoryHtml', () => {
   const html = renderDirectoryHtml(buildDirectory(rows, pages));
 
-  test('is the one public page open to search, and declares its JSON twin', () => {
+  test('is open to search, and declares its JSON twin', () => {
     expect(html).not.toContain('noindex');
     expect(html).toContain('<link rel="alternate" type="application/json" href="/p/index.json">');
   });

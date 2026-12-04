@@ -13,8 +13,8 @@
  *
  * Participation only, exactly like the timeline: name, sail number, club,
  * years — all already public in the results. Never age / implied birth year.
- * Inherits the shell's `noindex`, so it's shareable by link but stays out of
- * search engines.
+ * Asks the shell for `noindex` (and robots.txt disallows it), so it's
+ * shareable by link but stays out of search engines.
  */
 
 import type { IdentityWithArc } from './competitor-identity-repository';
@@ -227,5 +227,5 @@ export function renderCompetitorIndexHtml(
   const emptyLine = `<p class="empty" id="empty" style="display:none">No competitors match.</p>`;
 
   const body = `${back}\n${tools}\n${countLine}\n<ul class="crows">\n${rows}\n</ul>\n${emptyLine}\n${INDEX_SCRIPT}`;
-  return renderPublicShell(title, hero, body, INDEX_CSS);
+  return renderPublicShell(title, hero, body, INDEX_CSS, '', { noindex: true });
 }

@@ -99,6 +99,13 @@ describe('renderWorkspaceIndexHtml sections', () => {
     expect(html).not.toContain('Uncategorized');
   });
 
+  it('is open to search', () => {
+    const html = renderWorkspaceIndexHtml('hyc', 'Howth', [
+      item({ slug: 'spring', title: 'Spring' }),
+    ]);
+    expect(html).not.toContain('noindex');
+  });
+
   it('every season collapsible, the current one open, category headings within (ADR-011)', () => {
     const html = renderWorkspaceIndexHtml(
       'hyc',

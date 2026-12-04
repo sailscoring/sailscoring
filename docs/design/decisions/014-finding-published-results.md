@@ -7,7 +7,8 @@ are implemented (#669, #670); Decision 1 is superseded in part by
 Schedule page whose JSON the published results API serves) is implemented
 behind the `schedule-page` feature (#692); what it left to the
 implementation, and how that was settled, is listed at
-the end of the Decision.
+the end of the Decision. Amended 2026-12-04: the whole `/p` tree is open to
+search, not just the directory (#794).
 
 **Date:** 2026-10-14
 
@@ -258,8 +259,14 @@ without being given a URL.
 - The directory is built from the summaries, so it never opens page lists or
   data files. It has its own CDN tag (`p:directory`), purged on publish,
   unpublish and directory-setting changes.
-- The directory page is indexable; the workspace pages beneath stay
-  `noindex`.
+- The directory page is indexable. *Amended 2026-12-04 (#794):* so is
+  everything beneath it, except the competitor index and timelines. Pages
+  were kept out of search because each crawled page read Postgres; since
+  #792 a `/p` page is served from Blob storage alone, and being found is one
+  of the ways clubs and sailors reach Sail Scoring. robots.txt names a
+  sitemap index at `/p/sitemap.xml`, one sitemap per listed workspace. An
+  unlisted workspace is left out of the sitemaps, but its pages are not
+  `noindex`: they stay public at their own URLs.
 
 ### 4. The race schedule (implemented — #692)
 
