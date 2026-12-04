@@ -74,6 +74,17 @@ test('a club that publishes appears in the directory until it opts out', async (
   expect(listed).toMatchObject({ description: 'Racing on the bay', counts: { series: 1, races: 1, entries: 1 } });
   expect(listed.index).toMatch(new RegExp(`/p/${org.slug}/index\\.json$`));
 
+  // Search engines are given the same list (#794): the sitemap index names
+  // the club's sitemap, which names the event and its pages.
+  const sitemapAt = `/p/${org.slug}/sitemap.xml`;
+  const index = await reader.request.get('/p/sitemap.xml');
+  expect(index.headers()['content-type']).toContain('application/xml');
+  expect(await index.text()).toContain(`${sitemapAt}</loc>`);
+  const sitemap = await (await reader.request.get(sitemapAt)).text();
+  expect(sitemap).toContain(`/p/${org.slug}</loc>`);
+  expect(sitemap).toContain(`/p/${org.slug}/2026/bay-series</loc>`);
+  expect(sitemap).toMatch(new RegExp(`/p/${org.slug}/2026/bay-series/[^<]+</loc>`));
+
   // Unlisting takes it out of the directory; its results stay public.
   await card.getByRole('switch', { name: 'List this workspace in the directory' }).click();
   await expect(card.getByRole('switch', { name: 'List this workspace in the directory' })).not.toBeChecked();
@@ -81,5 +92,9 @@ test('a club that publishes appears in the directory until it opts out', async (
   await expect(reader.getByRole('heading', { name: 'Results scored with Sail Scoring' })).toBeVisible();
   await expect(reader.locator(`li.card[data-workspace="${org.slug}"]`)).toHaveCount(0);
   expect((await reader.request.get(`/p/${org.slug}`)).status()).toBe(200);
+  // An unlisted club is left out of the sitemap index too.
+  expect(await (await reader.request.get('/p/sitemap.xml')).text()).not.toContain(
+    `${sitemapAt}</loc>`,
+  );
   await anon.close();
 });

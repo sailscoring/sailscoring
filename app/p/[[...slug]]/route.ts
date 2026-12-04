@@ -40,6 +40,12 @@ import {
 import { assemblePublishedSeasonTree } from '@/lib/published-season-tree';
 import { buildPublicIndex, PUBLIC_INDEX_VERSION } from '@/lib/published-index-json';
 import {
+  renderSitemapIndex,
+  renderUrlset,
+  sitemapIndexEntries,
+  workspaceSitemapEntries,
+} from '@/lib/published-sitemap';
+import {
   CATEGORY_SEGMENT,
   categoryPagePath,
   positionCategoryLink,
@@ -178,6 +184,30 @@ function jsonResponse(json: string, etag: string, cacheTag: string): Response {
   });
 }
 
+/** A sitemap (#794). Cached like the pages, revalidated by ETag. */
+function xmlResponse(xml: string, etag: string, cacheTag: string): Response {
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      'content-type': 'application/xml; charset=utf-8',
+      'cache-control': CACHE_CONTROL,
+      'Vercel-CDN-Cache-Control': CDN_CACHE_CONTROL,
+      'Vercel-Cache-Tag': cacheTag,
+      etag,
+    },
+  });
+}
+
+/**
+ * The origin absolute URLs are built on: the configured public origin when
+ * there is one, so a page reached through another host (a deployment URL)
+ * still names the one address search engines should keep; the request's own
+ * origin otherwise (local dev, tests).
+ */
+function publicOrigin(req: NextRequest): string {
+  return (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/+$/, '') || req.nextUrl.origin;
+}
+
 /**
  * Public, unauthenticated results pages and listings (ADR-008 Phase 9/10, the
  * bilge replacement — #153, #162). Path shapes:
@@ -191,6 +221,8 @@ function jsonResponse(json: string, etag: string, cacheTag: string): Response {
  *   /p/{ws}/-/{category}        → a category's events across every season
  *   /p/{ws}/index.json          → the workspace's publications as JSON (#669)
  *   /p/{ws}/{season}/index.json → the same, narrowed to one season
+ *   /p/sitemap.xml              → sitemap index: each listed workspace's sitemap (#794)
+ *   /p/{ws}/sitemap.xml         → every page of the workspace open to search
  *
  * Everything here is read from the public site snapshot (`lib/public-site`),
  * never from Postgres (#792): a workspace's nav object and the content
@@ -235,14 +267,22 @@ async function dispatch(
   if (segments.length === 1 && segments[0] === 'index.json') {
     return directoryIndexJson(req);
   }
+  if (segments.length === 1 && segments[0] === 'sitemap.xml') {
+    return sitemapIndex(req);
+  }
   if (segments.length > 4) return NOT_FOUND;
 
   const read = await readWorkspaceNav(segments[0]);
   if (!read) return NOT_FOUND;
   const workspaceSlug = segments[0];
 
-  // The machine-readable indexes (#669). No published slug or page sub-path
-  // can contain a dot, so `index.json` never shadows a page.
+  // No published slug or page sub-path can contain a dot, so neither the
+  // sitemap nor `index.json` ever shadows a page.
+  if (segments.length === 2 && segments[1] === 'sitemap.xml') {
+    return workspaceSitemap(req, read, workspaceSlug);
+  }
+
+  // The machine-readable indexes (#669).
   if (segments.at(-1) === 'index.json') {
     if (segments.length === 2) return indexJson(req, read, workspaceSlug);
     if (segments.length === 3) return indexJson(req, read, workspaceSlug, segments[1]);
@@ -429,6 +469,65 @@ async function directoryIndexJson(req: NextRequest): Promise<Response> {
     etag,
     DIRECTORY_CACHE_TAG,
   );
+}
+
+/** `/p/sitemap.xml` — names the sitemap of every workspace the directory
+ *  lists. An unlisted workspace is left out, as it is from the directory. */
+async function sitemapIndex(req: NextRequest): Promise<Response> {
+  const snapshot = await readDirectorySnapshot();
+  if (!snapshot) return NOT_FOUND;
+  const origin = publicOrigin(req);
+  const etag = `"${await contentHash(['sitemap', snapshot.hash, `origin:${origin}`])}"`;
+  const cached = jsonNotModified(req, etag);
+  if (cached) return cached;
+  return xmlResponse(
+    renderSitemapIndex(sitemapIndexEntries(origin, snapshot.directory.workspaces)),
+    etag,
+    DIRECTORY_CACHE_TAG,
+  );
+}
+
+/** `/p/{ws}/sitemap.xml` — every page of the workspace open to search: not
+ *  the competitor index or timelines. 404 when nothing is published. */
+async function workspaceSitemap(
+  req: NextRequest,
+  read: NavRead,
+  workspaceSlug: string,
+): Promise<Response> {
+  const { nav } = read;
+  const { workspace } = nav;
+  if (!nav.indexRows || !nav.listing) return NOT_FOUND;
+  const origin = publicOrigin(req);
+  const etag = `"${await contentHash([`site:${read.etag}`, 'sitemap', `origin:${origin}`])}"`;
+  const cached = jsonNotModified(req, etag);
+  if (cached) return cached;
+
+  const [rows, listing] = await Promise.all([
+    readNamed<SiteIndexRows>(nav, nav.indexRows),
+    readNamed<SiteListing>(nav, nav.listing),
+  ]);
+  if (!rows || !listing) return NOT_FOUND;
+  // A category page lists what the workspace listing files under it, and
+  // 404s when that is nothing: name only the ones that would show.
+  const filed = new Set(
+    workspaceIndexEvents(workspaceSlug, listingFromJson(listing), folderMetaOf(nav)).map(
+      (e) => e.categoryName,
+    ),
+  );
+  const seasonSegments = seasonTreeOf(nav)
+    .seasons.filter((s) => s.folders.length > 0 && !nav.groups[s.segment])
+    .map((s) => s.segment);
+  const entries = workspaceSitemapEntries({
+    origin,
+    workspaceSlug,
+    publications: rows,
+    seasonSegments,
+    categorySlugs: nav.categories.filter((c) => filed.has(c.name)).map((c) => c.slug),
+    rankingSlugs: workspace.features.includes('rankings')
+      ? nav.rankings.map((r) => r.slug)
+      : [],
+  });
+  return xmlResponse(renderUrlset(entries), etag, publishedCacheTag(workspace.id));
 }
 
 /**
