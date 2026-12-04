@@ -10,6 +10,7 @@ import {
   addMemberByEmail,
   createOrgWorkspace,
   enableOrgFeatures,
+  refreshPublicSite,
   seedAsPublishedRanking,
   seedRankedSeries,
   setActiveWorkspace,
@@ -395,6 +396,7 @@ test.describe('cross-series rankings', () => {
       sailorName: 'Historic Sailor',
       sailorSlug: 'historic-sailor-ab12',
     });
+    refreshPublicSite(orgId);
 
     // In-app: the Rankings tab lists it read-only under "As published".
     await page.goto('/workspace/rankings');

@@ -11,6 +11,7 @@ import {
   addMemberByEmail,
   createOrgWorkspace,
   enableOrgFeatures,
+  refreshPublicSite,
   seedCareerArc,
   setActiveWorkspace,
   signInFreshUser,
@@ -293,6 +294,7 @@ test.describe('competitor identity reconcile', () => {
 
     // The vanity slug is the canonical public URL.
     expect(competitorSlug).toMatch(/^holly-cantwell-[a-z2-9]{4}$/);
+    refreshPublicSite(orgId);
     const res = await page.goto(`/p/${slug}/competitor/${competitorSlug}`);
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Holly Cantwell' })).toBeVisible();
@@ -319,6 +321,7 @@ test.describe('competitor identity reconcile', () => {
       label: 'Private Sailor',
       entries: [{ year: 2022, eventName: 'IODAI Westerns 2022', sailNumber: 'IRL2222' }],
     });
+    refreshPublicSite(orgId);
     const privateRes = await page.goto(`/p/${slug}/competitor/${privateSlug}`);
     expect(privateRes?.status()).toBe(404);
 
@@ -375,6 +378,7 @@ test.describe('competitor identity reconcile', () => {
       ],
     });
 
+    refreshPublicSite(orgId);
     const res = await page.goto(`/p/${slug}/competitor/${competitorSlug}`);
     expect(res?.status()).toBe(200);
     await expect(
@@ -418,6 +422,7 @@ test.describe('competitor identity reconcile', () => {
       ],
     });
 
+    refreshPublicSite(orgId);
     const res = await page.goto(`/p/${slug}/competitor/${competitorSlug}`);
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Maeve Dervan' })).toBeVisible();
@@ -475,6 +480,7 @@ test.describe('competitor identity reconcile', () => {
       ],
     });
 
+    refreshPublicSite(orgId);
     const res = await page.goto(`/p/${slug}/competitors`);
     expect(res?.status()).toBe(200);
 

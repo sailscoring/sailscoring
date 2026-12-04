@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -1080,6 +1081,16 @@ export async function enableFeatures(
  * The org-workspace counterpart of `enableFeatures` above; callers reload
  * affected pages themselves.
  */
+/**
+ * Rebuild a workspace's public site snapshot, which every `/p` page is served
+ * from. The app refreshes it after each write it makes; a test that seeds
+ * straight into the database must do so itself before visiting `/p`. Runs the
+ * operator script, as the refresh module can't load in this process.
+ */
+export function refreshPublicSite(orgId: string): void {
+  execFileSync('pnpm', ['-s', 'public-site:refresh:test', orgId], { stdio: 'pipe' });
+}
+
 export async function enableOrgFeatures(
   orgId: string,
   features: FeatureKey[],

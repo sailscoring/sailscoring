@@ -67,7 +67,6 @@ import {
 } from '@/lib/support-grants';
 
 import { ROLE_PERMISSIONS, type WorkspaceRole } from '@/lib/auth/permissions';
-import { refreshPublicSite } from '@/lib/public-site/refresh';
 import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
 
 export type Role = WorkspaceRole;
@@ -1104,6 +1103,16 @@ async function runSupport(
         `support: expected one of find, join, list, leave${verb ? ` (got "${verb}")` : ''}`,
       );
   }
+}
+
+/**
+ * Rebuild a workspace's public site snapshot after a CLI write. Loaded on
+ * first use: the refresh module is server-only, and the e2e helpers import
+ * this script's functions outside the react-server condition.
+ */
+async function refreshPublicSite(workspaceId: string): Promise<void> {
+  const { refreshPublicSite: refresh } = await import('@/lib/public-site/refresh');
+  await refresh(workspaceId);
 }
 
 export async function runCli(argv: string[]): Promise<number> {
