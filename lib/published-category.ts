@@ -7,6 +7,7 @@
  */
 
 import { escapeHtml as esc } from './html';
+import { itemListScript } from './structured-data';
 import {
   categoryLinkLabel,
   groupWorkspaceListingBySeason,
@@ -133,5 +134,11 @@ export function renderCategoryIndexHtml(opts: {
     `${categoryName} results — ${workspaceName}`,
     hero,
     `${back}\n${sections}`,
+    '',
+    itemListScript(
+      seasons
+        .flatMap((s) => s.groups.flatMap((g) => g.items))
+        .map((e) => ({ name: e.label, href: e.href })),
+    ),
   );
 }

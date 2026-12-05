@@ -21,7 +21,8 @@ test('a club that publishes appears in the directory until it opts out', async (
   browser,
   signedInEmail,
 }) => {
-  const org = await createOrgWorkspace(`Directory Club ${Date.now()}`);
+  const orgName = `Directory Club ${Date.now()}`;
+  const org = await createOrgWorkspace(orgName);
   await addMemberByEmail(org.id, signedInEmail, 'owner');
   await setActiveWorkspace(page, org.id);
 
@@ -72,6 +73,20 @@ test('a club that publishes appears in the directory until it opts out', async (
     'href',
     new RegExp(`^https?://[^/]+/p/${org.slug}/2026/bay-series$`),
   );
+
+  // A results page says what the event is and who ran it, with the
+  // absolute address it is served at.
+  await reader.getByRole('link', { name: 'Standings' }).first().click();
+  await expect(reader).toHaveURL(new RegExp(`/p/${org.slug}/2026/bay-series/standings$`));
+  const event = JSON.parse(
+    (await reader.locator('script[type="application/ld+json"]').textContent())!,
+  );
+  expect(event).toMatchObject({
+    '@type': 'SportsEvent',
+    name: 'Bay Series',
+    organizer: { name: orgName },
+  });
+  expect(event.url).toBe(reader.url());
 
   const json = await (await reader.request.get('/p/index.json')).json();
   expect(json.timeZone).toBe('Europe/Dublin');
