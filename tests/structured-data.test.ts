@@ -76,6 +76,11 @@ describe('results pages', () => {
     expect(Object.keys(event)).toEqual(['@context', '@type', 'name', 'sport']);
   });
 
+  test('a one-day event ends on the day it starts', () => {
+    const event = sportsEventLd({ seriesName: 'Lambay Race', startDate: '2026-06-13', endDate: '' });
+    expect(event).toMatchObject({ startDate: '2026-06-13', endDate: '2026-06-13' });
+  });
+
   test('an as-published page carries the dates its source knows', () => {
     const html = renderAsPublishedFleetHtml(
       { seriesName: 'Nationals', startDate: '2019', fleetName: 'Gold' },

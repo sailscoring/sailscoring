@@ -73,11 +73,14 @@ export function sportsEventLd(input: SportsEventInput): JsonLdNode {
           : {}),
       }
     : null;
+  // A series stores no end date when it runs on one day; an event's end is
+  // still that day, and search engines expect to be told it.
+  const endDate = input.endDate || input.startDate;
   return {
     '@context': 'https://schema.org',
     ...event(fleetName ? `${seriesName} — ${fleetName}` : seriesName),
     ...(input.startDate ? { startDate: input.startDate } : {}),
-    ...(input.endDate ? { endDate: input.endDate } : {}),
+    ...(endDate ? { endDate } : {}),
     ...(location ? { location } : {}),
     ...(fleetName ? { superEvent: event(seriesName) } : {}),
   };
