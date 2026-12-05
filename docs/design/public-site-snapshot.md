@@ -31,7 +31,10 @@ carries their keys.
 
 Writers call `refreshPublicSite(ws)` (`lib/public-site/refresh.ts`) after
 they commit, where they used to purge the CDN; it rebuilds, then purges.
-Within an API request the calls are held back and made once at the end.
+Within an API request the calls are held back and made once at the end. An
+archive run goes further: `as-published push` sends each document with
+`?refresh=0`, and `POST /api/v1/archive/refresh` once at the end, so a run
+of hundreds of series rebuilds the workspace once rather than per series.
 
 A rebuild computes three digests in Postgres — the site part, the people
 part, the instance — and rebuilds only the parts whose digest changed, and

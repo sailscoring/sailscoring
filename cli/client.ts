@@ -199,15 +199,17 @@ export class SailscoringClient {
 
   /** Upsert one as-published series from its ingest document (ADR-010).
    *  `convert` replaces an existing full-fidelity series (the migration
-   *  path); `force` re-applies an unchanged document. */
+   *  path); `force` re-applies an unchanged document; `deferRefresh` leaves
+   *  the public site to {@link refreshArchive}. */
   async putArchiveSeries(
     seriesId: string,
     doc: unknown,
-    opts: { convert?: boolean; force?: boolean } = {},
+    opts: { convert?: boolean; force?: boolean; deferRefresh?: boolean } = {},
   ): Promise<ArchiveIngestResponse> {
     const params = new URLSearchParams();
     if (opts.convert) params.set('convert', '1');
     if (opts.force) params.set('force', '1');
+    if (opts.deferRefresh) params.set('refresh', '0');
     const qs = params.size > 0 ? `?${params.toString()}` : '';
     return (await this.request(
       'PUT',
@@ -229,10 +231,18 @@ export class SailscoringClient {
   /** Apply the archive repo's identity manifest + the scoped auto-pass. */
   async applyArchiveIdentities(
     manifest: unknown,
+    opts: { deferRefresh?: boolean } = {},
   ): Promise<ArchiveIdentitiesResponse> {
-    return (await this.request('POST', '/api/v1/archive/identities', {
+    const q = opts.deferRefresh ? '?refresh=0' : '';
+    return (await this.request('POST', `/api/v1/archive/identities${q}`, {
       body: manifest,
     })) as ArchiveIdentitiesResponse;
+  }
+
+  /** Bring the workspace's public site up to date after archive writes
+   *  made with `deferRefresh`. */
+  async refreshArchive(): Promise<void> {
+    await this.request('POST', '/api/v1/archive/refresh');
   }
 
   /** Archive or unarchive a series. */
@@ -333,14 +343,17 @@ export class SailscoringClient {
   async putArchiveRanking(
     rankingId: string,
     doc: unknown,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; deferRefresh?: boolean } = {},
   ): Promise<{
     rankingId: string;
     unchanged: boolean;
     linkedRows: number;
     rankedCount: number;
   }> {
-    const q = opts.force ? '?force=1' : '';
+    const params = new URLSearchParams();
+    if (opts.force) params.set('force', '1');
+    if (opts.deferRefresh) params.set('refresh', '0');
+    const q = params.size > 0 ? `?${params.toString()}` : '';
     return (await this.request(
       'PUT',
       `/api/v1/archive/rankings/${rankingId}${q}`,

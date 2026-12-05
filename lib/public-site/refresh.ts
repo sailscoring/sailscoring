@@ -64,6 +64,7 @@ const WRITE_CONCURRENCY = 16;
 interface Pending {
   workspaces: Set<string>;
   directory: boolean;
+  deferred: boolean;
 }
 const pending = new AsyncLocalStorage<Pending>();
 
@@ -75,14 +76,28 @@ const pending = new AsyncLocalStorage<Pending>();
  */
 export async function withPublicSiteRefresh<T>(fn: () => Promise<T>): Promise<T> {
   if (pending.getStore()) return fn();
-  const batch: Pending = { workspaces: new Set(), directory: false };
+  const batch: Pending = { workspaces: new Set(), directory: false, deferred: false };
   try {
     return await pending.run(batch, fn);
   } finally {
-    for (const workspaceId of batch.workspaces) await refreshNow(workspaceId);
-    // A workspace's refresh rebuilds the directory and purges it too.
-    if (batch.directory && batch.workspaces.size === 0) await refreshDirectoryNow();
+    if (!batch.deferred) {
+      for (const workspaceId of batch.workspaces) await refreshNow(workspaceId);
+      // A workspace's refresh rebuilds the directory and purges it too.
+      if (batch.directory && batch.workspaces.size === 0) await refreshDirectoryNow();
+    }
   }
+}
+
+/**
+ * Skip the refreshes the current request's writes ask for: the caller has
+ * said it will ask for one itself when a run of requests is done. An archive
+ * ingest pushes hundreds of series one request at a time, and rebuilding the
+ * whole workspace after each makes the run quadratic in its size. Outside a
+ * request's batch there is nothing to hold back, so it does nothing.
+ */
+export function deferPublicSiteRefresh(): void {
+  const batch = pending.getStore();
+  if (batch) batch.deferred = true;
 }
 
 /** Rebuild what changed in a workspace's snapshot and the instance's, then

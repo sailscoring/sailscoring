@@ -19,6 +19,7 @@ import {
 } from '@/lib/public-site/format';
 import { readNamed, readWorkspaceNav } from '@/lib/public-site/read';
 import {
+  deferPublicSiteRefresh,
   rebuildInstance,
   rebuildWorkspace,
   refreshPublicSite,
@@ -124,6 +125,21 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
       expect(await nameNow()).toBe('Autumn Series');
     });
     expect(await nameNow()).toBe('Autumn Trophy');
+  });
+
+  test('a request that defers its refreshes leaves the snapshot alone', async () => {
+    const nameNow = async () => {
+      const nav = (await readCurrent<SiteNav>(navKey(workspaceId)))!;
+      return (await readNamed<SiteGroup>(nav, nav.groups['autumn-league']!))?.[0]?.seriesName;
+    };
+    await withPublicSiteRefresh(async () => {
+      deferPublicSiteRefresh();
+      await db.update(schema.series).set({ name: 'Autumn Shield' }).where(eq(schema.series.id, seriesId));
+      await refreshPublicSite(workspaceId);
+    });
+    expect(await nameNow()).toBe('Autumn Trophy');
+    await refreshPublicSite(workspaceId);
+    expect(await nameNow()).toBe('Autumn Shield');
   });
 
   test('an instance rebuild that finds one running leaves its write to it', async () => {
