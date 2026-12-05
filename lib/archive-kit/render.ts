@@ -31,6 +31,9 @@ import type {
 export interface AsPublishedPageChrome {
   seriesName: string;
   venue?: string;
+  /** As precise as the source knows: a year, a month or a day. */
+  startDate?: string;
+  endDate?: string;
   /** Shown under the series title — the fleet name for multi-fleet series. */
   fleetName?: string;
   leftLogoUrl?: string;
@@ -226,7 +229,12 @@ function renderFleetContent(
 
 function documentChromeOf(chrome: AsPublishedPageChrome): DocumentChrome {
   return {
-    series: { name: chrome.seriesName, venue: chrome.venue ?? '' },
+    series: {
+      name: chrome.seriesName,
+      venue: chrome.venue ?? '',
+      startDate: chrome.startDate,
+      endDate: chrome.endDate,
+    },
     fleetName: chrome.fleetName,
     leftLogoUrl: chrome.leftLogoUrl,
     rightLogoUrl: chrome.rightLogoUrl,
@@ -245,7 +253,7 @@ export function renderAsPublishedFleetHtml(
   results: AsPublishedFleetResults,
 ): string {
   return renderHtmlDocument(
-    documentChromeOf(chrome),
+    { ...documentChromeOf(chrome), eventFleetName: chrome.fleetName },
     renderFleetContent(results, chrome.flagSvgByCode),
     {
       fontPercent: 72,

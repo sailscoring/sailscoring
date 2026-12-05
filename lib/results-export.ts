@@ -93,6 +93,7 @@ import { buildSchedule } from './schedule';
 import { buildStartersChecklist } from './starters-checklist';
 import { buildSignInOutSheet } from './sign-in-out-sheet';
 import { seriesSlug } from './series-name';
+import { raceDateRange } from './structured-data';
 import type { Competitor, DiscardRule, DiscardThreshold, FinishTrackData, Fleet, OrcRaceCalc, PublicationSummary, RaceStart, ResultCode, PenaltyCode, Series, Standing } from './types';
 import type { CourseBackground } from '@sailscoring/course-cards';
 
@@ -328,7 +329,13 @@ async function buildScheduleFile(
   const render = (withLinks: ScheduleRow[]) =>
     renderScheduleHtml(
       {
-        series: { name: series.name, venue: series.venue },
+        series: {
+          name: series.name,
+          venue: series.venue,
+          startDate: series.startDate,
+          endDate: series.endDate,
+          venuePosition: series.venuePosition,
+        },
         leftLogoUrl: series.venueLogoUrl || undefined,
         rightLogoUrl: series.eventLogoUrl || undefined,
         leftUrl: series.venueUrl || undefined,
@@ -576,7 +583,13 @@ async function buildCompetitorListFile(
     },
     html: renderCompetitorListHtml(
       {
-        series: { name: series.name, venue: series.venue },
+        series: {
+          name: series.name,
+          venue: series.venue,
+          startDate: series.startDate,
+          endDate: series.endDate,
+          venuePosition: series.venuePosition,
+        },
         leftLogoUrl: series.venueLogoUrl || undefined,
         rightLogoUrl: series.eventLogoUrl || undefined,
         leftUrl: series.venueUrl || undefined,
@@ -850,6 +863,9 @@ export async function buildFleetHtmlFiles(
       snapshot.competitors.some((c) => c.nationality);
     const splitChrome = {
       venue: snapshot.series.venue,
+      startDate: snapshot.series.startDate,
+      endDate: snapshot.series.endDate,
+      venuePosition: snapshot.series.venuePosition,
       ...(snapshot.series.venueLogoUrl ? { leftLogoUrl: snapshot.series.venueLogoUrl } : {}),
       ...(snapshot.series.eventLogoUrl ? { rightLogoUrl: snapshot.series.eventLogoUrl } : {}),
       ...(snapshot.series.venueUrl ? { leftUrl: snapshot.series.venueUrl } : {}),
@@ -1052,7 +1068,7 @@ export async function buildFleetHtmlFiles(
     ? (await import('./nationality/flags')).NATIONAL_FLAGS
     : undefined;
 
-  const seriesInfo = { name: series.name, venue: series.venue, venueLogoUrl: series.venueLogoUrl, eventLogoUrl: series.eventLogoUrl, venueUrl: series.venueUrl, eventUrl: series.eventUrl, sponsors: series.sponsors, venuePosition: series.venuePosition };
+  const seriesInfo = { name: series.name, venue: series.venue, startDate: series.startDate, endDate: series.endDate, venueLogoUrl: series.venueLogoUrl, eventLogoUrl: series.eventLogoUrl, venueUrl: series.venueUrl, eventUrl: series.eventUrl, sponsors: series.sponsors, venuePosition: series.venuePosition };
 
   // The "Open in Sail Scoring" import URL is series-wide (the JSON covers
   // every fleet), so derive it once for all pages.
@@ -1093,7 +1109,12 @@ export async function buildFleetHtmlFiles(
   ): Map<string, SectionAssembler> => {
   const assemblerByFleetId = new Map<string, SectionAssembler>();
   const viewSeriesInfo = subSeriesName
-    ? { ...seriesInfo, name: `${seriesInfo.name} — ${subSeriesName}` }
+    ? {
+        ...seriesInfo,
+        name: `${seriesInfo.name} — ${subSeriesName}`,
+        // A block runs over its own races, not the whole series' dates.
+        ...raceDateRange(viewRaces.map((r) => r.date)),
+      }
     : seriesInfo;
   for (const { fleet, standings, nhcRaceScoresByRaceId, nhcAggregatesByRaceId, echoRaceScoresByRaceId, echoAggregatesByRaceId } of viewFleetResults) {
     const fleetCompetitorIds = new Set(standings.map((s) => s.competitor.id));

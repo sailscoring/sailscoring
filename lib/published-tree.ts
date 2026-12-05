@@ -20,6 +20,7 @@
 import { escapeHtml as esc } from './html';
 import { humanizeSlug, isSyntheticFleetName } from './publishing';
 import { jsonAlternateLink, renderPublicHero, renderPublicShell } from './published-shell';
+import { itemListScript } from './structured-data';
 import { isAuxiliaryPage, keepsItsName, loneResultsPageLabel, type SeriesIndexPage } from './published-index';
 
 /** A page in a slug group, with its contributing series named so labels can
@@ -523,7 +524,14 @@ export function renderSeasonIndexHtml(opts: {
     hero,
     `${back}\n${opts.nav ?? ''}<ul class="listing">\n${rows}\n</ul>`,
     '',
-    opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '',
+    [
+      opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '',
+      itemListScript(
+        folders.map((f) => ({ name: f.label, href: `/p/${workspaceSlug}/${f.slug}` })),
+      ),
+    ]
+      .filter(Boolean)
+      .join('\n'),
   );
 }
 
@@ -559,6 +567,13 @@ export function renderFolderIndexHtml(opts: {
     `${folder.label} — ${opts.slugTitle}`,
     hero,
     `${back}\n${opts.nav ?? ''}<ul class="listing">\n${rows}\n</ul>`,
+    '',
+    itemListScript(
+      pages.map((p) => ({
+        name: leafLabel(p, pages, soleContributor),
+        href: `/p/${workspaceSlug}/${slug}/${p.subPath}`,
+      })),
+    ),
   );
 }
 
