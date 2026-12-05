@@ -229,12 +229,7 @@ function renderFleetContent(
 
 function documentChromeOf(chrome: AsPublishedPageChrome): DocumentChrome {
   return {
-    series: {
-      name: chrome.seriesName,
-      venue: chrome.venue ?? '',
-      startDate: chrome.startDate,
-      endDate: chrome.endDate,
-    },
+    series: { name: chrome.seriesName, venue: chrome.venue ?? '', startDate: chrome.startDate, endDate: chrome.endDate },
     fleetName: chrome.fleetName,
     leftLogoUrl: chrome.leftLogoUrl,
     rightLogoUrl: chrome.rightLogoUrl,

@@ -150,21 +150,20 @@ function htmlResponse(
   html: string,
   contentEtag: string,
   cacheTag: string,
+  cdnCacheControl: string = CDN_CACHE_CONTROL,
   workspace?: { slug: string; name: string },
 ): Response {
-  const origin = publicOrigin(req);
-  const { pathname } = req.nextUrl;
-  const canonical = `<link rel="canonical" href="${escapeHtml(origin + pathname)}">\n`;
-  const page = injectBeforeHeadEnd(
-    completeJsonLd(html, { origin, pathname, workspace }),
-    canonical,
-  );
+  const canonical = `<link rel="canonical" href="${escapeHtml(
+    publicOrigin(req) + req.nextUrl.pathname,
+  )}">\n`;
+  const served = { origin: publicOrigin(req), pathname: req.nextUrl.pathname, workspace };
+  const page = injectBeforeHeadEnd(completeJsonLd(html, served), canonical);
   return new Response(injectBeforeBodyEnd(page, renderSponsorFooterHtml()), {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': CACHE_CONTROL,
-      'Vercel-CDN-Cache-Control': CDN_CACHE_CONTROL,
+      'Vercel-CDN-Cache-Control': cdnCacheControl,
       'Vercel-Cache-Tag': cacheTag,
       etag: pageEtag(contentEtag),
     },
@@ -905,13 +904,7 @@ async function fleetPage(
     },
     'float',
   );
-  return htmlResponse(
-    req,
-    cascade ? injectAfterBodyTag(html, cascade) : html,
-    etag,
-    publishedCacheTag(workspace.id),
-    workspace,
-  );
+  return htmlResponse(req, cascade ? injectAfterBodyTag(html, cascade) : html, etag, publishedCacheTag(workspace.id), undefined, workspace);
 }
 
 /** `/p/{ws}/{season}` for a season with no same-named published slug

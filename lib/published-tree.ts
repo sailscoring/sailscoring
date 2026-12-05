@@ -524,14 +524,8 @@ export function renderSeasonIndexHtml(opts: {
     hero,
     `${back}\n${opts.nav ?? ''}<ul class="listing">\n${rows}\n</ul>`,
     '',
-    [
-      opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '',
-      itemListScript(
-        folders.map((f) => ({ name: f.label, href: `/p/${workspaceSlug}/${f.slug}` })),
-      ),
-    ]
-      .filter(Boolean)
-      .join('\n'),
+    (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
+      itemListScript(folders.map((f) => ({ name: f.label, href: `/p/${workspaceSlug}/${f.slug}` }))),
   );
 }
 

@@ -446,12 +446,9 @@ export function renderWorkspaceIndexHtml(
     categoryHrefs?: Map<string, string>;
   } = {},
 ): string {
-  const head = [
-    opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '',
-    organizationScript(workspaceSlug, workspaceName),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const head =
+    (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
+    organizationScript(workspaceSlug, workspaceName);
   const heading = `${esc(workspaceName)} &mdash; published results`;
   const hero = renderPublicHero(heading, logoUrl);
   // Forward links to the competitor and ranking indexes, when there's
@@ -746,7 +743,7 @@ export function renderSeriesIndexHtml(
 ): string {
   // What the page lists, in the order shown, for its structured data.
   const listed: { name: string; href: string }[] = [];
-  const renderFlatList = (pages: SeriesIndexPage[], owners: string[]): string => {
+  const renderFlatList = (pages: SeriesIndexPage[]): string => {
     // A lone results page reads better as "Standings" than as its (possibly
     // synthetic "Default") fleet name; the prize sheet always keeps its own
     // name, and doesn't stop a lone sibling fleet page reading as standings.
@@ -755,8 +752,9 @@ export function renderSeriesIndexHtml(
 ${pages
   .map((p) => {
     const label = !keepsItsName(p) && single ? loneResultsPageLabel(p) : p.fleetName;
+    const owner = groups.length > 1 ? groups.find((g) => g.pages.includes(p))?.seriesName : '';
     listed.push({
-      name: [...owners, label].join(' — '),
+      name: [owner, p.subSeriesName, label].filter(Boolean).join(' — '),
       href: `/p/${workspaceSlug}/${slug}/${p.subPath}`,
     });
     return `<li><a href="/p/${esc(workspaceSlug)}/${esc(slug)}/${esc(p.subPath)}">${esc(label)}</a></li>`;
@@ -768,12 +766,12 @@ ${pages
   // Sub-series pages group under their block name, in page order; any
   // whole-series pages (no block) list first. A block heading links to its
   // folder index (ADR-011) when its pages live under a folder segment.
-  const renderList = (pages: SeriesIndexPage[], owners: string[]): string => {
+  const renderList = (pages: SeriesIndexPage[]): string => {
     const blockNames = [...new Set(pages.map((p) => p.subSeriesName).filter((n): n is string => !!n))];
-    if (blockNames.length === 0) return renderFlatList(pages, owners);
+    if (blockNames.length === 0) return renderFlatList(pages);
     const blockless = pages.filter((p) => !p.subSeriesName);
     const parts: string[] = [];
-    if (blockless.length > 0) parts.push(renderFlatList(blockless, owners));
+    if (blockless.length > 0) parts.push(renderFlatList(blockless));
     for (const name of blockNames) {
       const blockPages = pages.filter((p) => p.subSeriesName === name);
       const seg = blockPages[0].subPath.includes('/')
@@ -783,17 +781,17 @@ ${pages
         ? `<a href="/p/${esc(workspaceSlug)}/${esc(slug)}/${esc(seg)}">${esc(name)}</a>`
         : esc(name);
       parts.push(`<h3 class="subseries">${heading}</h3>`);
-      parts.push(renderFlatList(blockPages, [...owners, name]));
+      parts.push(renderFlatList(blockPages));
     }
     return parts.join('\n');
   };
 
   const sections =
     groups.length <= 1
-      ? renderList(groups[0]?.pages ?? [], [])
+      ? renderList(groups[0]?.pages ?? [])
       : groups
           .map(
-            (g) => `<h2 class="series">${esc(g.seriesName)}</h2>\n${renderList(g.pages, [g.seriesName])}`,
+            (g) => `<h2 class="series">${esc(g.seriesName)}</h2>\n${renderList(g.pages)}`,
           )
           .join('\n');
 
@@ -804,12 +802,7 @@ ${pages
     hero,
     `${back}\n${nav}${sections}`,
     '',
-    [
-      indexJsonHref ? jsonAlternateLink(indexJsonHref) : '',
-      itemListScript(listed),
-    ]
-      .filter(Boolean)
-      .join('\n'),
+    (indexJsonHref ? jsonAlternateLink(indexJsonHref) : '') + itemListScript(listed),
   );
 }
 
