@@ -4,6 +4,7 @@ import type { ScoringCodeNote } from './scoring-codes-text';
 import { renderCourseBackgroundSymbol, type CourseBackground } from '@sailscoring/course-cards';
 import { describeVariation, formatBearing, formatDeg } from './bearings';
 import { escapeHtml as esc } from './html';
+import { jsonLdScript, sportsEventLd } from './structured-data';
 import { instanceTimeZone } from './instance-time-zone';
 import type { NationalFlag } from './nationality/types';
 import { formatElapsedInput } from './time-parse';
@@ -374,10 +375,19 @@ ${rules}
  *  that assemble their own section content in the same chrome — the prize
  *  sheet (#240) and the as-published archive pages (ADR-010). */
 export interface DocumentChrome {
-  series: { name: string; venue: string };
+  series: {
+    name: string;
+    venue: string;
+    startDate?: string;
+    endDate?: string;
+    venuePosition?: { lat: number; lng: number };
+  };
   /** Page heading under the series title: the fleet name for a per-fleet
    *  page, the combined page's name for a multi-fleet one. */
   fleetName?: string;
+  /** The fleet the page is about, set only on a one-fleet page. Absent, the
+   *  page's structured data describes the series itself. */
+  eventFleetName?: string;
   leftLogoUrl?: string;
   rightLogoUrl?: string;
   leftUrl?: string;
@@ -501,7 +511,7 @@ export function renderSeriesHtml(
   const flagDefs =
     renderFlagDefs(collectReferencedCodes([data]), data.flagSvgByCode) + renderCourseChartDefs([data], content);
 
-  return renderHtmlDocument(data, content, { fontPercent, hasNhcDetail, hasEchoDetail, flagDefs });
+  return renderHtmlDocument({ ...data, eventFleetName: data.fleetName }, content, { fontPercent, hasNhcDetail, hasEchoDetail, flagDefs });
 }
 
 /**
@@ -1513,6 +1523,17 @@ export function renderHtmlDocument(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Results for ${esc(series.name)}${series.venue ? ' at ' + esc(series.venue) : ''}${titleSuffix}</title>
 ${renderOpenGraphTags(title, description)}
+${jsonLdScript(
+  sportsEventLd({
+    seriesName: series.name,
+    fleetName: chrome.eventFleetName,
+    venue: series.venue,
+    venueUrl: leftUrl,
+    venuePosition: series.venuePosition,
+    startDate: series.startDate,
+    endDate: series.endDate,
+  }),
+)}
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="205 205 840 840"><path fill="#fb3a3b" d="M551,757.3c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-125.9,125.9c29.4-.8,58.5-.7,87.4.3l191.1-191.1c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-177.3,177.3c33.3,1.8,66.2,4.7,98.7,8.8l59.9-59.9c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-48.4,48.4c87.3,12.9,171.9,34.6,253.4,65.8-95.4-229.3-112.6-465-9.6-706L315.1,906.2c31.6-3.2,62.9-5.5,93.9-6.9l142.1-142Z"/></svg>')}">${dataFileUrl ? `
 <link rel="alternate" type="application/json" href="${esc(dataFileUrl)}">` : ''}
 <style type="text/css">

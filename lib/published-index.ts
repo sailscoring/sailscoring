@@ -14,6 +14,7 @@
 
 import { escapeHtml as esc } from './html';
 import { kebab } from './publishing';
+import { itemListScript, organizationScript } from './structured-data';
 import {
   folderSoleContributor,
   interiorFolderLabels,
@@ -445,7 +446,9 @@ export function renderWorkspaceIndexHtml(
     categoryHrefs?: Map<string, string>;
   } = {},
 ): string {
-  const head = opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '';
+  const head =
+    (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
+    organizationScript(workspaceSlug, workspaceName);
   const heading = `${esc(workspaceName)} &mdash; published results`;
   const hero = renderPublicHero(heading, logoUrl);
   // Forward links to the competitor and ranking indexes, when there's
@@ -738,6 +741,8 @@ export function renderSeriesIndexHtml(
    *  season (the archive shape) is that season's index. */
   indexJsonHref = '',
 ): string {
+  // What the page lists, in the order shown, for its structured data.
+  const listed: { name: string; href: string }[] = [];
   const renderFlatList = (pages: SeriesIndexPage[]): string => {
     // A lone results page reads better as "Standings" than as its (possibly
     // synthetic "Default") fleet name; the prize sheet always keeps its own
@@ -747,6 +752,11 @@ export function renderSeriesIndexHtml(
 ${pages
   .map((p) => {
     const label = !keepsItsName(p) && single ? loneResultsPageLabel(p) : p.fleetName;
+    const owner = groups.length > 1 ? groups.find((g) => g.pages.includes(p))?.seriesName : '';
+    listed.push({
+      name: [owner, p.subSeriesName, label].filter(Boolean).join(' — '),
+      href: `/p/${workspaceSlug}/${slug}/${p.subPath}`,
+    });
     return `<li><a href="/p/${esc(workspaceSlug)}/${esc(slug)}/${esc(p.subPath)}">${esc(label)}</a></li>`;
   })
   .join('\n')}
@@ -792,7 +802,7 @@ ${pages
     hero,
     `${back}\n${nav}${sections}`,
     '',
-    indexJsonHref ? jsonAlternateLink(indexJsonHref) : '',
+    (indexJsonHref ? jsonAlternateLink(indexJsonHref) : '') + itemListScript(listed),
   );
 }
 

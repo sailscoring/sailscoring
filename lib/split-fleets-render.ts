@@ -287,6 +287,9 @@ function natCell(
  *  themselves (the series name, and which page this is). */
 export interface SplitFleetPageChrome {
   venue?: string;
+  startDate?: string;
+  endDate?: string;
+  venuePosition?: { lat: number; lng: number };
   leftLogoUrl?: string;
   rightLogoUrl?: string;
   leftUrl?: string;
@@ -326,7 +329,7 @@ export interface SplitFleetPageChrome {
 
 function chromeFor(input: SplitFleetRenderInput, opts: SplitFleetPageChrome): DocumentChrome {
   return {
-    series: { name: input.seriesName, venue: opts.venue ?? '' },
+    series: { name: input.seriesName, venue: opts.venue ?? '', startDate: opts.startDate, endDate: opts.endDate, venuePosition: opts.venuePosition },
     ...(opts.leftLogoUrl ? { leftLogoUrl: opts.leftLogoUrl } : {}),
     ...(opts.rightLogoUrl ? { rightLogoUrl: opts.rightLogoUrl } : {}),
     ...(opts.leftUrl ? { leftUrl: opts.leftUrl } : {}),

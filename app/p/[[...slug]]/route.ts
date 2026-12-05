@@ -12,6 +12,7 @@ import {
   renderDirectoryHtml,
 } from '@/lib/published-directory';
 import { renderSponsorFooterHtml, SPONSORS_REVISION } from '@/lib/sponsors';
+import { completeJsonLd, STRUCTURED_DATA_REVISION } from '@/lib/structured-data';
 import { contentHash, humanizeSlug } from '@/lib/publishing';
 import {
   renderAsPublishedRankingHtml,
@@ -115,9 +116,10 @@ const CDN_CACHE_CONTROL = 'public, s-maxage=86400';
  *  serves and is therefore part of what a caller has cached — without folding
  *  it in, a sponsorship that starts or lapses would never reach a browser
  *  holding a revalidatable copy of a publication that hasn't otherwise
- *  changed, and "always current" is the whole point of that surface. */
+ *  changed, and "always current" is the whole point of that surface. The
+ *  structured-data revision is folded in for the same reason. */
 function pageEtag(contentEtag: string): string {
-  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}"`;
+  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+d${STRUCTURED_DATA_REVISION}"`;
 }
 
 /** 304 when the caller's `If-None-Match` already has this version, else null.
@@ -139,7 +141,9 @@ function notModified(req: NextRequest, contentEtag: string): Response | null {
  * so a copy reached through another host, or with a query string, credits
  * the one address search engines should keep. It is added here rather than
  * stored: the stored results page stays exactly what was published, and the
- * download and FTP copies of it, which live elsewhere, carry none.
+ * download and FTP copies of it, which live elsewhere, carry none. The page's
+ * structured data is completed here for the same reason; `workspace` is the
+ * publisher a results page is credited to.
  */
 function htmlResponse(
   req: NextRequest,
@@ -147,11 +151,13 @@ function htmlResponse(
   contentEtag: string,
   cacheTag: string,
   cdnCacheControl: string = CDN_CACHE_CONTROL,
+  workspace?: { slug: string; name: string },
 ): Response {
   const canonical = `<link rel="canonical" href="${escapeHtml(
     publicOrigin(req) + req.nextUrl.pathname,
   )}">\n`;
-  const page = injectBeforeHeadEnd(html, canonical);
+  const served = { origin: publicOrigin(req), pathname: req.nextUrl.pathname, workspace };
+  const page = injectBeforeHeadEnd(completeJsonLd(html, served), canonical);
   return new Response(injectBeforeBodyEnd(page, renderSponsorFooterHtml()), {
     status: 200,
     headers: {
@@ -898,7 +904,7 @@ async function fleetPage(
     },
     'float',
   );
-  return htmlResponse(req, cascade ? injectAfterBodyTag(html, cascade) : html, etag, publishedCacheTag(workspace.id));
+  return htmlResponse(req, cascade ? injectAfterBodyTag(html, cascade) : html, etag, publishedCacheTag(workspace.id), undefined, workspace);
 }
 
 /** `/p/{ws}/{season}` for a season with no same-named published slug

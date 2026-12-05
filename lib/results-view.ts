@@ -28,6 +28,9 @@ export interface SeriesResultsData {
   series: {
     name: string;
     venue: string;
+    startDate?: string;
+    endDate?: string;
+    venuePosition?: { lat: number; lng: number };
   };
   /** When set, adds a fleet heading to the page title and above the summary table. */
   fleetName?: string;
@@ -788,7 +791,7 @@ function orcMixFor(
  * Call this from the standings page before passing to renderSeriesHtml().
  */
 export function assembleSeriesResultsData(
-  series: { name: string; venue: string; venueLogoUrl?: string; eventLogoUrl?: string; venueUrl?: string; eventUrl?: string; sponsors?: SeriesSponsor[]; venuePosition?: { lat: number; lng: number } },
+  series: { name: string; venue: string; startDate?: string; endDate?: string; venueLogoUrl?: string; eventLogoUrl?: string; venueUrl?: string; eventUrl?: string; sponsors?: SeriesSponsor[]; venuePosition?: { lat: number; lng: number } },
   races: Array<{ id: string; raceNumber: number; order?: number; name?: string | null; date: string; discardPolicy?: RaceDiscardPolicy; pointsMultiplier?: number; conditions?: RaceConditions; officials?: RaceOfficial[] }>,
   standings: Array<{
     rank: number;

@@ -460,6 +460,8 @@ async function publishArchiveSeries(
   const commonChrome = {
     seriesName: doc.series.name,
     venue: doc.series.venue,
+    startDate: doc.series.startDate,
+    endDate: doc.series.endDate,
     leftLogoUrl: doc.series.venueLogoUrl,
     rightLogoUrl: doc.series.eventLogoUrl,
     leftUrl: doc.series.venueUrl,
