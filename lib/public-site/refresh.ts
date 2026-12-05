@@ -45,6 +45,10 @@ import { deleteKey, hashOf, putJson, readCurrent } from './store';
 
 /** How many times a rebuild goes round when writes keep landing under it. */
 const ROUNDS = 3;
+/** How long an instance rebuild keeps going round while writes keep moving
+ *  its digest, before leaving the rest to the next refresh or the daily
+ *  rebuild. */
+const INSTANCE_SETTLE_MS = 60_000;
 /** How long an object the nav stopped naming is kept for readers that
  *  fetched the previous nav. */
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -356,40 +360,86 @@ async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void>
   await deleteKey(navKey(workspaceId));
 }
 
-/** Rebuild the workspace map and the directory if their digest moved (or
- *  `force`). Returns whether anything was written. */
-export async function rebuildInstance(opts: { force?: boolean } = {}): Promise<boolean> {
+/**
+ * Rebuild the workspace map and the directory if their digest moved (or
+ * `force`). Returns whether anything was written. With `wait` (implied by
+ * `force`), wait for a rebuild already running rather than leave the work
+ * to it.
+ *
+ * The instance digest covers every workspace's publications, so writes in
+ * different workspaces land under each other's instance rebuilds. One
+ * rebuild runs at a time, under a Postgres advisory lock. A refresh that
+ * finds the lock taken leaves its write to the holder, which, once it lets
+ * go, takes the digest again: a write whose refresh found the lock taken
+ * committed before that refresh tried it, so it moved the digest, and the
+ * holder goes round. The daily rebuild waits, since a holder would skip what
+ * the digest misses, and so does a read that finds no snapshot to serve.
+ */
+export async function rebuildInstance(
+  opts: { force?: boolean; wait?: boolean } = {},
+): Promise<boolean> {
   let force = opts.force === true;
+  const wait = force || opts.wait === true;
   let wrote = false;
-  for (let round = 0; round < ROUNDS; round++) {
-    const [digest, prev, prevDirectory] = await Promise.all([
-      instanceDigest(),
-      readCurrent<SiteWorkspaces>(workspacesKey()),
-      readCurrent<SiteDirectory>(directoryKey()),
-    ]);
-    const current = prev?.version === SITE_FORMAT_VERSION ? prev : null;
-    if (!force && current?.digest === digest && prevDirectory?.version === SITE_FORMAT_VERSION) {
+  const giveUpAt = Date.now() + INSTANCE_SETTLE_MS;
+  for (;;) {
+    const result = await withInstanceLock(wait, () => rebuildInstanceOnce(force));
+    if (result === 'busy') return wrote;
+    wrote ||= result.wrote;
+    force = false;
+    if ((await instanceDigest()) === result.digest) return wrote;
+    if (Date.now() > giveUpAt) {
+      console.warn(`public site instance rebuild did not settle in ${INSTANCE_SETTLE_MS / 1000}s`);
       return wrote;
     }
-    const part = await buildInstancePart();
-    const directoryText = JSON.stringify(part.directory);
-    const directory: SiteDirectory = {
-      version: SITE_FORMAT_VERSION,
-      directory: part.directory,
-      hash: hashOf(directoryText),
-    };
-    if (prevDirectory?.hash !== directory.hash || prevDirectory.version !== SITE_FORMAT_VERSION) {
-      await putJson(directoryKey(), JSON.stringify(directory));
-      wrote = true;
-    }
-    const workspaces: SiteWorkspaces = { version: SITE_FORMAT_VERSION, digest, bySlug: part.bySlug };
-    if (JSON.stringify(workspaces) !== JSON.stringify(current)) {
-      await putJson(workspacesKey(), JSON.stringify(workspaces));
-      wrote = true;
-    }
-    force = false;
-    if ((await instanceDigest()) === digest) return wrote;
   }
-  console.warn(`public site instance rebuild did not settle in ${ROUNDS} rounds`);
-  return wrote;
+}
+
+/** Run `fn` holding the instance rebuild lock, or return `'busy'` when
+ *  another rebuild has it (unless `wait`). The lock is a transaction's, so
+ *  it is released however `fn` ends — and it works through a connection
+ *  pooler, where a session's lock would not. */
+async function withInstanceLock<T>(wait: boolean, fn: () => Promise<T>): Promise<T | 'busy'> {
+  return getDb().transaction(async (tx) => {
+    if (wait) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('public-site:instance', 0))`);
+    } else {
+      const rows = await tx.execute<{ locked: boolean }>(
+        sql`select pg_try_advisory_xact_lock(hashtextextended('public-site:instance', 0)) as locked`,
+      );
+      if (!rows[0]?.locked) return 'busy' as const;
+    }
+    return fn();
+  });
+}
+
+/** One instance rebuild: the digest it started from, and whether it wrote. */
+async function rebuildInstanceOnce(force: boolean): Promise<{ digest: string; wrote: boolean }> {
+  const [digest, prev, prevDirectory] = await Promise.all([
+    instanceDigest(),
+    readCurrent<SiteWorkspaces>(workspacesKey()),
+    readCurrent<SiteDirectory>(directoryKey()),
+  ]);
+  const current = prev?.version === SITE_FORMAT_VERSION ? prev : null;
+  if (!force && current?.digest === digest && prevDirectory?.version === SITE_FORMAT_VERSION) {
+    return { digest, wrote: false };
+  }
+  let wrote = false;
+  const part = await buildInstancePart();
+  const directoryText = JSON.stringify(part.directory);
+  const directory: SiteDirectory = {
+    version: SITE_FORMAT_VERSION,
+    directory: part.directory,
+    hash: hashOf(directoryText),
+  };
+  if (prevDirectory?.hash !== directory.hash || prevDirectory.version !== SITE_FORMAT_VERSION) {
+    await putJson(directoryKey(), JSON.stringify(directory));
+    wrote = true;
+  }
+  const workspaces: SiteWorkspaces = { version: SITE_FORMAT_VERSION, digest, bySlug: part.bySlug };
+  if (JSON.stringify(workspaces) !== JSON.stringify(current)) {
+    await putJson(workspacesKey(), JSON.stringify(workspaces));
+    wrote = true;
+  }
+  return { digest, wrote };
 }

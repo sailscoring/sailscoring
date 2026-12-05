@@ -37,7 +37,7 @@ export interface NavRead {
  *  there has anything public. */
 export async function readWorkspaceNav(workspaceSlug: string): Promise<NavRead | null> {
   const workspaces = await readCurrentFormat<SiteWorkspaces>(workspacesKey(), async () => {
-    await (await import('./refresh')).rebuildInstance();
+    await (await import('./refresh')).rebuildInstance({ wait: true });
   });
   const id = workspaces?.value.bySlug[workspaceSlug];
   if (!id) return null;
@@ -50,7 +50,7 @@ export async function readWorkspaceNav(workspaceSlug: string): Promise<NavRead |
 /** The directory of workspaces. */
 export async function readDirectorySnapshot(): Promise<SiteDirectory | null> {
   const read = await readCurrentFormat<SiteDirectory>(directoryKey(), async () => {
-    await (await import('./refresh')).rebuildInstance();
+    await (await import('./refresh')).rebuildInstance({ wait: true });
   });
   return read?.value ?? null;
 }

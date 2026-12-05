@@ -9,7 +9,14 @@ import { eq, like } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
 
 import * as schema from '@/lib/db/schema';
-import { contentKey, navKey, type SiteGroup, type SiteNav } from '@/lib/public-site/format';
+import {
+  contentKey,
+  navKey,
+  workspacesKey,
+  type SiteGroup,
+  type SiteNav,
+  type SiteWorkspaces,
+} from '@/lib/public-site/format';
 import { readNamed, readWorkspaceNav } from '@/lib/public-site/read';
 import {
   rebuildInstance,
@@ -117,5 +124,45 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
       expect(await nameNow()).toBe('Autumn Series');
     });
     expect(await nameNow()).toBe('Autumn Trophy');
+  });
+
+  test('an instance rebuild that finds one running leaves its write to it', async () => {
+    // Another rebuild, as far as the lock can tell: a transaction holding it.
+    const holder = postgres(DATABASE_URL!, { max: 1, prepare: false });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holding = holder.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended('public-site:instance', 0))`;
+      locked();
+      await released;
+    });
+    const renamed = `${slug}-renamed`;
+    const mapped = async (at: string) =>
+      (await readCurrent<SiteWorkspaces>(workspacesKey()))?.bySlug[at];
+    try {
+      await isLocked;
+      await db.update(schema.organization).set({ slug: renamed }).where(eq(schema.organization.id, workspaceId));
+
+      expect(await rebuildInstance()).toBe(false);
+      expect(await mapped(renamed)).toBeUndefined();
+
+      // The daily rebuild waits its turn instead.
+      let forcedDone = false;
+      const forced = rebuildInstance({ force: true }).then(() => (forcedDone = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(forcedDone).toBe(false);
+      release();
+      await holding;
+      await forced;
+      expect(await mapped(renamed)).toBe(workspaceId);
+    } finally {
+      release();
+      await holding.catch(() => {});
+      await holder.end();
+      await db.update(schema.organization).set({ slug }).where(eq(schema.organization.id, workspaceId));
+      await rebuildInstance({ wait: true });
+    }
   });
 });

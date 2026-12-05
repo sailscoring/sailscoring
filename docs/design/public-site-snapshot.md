@@ -36,7 +36,10 @@ Within an API request the calls are held back and made once at the end.
 A rebuild computes three digests in Postgres — the site part, the people
 part, the instance — and rebuilds only the parts whose digest changed, and
 then writes only objects whose key is new. Afterwards it rechecks the
-digests and goes round again if a concurrent write moved them. Keys the nav
+digests and goes round again if a concurrent write moved them. The instance
+digest covers every workspace, so its rebuild runs under a Postgres advisory
+lock: a refresh that finds it taken leaves its write to the holder, which
+rechecks the digest after letting go. Keys the nav
 stops naming are deleted a day later, so a reader holding the old nav can
 still follow it.
 
