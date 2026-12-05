@@ -511,11 +511,7 @@ export function renderSeriesHtml(
   const flagDefs =
     renderFlagDefs(collectReferencedCodes([data]), data.flagSvgByCode) + renderCourseChartDefs([data], content);
 
-  return renderHtmlDocument(
-    { ...data, eventFleetName: data.fleetName },
-    content,
-    { fontPercent, hasNhcDetail, hasEchoDetail, flagDefs },
-  );
+  return renderHtmlDocument({ ...data, eventFleetName: data.fleetName }, content, { fontPercent, hasNhcDetail, hasEchoDetail, flagDefs });
 }
 
 /**

@@ -329,13 +329,7 @@ async function buildScheduleFile(
   const render = (withLinks: ScheduleRow[]) =>
     renderScheduleHtml(
       {
-        series: {
-          name: series.name,
-          venue: series.venue,
-          startDate: series.startDate,
-          endDate: series.endDate,
-          venuePosition: series.venuePosition,
-        },
+        series: { name: series.name, venue: series.venue, startDate: series.startDate, endDate: series.endDate, venuePosition: series.venuePosition },
         leftLogoUrl: series.venueLogoUrl || undefined,
         rightLogoUrl: series.eventLogoUrl || undefined,
         leftUrl: series.venueUrl || undefined,
@@ -583,13 +577,7 @@ async function buildCompetitorListFile(
     },
     html: renderCompetitorListHtml(
       {
-        series: {
-          name: series.name,
-          venue: series.venue,
-          startDate: series.startDate,
-          endDate: series.endDate,
-          venuePosition: series.venuePosition,
-        },
+        series: { name: series.name, venue: series.venue, startDate: series.startDate, endDate: series.endDate, venuePosition: series.venuePosition },
         leftLogoUrl: series.venueLogoUrl || undefined,
         rightLogoUrl: series.eventLogoUrl || undefined,
         leftUrl: series.venueUrl || undefined,
