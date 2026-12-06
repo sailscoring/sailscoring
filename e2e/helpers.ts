@@ -1193,6 +1193,13 @@ export async function settleFinish(page: Page, action: () => Promise<void>): Pro
  * Reorder a sortable row by keyboard via its drag handle (dnd-kit's
  * KeyboardSensor): focus the handle, Space to pick up, arrow `steps` times,
  * Space to drop. Reliable in headless Playwright where pointer drags are flaky.
+ *
+ * Each step waits for dnd-kit to announce the drag's new position in its live
+ * region rather than sleeping. An arrow doesn't always move the row at once:
+ * when the target is past the middle of the viewport and the page can scroll,
+ * the sensor smooth-scrolls the page instead and the row it is over changes
+ * only as the scroll runs. Dropping on a timer then drops the row where it
+ * started, as if the arrow had never been pressed.
  */
 export async function keyboardReorder(
   page: Page,
@@ -1200,22 +1207,46 @@ export async function keyboardReorder(
   key: 'ArrowUp' | 'ArrowDown',
   steps = 1,
 ): Promise<void> {
+  // dnd-kit keeps its last announcement in the live region until the next, so
+  // the text changing is the signal that a step has landed. Every sortable list
+  // on the page has a region; only the one being dragged changes.
+  const liveRegions = page.locator('[id^="DndLiveRegion-"]');
+  const announcement = async () => (await liveRegions.allTextContents()).join('\n');
+
   await handle.focus();
   // Every keystroke below goes wherever focus actually is, so a handle that
   // didn't take focus — something else on the page claiming it back, a Radix
   // overlay still closing — has to fail here rather than as a silent no-move.
   await expect(handle).toBeFocused();
-  // dnd-kit's KeyboardSensor needs a tick between events to start the drag and
-  // measure the list before the arrow moves it — pressing back-to-back drops
-  // the move. Short pauses keep this reliable in headless runs.
   await page.keyboard.press('Space'); // pick up
+  await expect(handle).toHaveAttribute('aria-pressed', 'true');
+  // The sensor starts listening for arrows on a timer after the pick-up, and
+  // nothing on the page shows when it has; an arrow sent before then is lost.
   await page.waitForTimeout(100);
   for (let i = 0; i < steps; i++) {
+    const before = await announcement();
     await page.keyboard.press(key);
-    await page.waitForTimeout(100);
+    await expect
+      .poll(
+        async () => {
+          const now = await announcement();
+          return now !== before && /was moved over droppable area/.test(now);
+        },
+        { message: `the row to move on ${key} (step ${i + 1} of ${steps})` },
+      )
+      .toBe(true);
   }
+  const beforeDrop = await announcement();
   await page.keyboard.press('Space'); // drop
-  await page.waitForTimeout(100);
+  await expect
+    .poll(
+      async () => {
+        const now = await announcement();
+        return now !== beforeDrop && /was dropped over/.test(now);
+      },
+      { message: 'the row to be dropped' },
+    )
+    .toBe(true);
 }
 
 /**
