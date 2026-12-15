@@ -54,7 +54,7 @@ import {
 
 /** The clause-field picker's value: a fixed clause kind, or an axis id
  *  prefixed so it can't collide with the fixed kinds. */
-type ClauseField = 'fleet' | 'rank' | 'gender' | 'nationality' | 'club' | 'not-awarded' | `axis:${string}`;
+type ClauseField = 'fleet' | 'rank' | 'gender' | 'nationality' | 'club' | 'boatClass' | 'not-awarded' | `axis:${string}`;
 
 /** The not-awarded target picker's value for "any prize listed above". Prize
  *  ids are UUIDs, so it can't collide with one. */
@@ -388,6 +388,7 @@ function PrizeEditorDialog({
     gender?: string;
     nationality?: string;
     clubs?: string[];
+    boatClass?: string;
   }[];
   onClose: () => void;
   onSave: (prize: Prize) => Promise<void>;
@@ -433,6 +434,7 @@ function PrizeEditorDialog({
   const nationalities = distinct((c) => [c.nationality]);
   // A boat affiliated to two clubs can carry a prize for either.
   const clubs = distinct((c) => c.clubs ?? []);
+  const boatClasses = distinct((c) => [c.boatClass]);
   const hasGender = competitors.some((c) => c.gender === 'M' || c.gender === 'F');
 
   function defaultClauseFor(field: ClauseField): PrizeClause {
@@ -442,6 +444,7 @@ function PrizeEditorDialog({
     if (field === 'gender') return { kind: 'gender', value: 'F' };
     if (field === 'nationality') return { kind: 'nationality', value: nationalities[0] ?? '' };
     if (field === 'club') return { kind: 'club', value: clubs[0] ?? '' };
+    if (field === 'boatClass') return { kind: 'boatClass', value: boatClasses[0] ?? '' };
     if (field === 'not-awarded') {
       return otherPrizes.length > 0 ? { kind: 'not-awarded', prizeId: otherPrizes[0].id } : { kind: 'not-awarded' };
     }
@@ -464,7 +467,7 @@ function PrizeEditorDialog({
         (c.kind === 'axis' && c.axisId && c.value.trim()) ||
         (c.kind === 'rank' && c.max >= 1) ||
         c.kind === 'gender' ||
-        ((c.kind === 'nationality' || c.kind === 'club') && c.value.trim()) ||
+        ((c.kind === 'nationality' || c.kind === 'club' || c.kind === 'boatClass') && c.value.trim()) ||
         c.kind === 'not-awarded',
     );
 
@@ -537,6 +540,9 @@ function PrizeEditorDialog({
                     {(clubs.length > 0 || clause.kind === 'club') && (
                       <SelectItem value="club">Club</SelectItem>
                     )}
+                    {(boatClasses.length > 0 || clause.kind === 'boatClass') && (
+                      <SelectItem value="boatClass">Class</SelectItem>
+                    )}
                     {(otherPrizes.length > 0 || clause.kind === 'not-awarded') && (
                       <SelectItem value="not-awarded">Not a prize-winner in</SelectItem>
                     )}
@@ -604,14 +610,22 @@ function PrizeEditorDialog({
                   </>
                 )}
 
-                {(clause.kind === 'nationality' || clause.kind === 'club') && (
+                {(clause.kind === 'nationality' || clause.kind === 'club' || clause.kind === 'boatClass') && (
                   <>
                     <span className="text-sm text-muted-foreground">is</span>
                     <ValuePicker
                       key={clauseField(clause)}
                       value={clause.value}
-                      options={clause.kind === 'nationality' ? nationalities : clubs}
-                      ariaLabel={clause.kind === 'nationality' ? 'Nationality' : 'Club'}
+                      options={
+                        clause.kind === 'nationality' ? nationalities
+                          : clause.kind === 'club' ? clubs
+                          : boatClasses
+                      }
+                      ariaLabel={
+                        clause.kind === 'nationality' ? 'Nationality'
+                          : clause.kind === 'club' ? 'Club'
+                          : 'Class'
+                      }
                       onChange={(v) => setClause(i, { ...clause, value: v })}
                     />
                   </>

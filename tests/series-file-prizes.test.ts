@@ -247,6 +247,43 @@ describe('public JSON export prizes round-trip', () => {
   });
 });
 
+/** v84 / export v21: a `boatClass` condition. The class column is not
+ *  displayed here, so the export keeps each boat's class only because a
+ *  prize tests it. */
+describe('boatClass prize conditions round-trip', () => {
+  const BY_CLASS: Prize[] = [
+    { id: 'p-ilca4', name: 'First ILCA 4', recipientCount: 1, clauses: [{ kind: 'boatClass', value: 'ILCA 4' }] },
+  ];
+  const withClasses: SeriesSnapshot = {
+    ...snapshot,
+    series: { ...snapshot.series, prizes: BY_CLASS },
+    competitors: [
+      { ...makeCompetitor('c1', '218401'), boatClass: 'Topper 5.3' },
+      { ...makeCompetitor('c2', '218402'), boatClass: 'ILCA 4' },
+    ],
+  };
+
+  it('the .sailscoring file carries the condition verbatim', async () => {
+    const file = await buildSeriesFile('s1', makeRecordingRepos(withClasses).repos);
+    expect(file.series.prizes).toEqual(BY_CLASS);
+    const { repos, savedSeries } = makeRecordingRepos();
+    await openSeriesFromFile(file, repos);
+    expect(savedSeries.at(-1)!.prizes![0].clauses).toEqual([{ kind: 'boatClass', value: 'ILCA 4' }]);
+  });
+
+  it('the export carries the condition and the class it tests', () => {
+    const data = buildPublicExportFromSnapshot(withClasses)!;
+    expect(data.series.prizes![0].clauses).toEqual([{ kind: 'boatClass', value: 'ILCA 4' }]);
+    expect(data.competitors.map((c) => c.boatClass)).toEqual(['Topper 5.3', 'ILCA 4']);
+
+    const noPrize = buildPublicExportFromSnapshot({
+      ...withClasses,
+      series: { ...withClasses.series, prizes: [] },
+    })!;
+    expect(noPrize.competitors.map((c) => c.boatClass)).toEqual([undefined, undefined]);
+  });
+});
+
 /** v70 / export v10: a `not-awarded` condition names another prize. In the
  *  file the prize id travels verbatim; in the export, which carries no prize
  *  ids, it is the named prize's position in the list. */

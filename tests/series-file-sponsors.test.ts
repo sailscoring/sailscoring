@@ -63,7 +63,7 @@ function makeFileRepos(read?: SeriesSnapshot) {
 describe('sponsors in the .sailscoring file', () => {
   it('writes them in order and restores them on import', async () => {
     const file = await buildSeriesFile('s1', makeFileRepos(snapshot).repos);
-    expect(FORMAT_VERSION).toBe(83);
+    expect(FORMAT_VERSION).toBe(84);
     expect(file.series.sponsors).toEqual(SPONSORS);
 
     const target = makeFileRepos();

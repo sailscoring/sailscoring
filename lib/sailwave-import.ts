@@ -674,6 +674,7 @@ export interface SailwavePrizeSpec {
     | { kind: 'gender'; value: 'M' | 'F' }
     | { kind: 'nationality'; value: string }
     | { kind: 'club'; value: string }
+    | { kind: 'boatClass'; value: string }
   >;
 }
 
@@ -689,8 +690,9 @@ export interface SailwavePrizeWarning {
  * Resolve Sailwave's prize rows (`count|label|expr`, expr = six field^value
  * pairs then six per-clause operators) into id-free prize specs. Field
  * mapping: `Fleet` (by name), `Rank` (`<=`, or `=` against 1), `Division` /
- * `HelmAgeGroup` → their subdivision axes, `Class` → its axis only when the
- * column is category-retitled (see {@link classColumnRepurposed}), `HelmSex`
+ * `HelmAgeGroup` → their subdivision axes, `Class` → its axis when the
+ * column is category-retitled (see {@link classColumnRepurposed}) and the
+ * boat class otherwise, `HelmSex`
  * → gender, `Nat` → nationality, `Club` → club. A row with any unmappable
  * clause is skipped whole with a warning.
  */
@@ -749,7 +751,7 @@ export function resolveSailwavePrizes(
           if (classColumnRepurposed(columns)) {
             clauses.push({ kind: 'axis', sourceKey: 'compclass', label: columns.get('Class')!.title, value });
           } else {
-            skip = `condition on the Class column (a boat class here, not a category)`;
+            clauses.push({ kind: 'boatClass', value });
           }
           break;
         case 'HelmSex': {

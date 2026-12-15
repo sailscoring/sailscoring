@@ -103,7 +103,7 @@ function racePoints(data: {
 describe('rating overrides in the public export', () => {
   it('writes each race its overrides, and the boat its secondary certificate', () => {
     const data = exported();
-    expect(data.version).toBe(20);
+    expect(data.version).toBe(21);
     expect(data.races[0].ratingOverrides).toEqual([
       { competitorRef: '1', sailNumber: 'IRL1', field: 'ircTcc', value: 1.0 },
     ]);

@@ -229,7 +229,9 @@ export interface PublishingGroup {
  * other fleet reference; axis ids are stable and travel verbatim; the
  * remaining kinds compare intrinsic competitor fields — gender for "Lady 1st,
  * 2nd, 3rd", nationality for restricted titles ("first IRL is national
- * champion"), club for the local-boat variant. `club` is a membership test
+ * champion"), club for the local-boat variant, boat class for "first ILCA
+ * 4" in a mixed handicap fleet. `boatClass` matches ignoring case, class
+ * names being typed by hand. `club` is a membership test
  * rather than an equality one: an entry affiliated to several clubs is a
  * member of each, so a home-club trophy still finds a boat that also lists a
  * visiting club.
@@ -249,6 +251,7 @@ export type PrizeClause =
   | { kind: 'gender'; value: 'M' | 'F' }
   | { kind: 'nationality'; value: string }
   | { kind: 'club'; value: string }
+  | { kind: 'boatClass'; value: string }
   | { kind: 'not-awarded'; prizeId?: string; places?: number };
 
 /**

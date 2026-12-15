@@ -103,7 +103,7 @@ results, and beyond that nothing that is not in the published HTML**:
   appear only when the series publishes them.
 - A competitor column the series does not display is dropped, unless
   something published reads it: a prize clause keeps the field it
-  selects on (club, gender, nationality, subdivision axis), and a
+  selects on (club, boat class, gender, nationality, subdivision axis), and a
   split-fleet series keeps its seeding record (`seed`, `initialFleet`).
 - A race start's constructed course travels: its `courseLegs`, which are
   scored, and where they came as a course, its `course` — the name, the legs
@@ -188,6 +188,7 @@ the current one.
 | 18 | A race gains `fleetChanges`: the boats whose fleets in that race differ from their series fleets, each `{ competitorRef, sailNumber, add?, drop? }` with fleets by name. `drop` lists series fleets the boat is out of for the race (a two-handed boat sailing it crewed), `add` fleets it sails in for that race only. A boat out of a fleet for a race is not in that fleet's race and scores it as not sailed in the fleet. An older reader would score every such boat in its series fleets, changing other boats' points, so the version changes. |
 | 19 | A scoring code of kind `add` may carry the rule `reducePercent` in a high-point series: the boat loses that percentage of her own points for the race. In a high-point series the other `add` rules take points away, `addPercent` as that share of the place after the last boat, converted to points by the series' formula. An older reader would leave a boat with a `reducePercent` code unpenalised, so the version changes. |
 | 20 | A race gains `ratingOverrides`: the boats it scores on a rating other than their own, each `{ competitorRef, sailNumber, field, value, certificate? }`. `field` is the rating (`ircTcc`, `pyNumber`, `vprsTcc`, `fixedTcf` or `ytcNumber`) and `value` the number in its own units. With `certificate: 'secondary'` (IRC only) the race is declared on the boat's secondary certificate: it scores on the competitor's new `ircSecondaryTcc`, and `value` is the TCC that resolved to when the file was written. A competitor gains `ircSecondaryTcc` and `ircSecondaryCert`, the secondary certificate's TCC and where it came from, as `ircCert`. An older reader would score every such race on the boat's base rating, so the version changes. |
+| 21 | A prize clause can be `boatClass`: the competitor's `boatClass` equals `value`, ignoring case ("the first ILCA 4" in a mixed handicap fleet). A competitor's `boatClass` is carried whenever a prize tests it, as `clubs`, `gender` and `nationality` are. An older reader doesn't know the clause, so the version changes. |
 
 A change that an older reader would misread bumps the version: a field
 removed, renamed or reshaped, or a new field or value that changes what

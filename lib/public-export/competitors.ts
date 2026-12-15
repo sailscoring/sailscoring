@@ -18,6 +18,7 @@ export interface CompetitorCarry {
   /** A field the series displays. */
   field(key: CompetitorFieldKey): boolean;
   club: boolean;
+  boatClass: boolean;
   gender: boolean;
   nationality: boolean;
   subdivisions: boolean;
@@ -47,6 +48,7 @@ export function competitorCarry(series: Series, splitFleet: boolean): Competitor
   return {
     field,
     club: field('club') || prizeClauseKinds.has('club'),
+    boatClass: field('boatClass') || prizeClauseKinds.has('boatClass'),
     gender: field('gender') || prizeClauseKinds.has('gender'),
     nationality: field('nationality') || prizeClauseKinds.has('nationality'),
     subdivisions: field('subdivision') || prizeClauseKinds.has('axis'),
@@ -93,7 +95,7 @@ export function exportCompetitor(c: Competitor, refs: ExportRefs, carry: Competi
     ...(carry.initialFleet && c.initialFleet ? { initialFleet: c.initialFleet } : {}),
     ...(carry.field('worldSailingId') && c.worldSailingId ? { worldSailingId: c.worldSailingId } : {}),
     ...(carry.field('boatName') && c.boatName ? { boatName: c.boatName } : {}),
-    ...(carry.field('boatClass') && c.boatClass ? { boatClass: c.boatClass } : {}),
+    ...(carry.boatClass && c.boatClass ? { boatClass: c.boatClass } : {}),
     names: c.names,
     ...(carry.field('owner') && c.owners?.length ? { owners: c.owners } : {}),
     ...(carry.field('helm') && c.helms?.length ? { helms: c.helms } : {}),

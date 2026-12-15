@@ -131,7 +131,8 @@ export interface ExportRatingOverride {
  *  already placed in another prize: `prize` is that prize's 0-based position
  *  in `series.prizes` (prizes carry no id here); absent means any prize
  *  listed above this one. `places` limits it to that prize's top N; absent
- *  means any place. */
+ *  means any place. A `boatClass` clause (v21+) tests the competitor's
+ *  `boatClass`, ignoring case. */
 export type ExportPrizeClause =
   | { kind: 'fleet'; fleetName: string }
   | { kind: 'axis'; axisId: string; value: string }
@@ -139,6 +140,7 @@ export type ExportPrizeClause =
   | { kind: 'gender'; value: 'M' | 'F' }
   | { kind: 'nationality'; value: string }
   | { kind: 'club'; value: string }
+  | { kind: 'boatClass'; value: string }
   | { kind: 'not-awarded'; prize?: number; places?: number };
 
 /** A prize as it appears in the public export (#240). No id — prize ids are
@@ -186,7 +188,7 @@ export interface PublicSeriesExport {
    *  `ircSecondaryCert`). Readers
    *  accept them all, bringing an older export's courses forward as they
    *  read it. */
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21;
   /** Where the format, and what a reader may rely on, is documented. Written
    *  into every export so a reader handed only the file can find the
    *  contract. Optional: exports written before it was added lack it. */
@@ -992,7 +994,7 @@ export function buildPublicExportFromSnapshot(
 
   const scopedSubSeries = exportSubSeries(subSeries, refs);
   return {
-    version: 20 as const,
+    version: 21 as const,
     formatDoc: PUBLIC_EXPORT_FORMAT_DOC,
     exportedAt: (opts?.exportedAt ?? new Date()).toISOString(),
     timeZone: instanceTimeZone(),
@@ -1023,7 +1025,7 @@ export function buildPublicExportFromSnapshot(
 /** Export format versions this build can read. A file written by a newer
  *  build is refused rather than half-read: the version is what says which
  *  fields mean what. Mirrors `SUPPORTED_FORMAT_VERSIONS` on the file side. */
-const SUPPORTED_EXPORT_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const SUPPORTED_EXPORT_VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
 
 /**
  * Parse the text of a published `.sailscoring.json` data file.

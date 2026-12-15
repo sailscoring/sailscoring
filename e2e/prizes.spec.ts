@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures, keyboardReorder } from './helpers';
+import { addCompetitor, createSeriesQuick, enableFeatures, keyboardReorder } from './helpers';
 
 /**
  * Prizes happy path (#240), modelled on a one-design event whose NoR awards
@@ -213,4 +213,56 @@ test('prizes: a boat placed in one prize is passed over for another', async ({ p
   await expect(page.getByText('Division is Gold · top finisher')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Aoife Byrne' })).toContainText('1st');
   await expect(page.getByRole('list', { name: 'Skipped' })).toHaveCount(0);
+});
+
+/**
+ * The first of each class in a mixed handicap fleet (RCYC Dinghy Frostbites:
+ * ILCA 4s and Topper 5.3s racing together). Finishing in sail order, the
+ * Topper 5.3s are 1 and 3, the ILCA 4s 2 and 4.
+ */
+test('prizes: the first of a class', async ({ page, signedInEmail }) => {
+  await enableFeatures(page, signedInEmail, ['prizes']);
+  await createSeriesQuick(page, { name: 'Dinghy Frostbites 2026', venue: 'Crosshaven' });
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Competitor fields' }).locator('..').getByRole('button', { name: 'Edit ▸' }).click();
+  await page.getByRole('checkbox', { name: 'Class', exact: true }).check();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  const boats = [
+    { sailNumber: '1', name: 'Aoife Byrne', boatClass: 'Topper 5.3' },
+    { sailNumber: '2', name: 'Brian Doyle', boatClass: 'ILCA 4' },
+    { sailNumber: '3', name: 'Clodagh Nolan', boatClass: 'Topper 5.3' },
+    { sailNumber: '4', name: 'Dara Hughes', boatClass: 'ILCA 4' },
+  ];
+  await page.getByRole('navigation').getByRole('link', { name: 'Competitors' }).click();
+  for (const b of boats) await addCompetitor(page, b);
+
+  await page.getByRole('link', { name: 'Races' }).click();
+  await page.getByRole('button', { name: 'Add race' }).click();
+  await page.getByText('Race 1').click();
+  for (const b of boats) {
+    await page.getByLabel('Sail number').fill(b.sailNumber);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+  }
+  await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Prizes' }).click();
+  await expect(page).toHaveURL(/\/prizes$/);
+  await page.getByRole('button', { name: 'Add the first prize' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add prize' });
+  await dialog.getByLabel('Name').fill('First ILCA 4');
+  await dialog.getByLabel('Places awarded').fill('1');
+  await dialog.getByRole('button', { name: 'Add condition' }).click();
+  await dialog.getByLabel('Condition field').click();
+  await page.getByRole('option', { name: 'Class' }).click();
+  // The classes the entries record are the choices.
+  await dialog.getByLabel('Class', { exact: true }).click();
+  await expect(page.getByRole('option', { name: 'Topper 5.3' })).toBeVisible();
+  await page.getByRole('option', { name: 'ILCA 4' }).click();
+  await dialog.getByRole('button', { name: 'Add prize' }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText('Class is ILCA 4 · top finisher')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Brian Doyle' })).toContainText('1st');
+  await expect(page.getByRole('row').filter({ hasText: 'Aoife Byrne' })).toHaveCount(0);
 });

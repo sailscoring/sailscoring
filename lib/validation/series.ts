@@ -223,6 +223,7 @@ export const prizeClauseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gender'), value: z.enum(['M', 'F']) }),
   z.object({ kind: z.literal('nationality'), value: z.string() }),
   z.object({ kind: z.literal('club'), value: z.string() }),
+  z.object({ kind: z.literal('boatClass'), value: z.string() }),
   // A prize id is series-local, not a UUID by contract; absent = any prize
   // listed above this one.
   z.object({

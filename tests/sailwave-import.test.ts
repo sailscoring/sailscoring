@@ -1480,17 +1480,26 @@ describe('Sailwave prize table import (#240)', () => {
       [
         '1|Unknown fleet|Fleet^ILCA 5^^^^^^^^^^^=^=^=^=^=^=',
         '1|Weird op|Rank^3^^^^^^^^^^^>=^=^=^=^=^=',
-        // Class holds real boat classes when the column is not category-retitled.
-        '1|Class prize|Class^Laser^^^^^^^^^^^=^=^=^=^=^=',
       ],
       new Map(),
       FLEETS,
     );
     expect(specs).toEqual([]);
-    expect(warnings).toHaveLength(3);
+    expect(warnings).toHaveLength(2);
     expect(warnings[0].detail).toContain('unknown fleet');
     expect(warnings[1].detail).toContain('operator');
-    expect(warnings[2].detail).toContain('Class column');
+  });
+
+  it('reads a condition on a Class column holding boat classes as a class condition', () => {
+    const { specs, warnings } = resolveSailwavePrizes(
+      ['1|First ILCA 4|Fleet^ILCA 4^Class^ILCA 4^^^^^^^^^=^=^=^=^=^='],
+      new Map(),
+      FLEETS,
+    );
+    expect(warnings).toEqual([]);
+    expect(specs.map((s) => s.clauses)).toEqual([
+      [{ kind: 'fleet', fleetName: 'ILCA 4' }, { kind: 'boatClass', value: 'ILCA 4' }],
+    ]);
   });
 
   it('imports all ten Leinsters prizes, synthesising the empty Division axis', () => {

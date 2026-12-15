@@ -88,6 +88,12 @@ describe('seriesSchema', () => {
           { kind: 'club', value: 'HYC' },
         ],
       },
+      {
+        id: 'p2',
+        name: 'First ILCA 4',
+        recipientCount: 1,
+        clauses: [{ kind: 'boatClass', value: 'ILCA 4' }],
+      },
     ];
     expect(() => seriesSchema.parse({ ...VALID_SERIES, prizes })).not.toThrow();
   });

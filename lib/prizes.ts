@@ -42,6 +42,17 @@ export interface PrizeRecipient {
   fleet: Fleet;
 }
 
+/** The competitor fields a prize clause tests directly, by clause kind. */
+export type IntrinsicField = 'gender' | 'nationality' | 'club' | 'boatClass';
+
+/** How a warning names each intrinsic field. */
+const INTRINSIC_FIELD_NAME: Record<IntrinsicField, string> = {
+  gender: 'gender',
+  nationality: 'nationality',
+  club: 'club',
+  boatClass: 'class',
+};
+
 /** A non-fatal condition the Prizes UI should surface next to the prize.
  *  Allocation still returns its best deterministic answer alongside these. */
 export type PrizeAllocationWarning =
@@ -51,9 +62,9 @@ export type PrizeAllocationWarning =
    *  value at all — the predicate can never match ("field has no data"). */
   | { kind: 'axis-no-data'; axisId: string; axisLabel: string }
   /** A clause references an intrinsic competitor field (gender / nationality /
-   *  club) no scored competitor has a value for — the same "field has no
-   *  data" condition as an empty axis. */
-  | { kind: 'field-no-data'; field: 'gender' | 'nationality' | 'club' }
+   *  club / boat class) no scored competitor has a value for — the same
+   *  "field has no data" condition as an empty axis. */
+  | { kind: 'field-no-data'; field: IntrinsicField }
   /** A clause references a fleet that no longer exists. */
   | { kind: 'unknown-fleet'; fleetId: string }
   /** Fewer eligible competitors than the prize wants recipients. */
@@ -130,6 +141,9 @@ function clauseMatches(
       // Membership, not equality: an entry affiliated to a home club and a
       // visiting one is a member of both, and either can carry the prize.
       return isClubMember(competitor.clubs, clause.value);
+    case 'boatClass':
+      // Class names are typed by hand, so "ilca 4" still finds "ILCA 4".
+      return (competitor.boatClass ?? '').trim().toLowerCase() === clause.value.trim().toLowerCase();
     case 'not-awarded':
       // Decided per boat, once the standings rows are merged — see
       // `priorPlace`. Here it only rules everyone out when its prize is gone.
@@ -161,13 +175,18 @@ function priorPlace(
 
 /** Whether a competitor states anything at all for an intrinsic field, for
  *  the no-data check. */
-function hasIntrinsicValue(
-  field: 'gender' | 'nationality' | 'club',
-  standing: Standing,
-): boolean {
+function hasIntrinsicValue(field: IntrinsicField, standing: Standing): boolean {
   const c = standing.competitor;
-  if (field === 'club') return cleanClubs(c.clubs).length > 0;
-  return (field === 'gender' ? c.gender : c.nationality ?? '').trim() !== '';
+  switch (field) {
+    case 'club':
+      return cleanClubs(c.clubs).length > 0;
+    case 'gender':
+      return c.gender.trim() !== '';
+    case 'nationality':
+      return (c.nationality ?? '').trim() !== '';
+    case 'boatClass':
+      return (c.boatClass ?? '').trim() !== '';
+  }
 }
 
 /** Allocate one prize against the standings. Eligible rows keep standings
@@ -217,7 +236,8 @@ export function allocatePrize(
     } else if (
       clause.kind === 'gender' ||
       clause.kind === 'nationality' ||
-      clause.kind === 'club'
+      clause.kind === 'club' ||
+      clause.kind === 'boatClass'
     ) {
       const anyValue = fleetStandings.some((fs) =>
         fs.standings.some((s) => hasIntrinsicValue(clause.kind, s)),
@@ -457,6 +477,8 @@ export function describePrizeClauses(
           return `Nationality is ${c.value.toUpperCase()}`;
         case 'club':
           return `Club is ${c.value}`;
+        case 'boatClass':
+          return `Class is ${c.value}`;
         case 'not-awarded': {
           const of = c.prizeId == null
             ? 'a prize above'
@@ -479,7 +501,7 @@ export function prizeWarningMessage(w: PrizeAllocationWarning): string {
     case 'axis-no-data':
       return `No competitor has a ${w.axisLabel} value, so this condition can never match.`;
     case 'field-no-data':
-      return `No competitor has a ${w.field} value, so this condition can never match.`;
+      return `No competitor has a ${INTRINSIC_FIELD_NAME[w.field]} value, so this condition can never match.`;
     case 'unknown-fleet':
       return 'A condition references a fleet that no longer exists on this series.';
     case 'short':

@@ -692,8 +692,13 @@ export interface SeriesFileRepos {
  *  v83 adds `series.sponsors`: the sponsors and trophy donors named under the
  *  title of every published page, each with an optional logo and website.
  *  Sparse. An older build reading a v83 file drops them and republishes the
- *  series without them, hence a bump rather than a ride-along. */
-export const FORMAT_VERSION = 83;
+ *  series without them, hence a bump rather than a ride-along.
+ *
+ *  v84 widens the prize-clause union with `boatClass`: the competitor's
+ *  class, matched ignoring case ("the first ILCA 4" in a mixed handicap
+ *  fleet). Like v18 and v70, the bump exists so a build that predates the
+ *  kind refuses the file instead of importing a prize it can't decide. */
+export const FORMAT_VERSION = 84;
 /** Every version up to the current one: a reader never drops a version
  *  (ADR-013), so a file from any build this one descends from still opens. */
 export const SUPPORTED_FORMAT_VERSIONS: readonly number[] = Array.from(

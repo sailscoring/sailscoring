@@ -336,6 +336,43 @@ describe('allocatePrize — intrinsic competitor-field clauses (v18)', () => {
     expect(a.eligibleCount).toBe(3);
   });
 
+  it('boatClass clause: the first of a class in a mixed handicap fleet, ignoring case', () => {
+    // RCYC Dinghy Frostbites: ILCA 4s and Topper 5.3s race together on PY,
+    // and the first of each class takes a prize.
+    const fleet = makeFleet('fl-2', 'Class 2 PY');
+    const classes = ['Topper 5.3', 'ILCA 4', 'Topper 5.3', ' ILCA 4 ', 'RS Feva'];
+    const standings = [{
+      fleet,
+      standings: classes.map((boatClass, i) =>
+        makeStanding({ ...makeCompetitor(`c${i + 1}`, ['fl-2']), boatClass }, i + 1),
+      ),
+    }];
+    const firstOf = (value: string): Prize => ({
+      id: `p-${value}`,
+      name: `First ${value}`,
+      recipientCount: 2,
+      clauses: [{ kind: 'fleet', fleetId: 'fl-2' }, { kind: 'boatClass', value }],
+    });
+    expect(allocatePrize(firstOf('ilca 4'), standings, []).recipients.map((r) => r.standing.competitor.id))
+      .toEqual(['c2', 'c4']);
+    expect(allocatePrize(firstOf('Topper 5.3'), standings, []).recipients.map((r) => r.standing.competitor.id))
+      .toEqual(['c1', 'c3']);
+  });
+
+  it('warns when no competitor has a class', () => {
+    const prize: Prize = {
+      id: 'p1',
+      name: 'First ILCA 4',
+      recipientCount: 1,
+      clauses: [{ kind: 'boatClass', value: 'ILCA 4' }],
+    };
+    const a = allocatePrize(prize, weekendStandings(), [DIVISION_AXIS]);
+    expect(a.recipients).toEqual([]);
+    expect(a.warnings).toContainEqual({ kind: 'field-no-data', field: 'boatClass' });
+    expect(prizeWarningMessage({ kind: 'field-no-data', field: 'boatClass' }))
+      .toBe('No competitor has a class value, so this condition can never match.');
+  });
+
   it('warns when the referenced intrinsic field has no data at all', () => {
     // weekendStandings competitors carry no gender/nationality and empty clubs.
     const prize: Prize = {
@@ -356,11 +393,12 @@ describe('allocatePrize — intrinsic competitor-field clauses (v18)', () => {
         { kind: 'gender', value: 'F' },
         { kind: 'nationality', value: 'irl' },
         { kind: 'club', value: 'HYC' },
+        { kind: 'boatClass', value: 'ILCA 4' },
       ],
       [],
       [],
     );
-    expect(text).toBe('Helm is female · Nationality is IRL · Club is HYC');
+    expect(text).toBe('Helm is female · Nationality is IRL · Club is HYC · Class is ILCA 4');
   });
 });
 
