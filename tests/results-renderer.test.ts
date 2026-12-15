@@ -2199,6 +2199,37 @@ describe('renderPrizesHtml', () => {
       expect(html).not.toContain('<td class="club">');
     });
 
+    it('calls the crew up with their helm where the results publish them', () => {
+      const withCrew = (r: ReturnType<typeof recipient>, crewNames: string[]) => ({
+        ...r,
+        standing: { ...r.standing, competitor: { ...r.standing.competitor, crewNames } },
+      });
+      const crewed = {
+        ...allocation,
+        recipients: [
+          withCrew(recipient(1, 1, '218401', 'Alice'), ['Dan']),
+          withCrew(recipient(2, 4, '218402', 'Bob'), ['Eve', 'Fred']),
+          recipient(3, 7, '218403', 'Carol'),
+        ],
+      };
+      const html = render([crewed], ['crewName']);
+      const running = html.slice(html.indexOf('Running order'), html.indexOf('By boat'));
+      expect(running).toContain('<td class="name">Alice / Dan</td>');
+      expect(running).toContain('<td class="name">Bob<br>Eve<br>Fred</td>');
+      expect(running).toContain('<td class="name">Carol</td>');
+      expect(html.slice(html.indexOf('By boat'))).toContain('<th>Helm / Crew</th>');
+      // The prize page's own table pairs them too.
+      const page = html.slice(html.indexOf('<div class="prizesheet">'), html.indexOf('<div class="pgsheet">'));
+      expect(page).toContain('<th>Helm / Crew</th>');
+      expect(page).toContain('<td>Alice / Dan</td>');
+
+      const unpublished = render([crewed], []);
+      expect(unpublished).not.toContain('Dan');
+      expect(unpublished).not.toContain('Helm / Crew');
+      // Crew recorded for nobody who won anything: the heading stays plain.
+      expect(render([gold], ['crewName'])).not.toContain('Helm / Crew');
+    });
+
     it('says when a prize is not awarded, and who was passed over', () => {
       const html = render([gold, silver]);
       expect(html).toContain('<h3 class="pghead">Silver 1st</h3>\n<p class="pgnone">Not awarded — no boat is eligible.</p>');

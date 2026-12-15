@@ -698,14 +698,20 @@ export function renderPrizesHtml(
     /** Show a Fleet column on recipient rows (multi-fleet series). */
     multiFleet: boolean;
     primaryPersonLabel?: PrimaryPersonLabel;
-    /** The series' published competitor columns: the prize-giving sheet
-     *  names a boat and a club only where the results already do. */
+    /** The series' published competitor columns: the prize pages name the
+     *  crew, a boat and a club only where the results already do. */
     enabledCompetitorFields?: CompetitorFieldKey[];
   },
   options?: { fontPercent?: number },
 ): string {
   const fontPercent = options?.fontPercent ?? 72;
-  const nameHeader = PRIMARY_PERSON_LABEL_TEXT[context.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL];
+  // Crew are called up with their helm, so where the series records them
+  // they share the name column, "Helm / Crew", as on a two-person results
+  // table — and the heading says so only when a prize-winner has crew.
+  const showCrew = (context.enabledCompetitorFields?.includes('crewName') ?? false) &&
+    allocations.some((a) => a.recipients.some((r) => (r.standing.competitor.crewNames ?? []).some((n) => n.trim())));
+  const primaryHeader = PRIMARY_PERSON_LABEL_TEXT[context.primaryPersonLabel ?? DEFAULT_PRIMARY_PERSON_LABEL];
+  const nameHeader = showCrew ? `${primaryHeader} / Crew` : primaryHeader;
 
   const prizes = allocations.map((a) => a.prize);
   const sections = allocations.map(({ prize, recipients }) => {
@@ -713,7 +719,7 @@ export function renderPrizesHtml(
       const cells = [
         `<td class="${r.position <= 3 ? `rank${r.position}` : ''}">${esc(ordinal(r.position))}</td>`,
         `<td>${esc(r.standing.competitor.sailNumber)}</td>`,
-        `<td>${esc(formatPrimaryNames(r.standing.competitor.names))}</td>`,
+        `<td>${renderHelmCell(r.standing.competitor.names, r.standing.competitor.crewNames, showCrew)}</td>`,
         ...(context.multiFleet ? [`<td>${esc(r.fleet.name)}</td>`] : []),
         `<td>${r.standing.rank}</td>`,
       ].join('');
@@ -742,6 +748,7 @@ ${table}`;
   const content = `<div class="prizesheet">\n${sections.join('\n')}\n</div>`;
   const sheet = renderPrizeGivingSheet(allocations, chrome, {
     nameHeader,
+    showCrew,
     showBoat: context.enabledCompetitorFields?.includes('boatName') ?? false,
     showClub: context.enabledCompetitorFields?.includes('club') ?? false,
   });
@@ -760,11 +767,12 @@ ${table}`;
  * The running order is for the compere: each prize in list order — the order
  * the scorer arranged for the ceremony — and its places as published, 1st
  * first, each row a box to tick as the prize is presented, then the place,
- * who to call up, the sail number and the club, set large enough to read at
- * arm's length. A prize nobody is eligible for says so, so the compere moves
- * on rather than calls a name that isn't there. Where a boat was passed over
- * because it already holds another prize, the sheet says so under the prize:
- * that is the question the compere gets asked from the floor.
+ * who to call up — the crew too, where the series records them — the sail
+ * number and the club, set large enough to read at arm's length. A prize
+ * nobody is eligible for says so, so the compere moves on rather than calls
+ * a name that isn't there. Where a boat was passed over because it already
+ * holds another prize, the sheet says so under the prize: that is the
+ * question the compere gets asked from the floor.
  *
  * The by-boat list is for whoever lays out the prize table: every boat that
  * won anything, once, with all its prizes together — so its trophies can be
@@ -779,13 +787,13 @@ ${table}`;
 function renderPrizeGivingSheet(
   allocations: PrizeAllocation[],
   chrome: Pick<DocumentChrome, 'series' | 'generatedAt' | 'resultsFinal' | 'finalisedAt'>,
-  columns: { nameHeader: string; showBoat: boolean; showClub: boolean },
+  columns: { nameHeader: string; showCrew: boolean; showBoat: boolean; showClub: boolean },
 ): string {
   if (allocations.every((a) => a.recipients.length === 0)) return '';
-  const { nameHeader, showBoat, showClub } = columns;
+  const { nameHeader, showCrew, showBoat, showClub } = columns;
   const nameById = new Map(allocations.map((a) => [a.prize.id, a.prize.name]));
   const who = (c: PrizeAllocation['recipients'][number]['standing']['competitor']) =>
-    `${esc(formatPrimaryNames(c.names))}${showBoat && c.boatName ? `<span class="pgboat">${esc(c.boatName)}</span>` : ''}`;
+    `${renderHelmCell(c.names, c.crewNames, showCrew)}${showBoat && c.boatName ? `<span class="pgboat">${esc(c.boatName)}</span>` : ''}`;
   const club = (c: PrizeAllocation['recipients'][number]['standing']['competitor']) =>
     showClub ? `<td class="club">${esc(formatClubs(c.clubs))}</td>` : '';
 

@@ -903,8 +903,9 @@ export default function Publishing() {
             The <strong className="text-foreground">running order</strong> is for the compere:
             each prize in the order of your prize list — drag the prizes on the Prizes tab into
             the order the ceremony runs — with its places as published, a box to tick as each
-            is presented, and who to call up, their sail number and club. A boat name and club
-            appear when your results publish those columns. A prize no boat is eligible for says
+            is presented, and who to call up, their sail number and club. The crew, a boat name
+            and a club appear when your results publish those columns — the crew beside the
+            helm, as “Helm / Crew”, so they come up together. A prize no boat is eligible for says
             so, and a boat passed over because it already holds another prize is named under it,
             which is the question the compere will be asked.
           </p>
