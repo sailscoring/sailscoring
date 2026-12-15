@@ -387,7 +387,7 @@ function PrizeEditorDialog({
     subdivisions?: Record<string, string>;
     gender?: string;
     nationality?: string;
-    club?: string;
+    clubs?: string[];
   }[];
   onClose: () => void;
   onSave: (prize: Prize) => Promise<void>;
@@ -428,10 +428,11 @@ function PrizeEditorDialog({
   // Intrinsic competitor fields: the picker offers only fields the series has
   // data for (a condition on an empty field can never match — the allocator
   // warns about exactly that on prizes that already carry one).
-  const distinct = (read: (c: (typeof competitors)[number]) => string | undefined): string[] =>
-    [...new Set(competitors.map((c) => read(c)?.trim()).filter((v): v is string => !!v))].sort();
-  const nationalities = distinct((c) => c.nationality);
-  const clubs = distinct((c) => c.club);
+  const distinct = (read: (c: (typeof competitors)[number]) => (string | undefined)[]): string[] =>
+    [...new Set(competitors.flatMap((c) => read(c)).map((v) => v?.trim()).filter((v): v is string => !!v))].sort();
+  const nationalities = distinct((c) => [c.nationality]);
+  // A boat affiliated to two clubs can carry a prize for either.
+  const clubs = distinct((c) => c.clubs ?? []);
   const hasGender = competitors.some((c) => c.gender === 'M' || c.gender === 'F');
 
   function defaultClauseFor(field: ClauseField): PrizeClause {
