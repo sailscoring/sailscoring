@@ -837,8 +837,10 @@ export default function Publishing() {
             <strong className="text-foreground">conditions</strong> on who is eligible — a
             subdivision value (a Division or age category recorded on the competitors), a fleet, a
             maximum series rank for “Overall” podiums, helm gender (“Lady 1st, 2nd, 3rd”),
-            nationality (“first IRL boat”), or club. A club condition reads membership, so a
-            home-club trophy still finds a boat that lists a visiting club as well. The condition
+            nationality (“first IRL boat”), club, or class (“first ILCA 4” in a handicap fleet of
+            several classes). A club condition reads membership, so a home-club trophy still finds
+            a boat that lists a visiting club as well; a class condition ignores capitals, so
+            “ilca 4” and “ILCA 4” are the same class. The condition
             picker offers the fields your competitors actually carry values for. The top-ranked eligible competitors are the
             recipients, updating as results come in. Press{' '}
             <strong className="text-foreground">a</strong> to add a prize; drag to reorder the
@@ -860,7 +862,8 @@ export default function Publishing() {
           </p>
           <p>
             Importing a Sailwave file that defines prizes brings them in automatically — fleet,
-            rank, Division/category, and helm-gender conditions map onto the fields above. A prize
+            rank, Division/category, class, helm-gender, nationality and club conditions map onto
+            the fields above. A prize
             the model can’t express is skipped, and the import wizard lists it with the reason so
             you can recreate it here.
           </p>
