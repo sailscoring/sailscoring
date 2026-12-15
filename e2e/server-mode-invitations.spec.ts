@@ -68,6 +68,13 @@ test.describe('workspace invitations', () => {
       // Bob is now in the org: his switcher shows it, and it's his active one.
       await expect(bob.getByTestId('workspace-switcher')).toContainText(orgName);
 
+      // Opening the link again says it has been used, rather than offering it.
+      await bob.goto(`/accept-invitation/${invitationId}`);
+      await expect(bob.getByTestId('invitation-unavailable')).toHaveAttribute(
+        'data-reason',
+        'accepted',
+      );
+
       // Alice's roster now lists Bob; the pending invitation is gone.
       await alice.goto('/workspace');
       await expect(alice.getByTestId('members-list')).toContainText(emailBob);
@@ -139,6 +146,72 @@ test.describe('workspace invitations', () => {
       await expect(row).toHaveCount(1);
       expect(await latestInvitationId(emailInvitee)).not.toBe(firstId);
     } finally {
+      if (errors.length > 0) {
+        throw new Error(`unexpected console/page errors:\n${errors.join('\n')}`);
+      }
+    }
+  });
+
+  test('an invitation opened from the wrong account says so and offers to switch', async ({
+    browser,
+  }) => {
+    const ctxOwner = await browser.newContext();
+    const ctxInvitee = await browser.newContext();
+    const owner: Page = await ctxOwner.newPage();
+    const invitee: Page = await ctxInvitee.newPage();
+
+    const errors: string[] = [];
+    for (const [who, pg] of [
+      ['owner', owner],
+      ['invitee', invitee],
+    ] as const) {
+      pg.on('pageerror', (e) => errors.push(`${who}: ${e.message}`));
+      pg.on('console', (m) => {
+        if (m.type() === 'error') errors.push(`${who}: ${m.text()}`);
+      });
+    }
+
+    try {
+      const stamp = Date.now();
+      const emailOwner = await signInFreshUser(owner, `inv-wrong-owner-${stamp}`);
+      const emailInvitee = await signInFreshUser(invitee, `inv-wrong-invitee-${stamp}`);
+      const orgName = `Wrong Account Panel ${stamp}`;
+      const org = await createOrgWorkspace(orgName);
+      await addMemberByEmail(org.id, emailOwner, 'owner');
+      await setActiveWorkspace(owner, org.id);
+
+      await owner.goto('/workspace');
+      await owner.getByLabel('Invite a co-scorer by email').fill(emailInvitee);
+      await owner.getByRole('button', { name: 'Invite', exact: true }).click();
+      await expect(owner.getByTestId(`invitation-${emailInvitee}`)).toBeVisible();
+      const invitationId = await latestInvitationId(emailInvitee);
+
+      // The owner opens the link themselves, as someone inviting their own
+      // second address would: the page names both accounts.
+      await owner.goto(`/accept-invitation/${invitationId}`);
+      const card = owner.getByTestId('invitation-unavailable');
+      await expect(card).toHaveAttribute('data-reason', 'wrong-account');
+      await expect(card).toContainText(orgName);
+      await expect(card).toContainText(emailOwner);
+      await expect(card).toContainText(`${emailInvitee[0]}•••@`);
+      await expect(card).not.toContainText(emailInvitee);
+
+      // Sign out and continue goes to sign-in, coming back to the invitation.
+      await owner.getByTestId('invitation-sign-out').click();
+      await owner.waitForURL(/\/sign-in\?/);
+      expect(new URL(owner.url()).searchParams.get('callbackURL')).toBe(
+        `/accept-invitation/${invitationId}`,
+      );
+
+      // Once the link runs out, the invitee is told so and who to ask.
+      await expireInvitation(invitationId);
+      await invitee.goto(`/accept-invitation/${invitationId}`);
+      const expired = invitee.getByTestId('invitation-unavailable');
+      await expect(expired).toHaveAttribute('data-reason', 'expired');
+      await expect(expired).toContainText(emailOwner);
+    } finally {
+      await ctxOwner.close();
+      await ctxInvitee.close();
       if (errors.length > 0) {
         throw new Error(`unexpected console/page errors:\n${errors.join('\n')}`);
       }

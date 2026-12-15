@@ -32,17 +32,23 @@ export default function Collaboration() {
           <strong className="text-foreground">Workspace settings</strong> (from
           the workspace menu in the header) and use the{' '}
           <strong className="text-foreground">Members</strong> card to invite
-          them by email. They get a link to accept, which works for{' '}
-          {INVITATION_LIFETIME_DAYS} days; once they accept, they appear in the
-          members list and share the workspace. Until then the invitation is
-          listed as pending, marked <em>expired</em> if the link has run out.{' '}
-          <strong className="text-foreground">Resend</strong> emails them a new
-          link, and the old one stops working. Owners and admins can change
+          them by email. They get a link to accept; once they do, they appear in
+          the members list and share the workspace. Owners and admins can change
           a member’s role or remove them there too — their own included, so an
           owner who has handed the workspace on can step down or leave. The one
           rule is that a workspace always keeps an owner: make someone else
           owner first, and the card will say so if you try to leave before you
           have.
+        </p>
+        <p>
+          An invitation link works for {INVITATION_LIFETIME_DAYS} days. Until
+          it’s accepted the invitation is listed as pending on the Members card,
+          marked <em>expired</em> once the link has run out;{' '}
+          <strong className="text-foreground">Resend</strong> emails a new link,
+          and the old one stops working. The invitee has to be signed in with the
+          address the invitation was sent to. If they open the link signed in as
+          someone else — an owner inviting their own second address, say — the
+          page says so and offers to sign them out first.
         </p>
         <p>
           This applies to a shared club or class workspace only.{' '}

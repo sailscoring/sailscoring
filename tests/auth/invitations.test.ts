@@ -12,7 +12,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 
-import { INVITATION_EXPIRES_IN_SECONDS, isInvitationExpired } from '@/lib/auth/invitations';
+import {
+  classifyInvitation,
+  INVITATION_EXPIRES_IN_SECONDS,
+  isInvitationExpired,
+  maskEmail,
+} from '@/lib/auth/invitations';
 import { getDb } from '@/lib/db/client';
 import * as schema from '@/lib/db/schema';
 import { removeUser, request, signInFreshUser, type SignedInUser } from './oauth-helpers';
@@ -27,6 +32,44 @@ describe('isInvitationExpired', () => {
   test('a link at or past its expiry has', () => {
     expect(isInvitationExpired(new Date('2026-12-15T12:00:00Z'), now)).toBe(true);
     expect(isInvitationExpired('2026-12-14T00:00:00Z', now)).toBe(true);
+  });
+});
+
+describe('maskEmail', () => {
+  test('keeps the first character and the domain', () => {
+    expect(maskEmail('dominic.daly@example.com')).toBe('d•••@example.com');
+  });
+  test('masks an address with no local part entirely', () => {
+    expect(maskEmail('@example.com')).toBe('•••');
+    expect(maskEmail('not-an-address')).toBe('•••');
+  });
+});
+
+describe('classifyInvitation', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+  const live = { email: 'invitee@example.com', status: 'pending', expiresAt: '2026-12-20T00:00:00Z' };
+
+  test('a live invitation for the signed-in address is open, whatever the case', () => {
+    expect(classifyInvitation(live, 'Invitee@Example.com', { now })).toBe('open');
+  });
+  test('a live invitation for another address is the wrong account', () => {
+    expect(classifyInvitation(live, 'owner@example.com', { now })).toBe('wrong-account');
+  });
+  test('expiry is reported before the account, since switching would not help', () => {
+    const expired = { ...live, expiresAt: '2026-12-14T00:00:00Z' };
+    expect(classifyInvitation(expired, 'owner@example.com', { now })).toBe('expired');
+    expect(classifyInvitation(expired, live.email, { now })).toBe('expired');
+  });
+  test('finished invitations say how they finished', () => {
+    expect(classifyInvitation({ ...live, status: 'accepted' }, live.email, { now })).toBe('accepted');
+    expect(classifyInvitation({ ...live, status: 'rejected' }, live.email, { now })).toBe('declined');
+    expect(classifyInvitation({ ...live, status: 'canceled' }, live.email, { now })).toBe('cancelled');
+    expect(
+      classifyInvitation({ ...live, status: 'canceled' }, live.email, { now, hasNewerPending: true }),
+    ).toBe('superseded');
+  });
+  test('a missing invitation is not found', () => {
+    expect(classifyInvitation(null, live.email, { now })).toBe('not-found');
   });
 });
 

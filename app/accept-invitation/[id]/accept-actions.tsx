@@ -56,3 +56,26 @@ export function AcceptInvitationActions({
     </div>
   );
 }
+
+/**
+ * For an invitation opened while signed in as someone else: sign out and come
+ * back to the invitation through sign-in, so the right account can accept it.
+ */
+export function SignOutAndContinue({ invitationId }: { invitationId: string }) {
+  const [working, setWorking] = useState(false);
+
+  async function signOutAndContinue() {
+    setWorking(true);
+    await authClient.signOut();
+    // A hard navigation, as the user menu's sign-out does, so the server
+    // renders sign-in against the now-empty session.
+    const callbackURL = `/accept-invitation/${invitationId}`;
+    window.location.assign(`/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`);
+  }
+
+  return (
+    <Button onClick={signOutAndContinue} disabled={working} data-testid="invitation-sign-out">
+      {working ? 'Signing out…' : 'Sign out and continue'}
+    </Button>
+  );
+}
