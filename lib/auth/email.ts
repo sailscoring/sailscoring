@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { escapeHtmlAttr as escapeHtml } from '../html';
 import path from 'node:path';
+import { INVITATION_LIFETIME_DAYS } from './invitations';
 
 const FROM_DEFAULT = 'Sail Scoring <noreply@sailscoring.ie>';
 const REPLY_TO = 'mark@hyc.ie';
@@ -94,6 +95,8 @@ Open this link to accept (sign in with this email address if you're prompted):
 
 ${args.acceptUrl}
 
+The link works for ${INVITATION_LIFETIME_DAYS} days. If it runs out, ask ${args.inviterLabel} to send a new one.
+
 A workspace is shared scoring space: everyone in it sees the same series, can enter results together, and shows up in the activity log. If you weren't expecting this, you can ignore the invitation — nothing happens until you accept.
 
 — Sail Scoring
@@ -137,6 +140,7 @@ export function renderInvitationHtml(args: {
               </table>
               <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#475569;">Or copy and paste this link into your browser:</p>
               <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#475569;word-break:break-all;"><a href="${urlSafe}" style="color:#475569;">${urlSafe}</a></p>
+              <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#475569;">The link works for ${INVITATION_LIFETIME_DAYS} days. If it runs out, ask ${inviterSafe} to send a new one.</p>
               <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#475569;">A workspace is a shared scoring space: everyone in it sees the same series, enters results together, and shows up in the activity log. Sign in with this email address if you're prompted. If you weren't expecting this, you can safely ignore it — nothing happens until you accept.</p>
               <hr style="margin:24px 0 16px;border:none;border-top:1px solid #e2e8f0;">
               <p style="margin:0;font-size:13px;line-height:1.5;color:#94a3b8;">Sail Scoring · <a href="mailto:mark@hyc.ie" style="color:#475569;">mark@hyc.ie</a></p>

@@ -4,11 +4,12 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { magicLink } from 'better-auth/plugins/magic-link';
 import { organization } from 'better-auth/plugins/organization';
 import { apiKey } from '@better-auth/api-key';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 
 import { recordActivity } from '@/lib/activity-log';
 import { endGrantAfterRevoke } from '@/lib/api-handlers/connected-apps';
 import { sendInvitationEmail, sendMagicLinkEmail } from '@/lib/auth/email';
+import { INVITATION_EXPIRES_IN_SECONDS } from '@/lib/auth/invitations';
 import { membershipActivity } from '@/lib/auth/membership-activity';
 import { ACCESS_TOKEN_PREFIX, oauthPlugins } from '@/lib/auth/oauth';
 import { orgAccessControl, orgRoles } from '@/lib/auth/org-roles';
@@ -226,6 +227,9 @@ export const auth = betterAuth({
       // Re-inviting an address with a pending invite supersedes the old one
       // rather than stacking duplicates.
       cancelPendingInvitationsOnReInvite: true,
+      // The plugin's 48-hour default is too short for club volunteers, who
+      // may not open the email until the weekend.
+      invitationExpiresIn: INVITATION_EXPIRES_IN_SECONDS,
       // Personal workspaces are single-user by design; collaboration belongs
       // to club workspaces, whose creation is admin-approved. Without this
       // guard a user is `owner` of their own personal workspace and the
@@ -240,6 +244,23 @@ export const auth = betterAuth({
               message: PERSONAL_WORKSPACE_INVITE_MESSAGE,
             });
           }
+        },
+        // The plugin's re-invite cancel above only finds invitations that
+        // haven't expired, so re-inviting someone whose link ran out would
+        // leave the expired row listed beside the new one. Supersede every
+        // other pending row for the address, expired or not.
+        afterCreateInvitation: async ({ invitation }) => {
+          await getDb()
+            .update(authSchema.invitation)
+            .set({ status: 'canceled' })
+            .where(
+              and(
+                eq(authSchema.invitation.organizationId, invitation.organizationId),
+                eq(authSchema.invitation.email, invitation.email.toLowerCase()),
+                eq(authSchema.invitation.status, 'pending'),
+                ne(authSchema.invitation.id, invitation.id),
+              ),
+            );
         },
         beforeAcceptInvitation: async ({ organization }) => {
           if (isPersonalWorkspaceSlug(organization.slug)) {

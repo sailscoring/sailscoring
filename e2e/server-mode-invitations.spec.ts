@@ -14,6 +14,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   addMemberByEmail,
   createOrgWorkspace,
+  expireInvitation,
   latestInvitationId,
   setActiveWorkspace,
   signInFreshUser,
@@ -96,6 +97,48 @@ test.describe('workspace invitations', () => {
     } finally {
       await ctxAlice.close();
       await ctxBob.close();
+      if (errors.length > 0) {
+        throw new Error(`unexpected console/page errors:\n${errors.join('\n')}`);
+      }
+    }
+  });
+
+  test('an expired invitation is marked on the card and Resend replaces it', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+
+    try {
+      const stamp = Date.now();
+      const emailOwner = await signInFreshUser(page, `inv-exp-owner-${stamp}`);
+      const emailInvitee = `inv-exp-invitee-${stamp}@example.test`;
+      const org = await createOrgWorkspace(`Expiry Panel ${stamp}`);
+      await addMemberByEmail(org.id, emailOwner, 'owner');
+      await setActiveWorkspace(page, org.id);
+
+      await page.goto('/workspace');
+      await page.getByLabel('Invite a co-scorer by email').fill(emailInvitee);
+      await page.getByRole('button', { name: 'Invite', exact: true }).click();
+      const row = page.getByTestId(`invitation-${emailInvitee}`);
+      await expect(row).toContainText('invited as member');
+      await expect(row).not.toHaveAttribute('data-expired');
+
+      const firstId = await latestInvitationId(emailInvitee);
+      await expireInvitation(firstId);
+      await page.reload();
+      await expect(row).toHaveAttribute('data-expired', 'true');
+      await expect(row).toContainText('expired');
+
+      // Resend issues a fresh link and the expired one leaves the list.
+      await row.getByRole('button', { name: 'Resend' }).click();
+      await expect(row).not.toHaveAttribute('data-expired');
+      await expect(row).toHaveCount(1);
+      expect(await latestInvitationId(emailInvitee)).not.toBe(firstId);
+    } finally {
       if (errors.length > 0) {
         throw new Error(`unexpected console/page errors:\n${errors.join('\n')}`);
       }

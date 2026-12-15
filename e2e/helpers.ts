@@ -993,6 +993,19 @@ export async function latestInvitationId(email: string): Promise<string> {
   }
 }
 
+/** Make an invitation's link run out, as if its lifetime had passed. */
+export async function expireInvitation(invitationId: string): Promise<void> {
+  const { db, close } = adminDb();
+  try {
+    await db
+      .update(schema.invitation)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(schema.invitation.id, invitationId));
+  } finally {
+    await close();
+  }
+}
+
 /**
  * Fulfil a user's latest pending org-creation request the way the project
  * owner would — via the provision-org `fulfilRequest` path (#153). Returns the

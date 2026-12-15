@@ -1,6 +1,7 @@
 'use client';
 
 import { useFeatures } from '@/components/features-provider';
+import { INVITATION_LIFETIME_DAYS } from '@/lib/auth/invitations';
 
 import { HelpShot, Section } from '../ui';
 
@@ -31,8 +32,12 @@ export default function Collaboration() {
           <strong className="text-foreground">Workspace settings</strong> (from
           the workspace menu in the header) and use the{' '}
           <strong className="text-foreground">Members</strong> card to invite
-          them by email. They get a link to accept; once they do, they appear in
-          the members list and share the workspace. Owners and admins can change
+          them by email. They get a link to accept, which works for{' '}
+          {INVITATION_LIFETIME_DAYS} days; once they accept, they appear in the
+          members list and share the workspace. Until then the invitation is
+          listed as pending, marked <em>expired</em> if the link has run out.{' '}
+          <strong className="text-foreground">Resend</strong> emails them a new
+          link, and the old one stops working. Owners and admins can change
           a member’s role or remove them there too — their own included, so an
           owner who has handed the workspace on can step down or leave. The one
           rule is that a workspace always keeps an owner: make someone else

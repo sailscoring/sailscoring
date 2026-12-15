@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { renderInvitationHtml, renderInvitationText } from '@/lib/auth/email';
+import { INVITATION_LIFETIME_DAYS } from '@/lib/auth/invitations';
 
 const ARGS = {
   organizationName: 'HYC Scoring Panel',
@@ -26,6 +27,11 @@ describe('renderInvitationText', () => {
     expect(text).toContain('admin');
     expect(text).toContain(ARGS.acceptUrl);
     expect(text).toContain('mark@hyc.ie');
+  });
+
+  test('says how long the link works', () => {
+    expect(renderInvitationText(ARGS)).toContain(`works for ${INVITATION_LIFETIME_DAYS} days`);
+    expect(renderInvitationHtml(ARGS)).toContain(`works for ${INVITATION_LIFETIME_DAYS} days`);
   });
 });
 

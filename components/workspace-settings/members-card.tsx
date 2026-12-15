@@ -12,6 +12,7 @@ import {
   useUpdateMemberRole,
   type WorkspaceRole,
 } from '@/hooks/use-workspace-members';
+import { INVITATION_LIFETIME_DAYS, isInvitationExpired } from '@/lib/auth/invitations';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -229,24 +230,55 @@ export function MembersCard({
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Pending invitations</h3>
           <ul className="divide-y" data-testid="pending-invitations">
-            {invitations.map((inv) => (
-              <li key={inv.id} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0">
-                  <div className="text-sm truncate">{inv.email}</div>
-                  <div className="text-xs text-muted-foreground">invited as {inv.role ?? 'member'}</div>
-                </div>
-                {canManage && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={cancelInvitation.isPending}
-                    onClick={() => run(() => cancelInvitation.mutateAsync(inv.id))}
-                  >
-                    Cancel
-                  </Button>
-                )}
-              </li>
-            ))}
+            {invitations.map((inv) => {
+              const expired = isInvitationExpired(inv.expiresAt);
+              const role = inv.role ?? 'member';
+              return (
+                <li
+                  key={inv.id}
+                  className="flex items-center justify-between gap-3 py-2"
+                  data-testid={`invitation-${inv.email}`}
+                  data-expired={expired ? 'true' : undefined}
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm truncate">{inv.email}</div>
+                    <div className="text-xs text-muted-foreground">
+                      invited as {role}
+                      {expired && (
+                        <>
+                          {' · '}
+                          <span className="text-red-600">expired</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {canManage && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={invite.isPending}
+                        onClick={() =>
+                          run(() =>
+                            invite.mutateAsync({ email: inv.email, role: role as WorkspaceRole }),
+                          )
+                        }
+                      >
+                        Resend
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={cancelInvitation.isPending}
+                        onClick={() => run(() => cancelInvitation.mutateAsync(inv.id))}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -269,8 +301,9 @@ export function MembersCard({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            They’ll get an email with a link to accept. The invite is pending
-            until they do. Members can view everything but change nothing;
+            They’ll get an email with a link to accept, which works for{' '}
+            {INVITATION_LIFETIME_DAYS} days. The invite is pending until they
+            accept; if the link runs out, Resend sends a new one. Members can view everything but change nothing;
             {canAssignScorer && (
               <> scorers can run race days — races, finishes, publishing —
               but can&apos;t change series setup;</>

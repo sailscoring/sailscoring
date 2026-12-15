@@ -28,6 +28,8 @@ export interface WorkspaceInvitationRow {
   email: string;
   role: string | null;
   status: string;
+  /** A Date in-process, an ISO string once it has crossed the wire. */
+  expiresAt: Date | string;
 }
 
 export interface FullWorkspace {
@@ -56,7 +58,8 @@ export function useFullWorkspace() {
         id: f.id,
         members: f.members ?? [],
         // Only pending invitations are actionable; accepted/cancelled ones
-        // are noise on the card.
+        // are noise on the card. Pending includes expired — the card marks
+        // those so they can be resent.
         invitations: (f.invitations ?? []).filter((i) => i.status === 'pending'),
       };
     },
