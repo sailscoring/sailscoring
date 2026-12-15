@@ -23,6 +23,7 @@ their club runs and scores its racing, and helped shape what it does:
 - **Fiona Cassidy** — Bray Sailing Club
 - **Gary Cullen** — Howth Yacht Club
 - **David Cullinane** — Kinsale Yacht Club
+- **Dominic Daly** — Royal Cork Yacht Club
 - **Peter Dunlop** — Pwllheli Sailing Club, ISORA, Mojito
 - **Mark Henderson** — Bray Sailing Club
 - **John Kelly** — Royal Irish Yacht Club, ORC Ireland
