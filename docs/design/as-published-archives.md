@@ -14,7 +14,8 @@ Each class/club has an archive git repo (`iodai-archive`, `dbsc-archive`,
 `hyc-archive`, …) holding:
 
 - **Captures** under `sources/` — the original published results (Sailwave
-  HTML, Sail100 HTML, HalSail pages, PII-scrubbed `.blw`). `.blw` files are
+  HTML, Sail100 HTML, HalSail pages, PII-scrubbed `.blw`, and YR3 printouts
+  published as PDFs, each with its `pdftotext -layout` text beside it). `.blw` files are
   scrubbed *before* commit with `pnpm blw-scrub <file>` (drops DOB / email /
   phone / address rows; age stays).
 - **`as-published.config.json`** — the whole per-class mapping: which files

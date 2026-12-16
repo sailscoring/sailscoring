@@ -29,6 +29,8 @@ import {
   summaryFromRaceTables,
 } from '@/lib/archive-kit/sailwave-doc';
 import { parseSailwaveHtml } from '@/lib/archive-kit/sailwave-html';
+import { buildYr3ArchiveDoc } from '@/lib/archive-kit/yr3-doc';
+import { parseYr3OverallText, parseYr3RaceText } from '@/lib/archive-kit/yr3-text';
 
 /** One section of a combined page: a summary of the file, matched by its
  *  heading, published as its own member fleet. */
@@ -52,8 +54,24 @@ const raceSectionSchema = z.object({
 const fleetSchema = z.object({
   name: z.string().min(1),
   subPath: z.string().min(1),
-  /** Capture file, relative to the config's directory. */
-  file: z.string().min(1),
+  /** Capture file, relative to the config's directory. Every source but
+   *  `yr3`, which names its race sheets in `races`. */
+  file: z.string().min(1).optional(),
+  /** YR3 only: the race sheets' extracted text, in race order, each with the
+   *  race's date. The date is given rather than read: a YR3 header can carry
+   *  a stale year. */
+  races: z
+    .array(
+      z.object({
+        file: z.string().min(1),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    )
+    .min(1)
+    .optional(),
+  /** YR3 only: the season's overall sheet, where the club published one —
+   *  the standings, in place of the table put together from the race sheets. */
+  overall: z.string().min(1).optional(),
   /** Decode the capture as windows-1252 whatever its page declares — for a
    *  page whose declaration is known to be wrong (see `decodeCapture`). */
   encoding: z.literal('windows-1252').optional(),
@@ -114,8 +132,9 @@ const seriesSchema = z.object({
     )
     .optional(),
   /** `halsail` reads archive.halsail.com pages; `halsail-live` reads the
-   *  results fragment halsail.com serves at `/Result/_Boat/{seriesId}`. */
-  source: z.enum(['sailwave', 'halsail', 'halsail-live']),
+   *  results fragment halsail.com serves at `/Result/_Boat/{seriesId}`;
+   *  `yr3` reads the text of YR3 race and overall sheets. */
+  source: z.enum(['sailwave', 'halsail', 'halsail-live', 'yr3']),
   /** Sailwave only: name a row that publishes no helm by its owner, then its
    *  boat — for a cruiser club whose standings list boats and owners. */
   ownerNames: z.literal(true).optional(),
@@ -150,6 +169,19 @@ const seriesSchema = z.object({
     )
     .optional(),
   fleets: z.array(fleetSchema).min(1),
+}).superRefine((entry, ctx) => {
+  entry.fleets.forEach((fleet, i) => {
+    const yr3 = entry.source === 'yr3';
+    if (yr3 ? !fleet.races || fleet.file : !fleet.file || fleet.races || fleet.overall) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fleets', i],
+        message: yr3
+          ? 'a yr3 fleet names its race sheets in `races`, not `file`'
+          : '`file` is required, and `races` and `overall` are yr3 only',
+      });
+    }
+  });
 });
 
 const configSchema = z.object({
@@ -200,13 +232,31 @@ function buildSeries(
     seriesNote: entry.seriesNote,
     pageNotes: entry.pageNotes,
   };
+  if (entry.source === 'yr3') {
+    return buildYr3ArchiveDoc({
+      ...meta,
+      fleets: entry.fleets.map((fleet) => ({
+        name: fleet.name,
+        subPath: fleet.subPath,
+        races: (fleet.races ?? []).map((race) => ({
+          sheet: parseYr3RaceText(readCapture(join(baseDir, race.file))),
+          date: race.date,
+        })),
+        ...(fleet.overall
+          ? { overall: parseYr3OverallText(readCapture(join(baseDir, fleet.overall))) }
+          : {}),
+      })),
+    });
+  }
+  // Every other source names its capture in `file` (checked by the schema).
+  const fileOf = (fleet: z.infer<typeof fleetSchema>): string => fleet.file ?? '';
   if (entry.source === 'halsail' || entry.source === 'halsail-live') {
     const parsePage = entry.source === 'halsail' ? parseHalsailHtml : parseHalsailLiveHtml;
     return buildHalsailArchiveDoc({
       ...meta,
       ...(entry.source === 'halsail-live' ? { helmNames: true } : {}),
       fleets: entry.fleets.map((fleet) => {
-        const page = parsePage(readCapture(join(baseDir, fleet.file)));
+        const page = parsePage(readCapture(join(baseDir, fileOf(fleet))));
         // A page with no standings, only its race, can only publish the race.
         const detail = entry.detail ?? (page.raceOnly ? ('races' as const) : undefined);
         if (page.raceOnly) raceOnlyFleets++;
@@ -221,7 +271,7 @@ function buildSeries(
   }
   let sawSail100 = false;
   const parse = (fleet: z.infer<typeof fleetSchema>) => {
-    const path = join(baseDir, fleet.file);
+    const path = join(baseDir, fileOf(fleet));
     const html = readCapture(path, fleet.encoding);
     let page = parseSailwaveHtml(html);
     if (page.summaries.length === 0) {
@@ -234,13 +284,13 @@ function buildSeries(
           ? sail100.raceLinks[0].map((link, i) => {
               const header = sail100.summaries[0].raceHeaders[i];
               if (!link) {
-                throw new Error(`${entry.key}: race "${header}" in ${fleet.file} links to no page`);
+                throw new Error(`${entry.key}: race "${header}" in ${fileOf(fleet)} links to no page`);
               }
               const race = parseSail100RaceHtml(
                 readCapture(join(dirname(path), link), fleet.encoding),
               );
               if (!race) {
-                throw new Error(`${entry.key}: no race table in ${link}, linked from ${fleet.file}`);
+                throw new Error(`${entry.key}: no race table in ${link}, linked from ${fileOf(fleet)}`);
               }
               return race;
             })
@@ -312,7 +362,7 @@ function buildSeries(
     if (raceOnly) {
       if (fleet.sections || fleet.sectionTitle) {
         throw new Error(
-          `${entry.key}: ${fleet.file} publishes no summary section` +
+          `${entry.key}: ${fileOf(fleet)} publishes no summary section` +
             ' — configure raceSections, not sections/sectionTitle',
         );
       }
@@ -321,7 +371,7 @@ function buildSeries(
             const race = page.races.find((r) => r.title === section.raceTitle);
             if (!race) {
               throw new Error(
-                `${entry.key}: no race table titled "${section.raceTitle}" in ${fleet.file}`,
+                `${entry.key}: no race table titled "${section.raceTitle}" in ${fileOf(fleet)}`,
               );
             }
             return { name: section.name ?? section.raceTitle, races: [race] };
@@ -334,7 +384,7 @@ function buildSeries(
         });
         if (!built) {
           throw new Error(
-            `${entry.key}: neither a summary section nor a race table in ${fleet.file}`,
+            `${entry.key}: neither a summary section nor a race table in ${fileOf(fleet)}`,
           );
         }
         for (const label of built.skipped) {
@@ -384,7 +434,7 @@ function buildSeries(
         memberNames.push(memberName);
         fleets.push({
           name: memberName,
-          summary: summaryOf(page, section.sectionTitle, fleet.file),
+          summary: summaryOf(page, section.sectionTitle, fileOf(fleet)),
           ...(races ? { races } : {}),
           ...(entry.detail ? { detail: entry.detail } : {}),
           ...(fleet.displayOnly ? { displayOnly: true as const } : {}),
@@ -400,7 +450,7 @@ function buildSeries(
     fleets.push({
       name: fleet.name,
       subPath: fleet.subPath,
-      summary: summaryOf(page, fleet.sectionTitle, fleet.file),
+      summary: summaryOf(page, fleet.sectionTitle, fileOf(fleet)),
       ...(fleet.includeRaces || fleet.linkedRaces ? { races: page.races } : {}),
       ...(entry.detail ? { detail: entry.detail } : {}),
       ...(fleet.displayOnly ? { displayOnly: true as const } : {}),
