@@ -1,20 +1,16 @@
 # DBSC Parity Plan
 
-> **Note (tooling moved):** the parity tooling and data described here now live
-> in the sibling **`dbsc-archive`** repo. Commands shown as `pnpm halsail:<x>`
-> run there as `pnpm <x>` (e.g. `pnpm compare <day>`), `lib/halsail/` is
-> `../dbsc-archive/lib/halsail/`, and the fragments / generated `.sailscoring`
-> are under `../dbsc-archive/sources/2026-live/`. The engine they re-score with
-> (`lib/scoring.ts`) stays here and is imported across repos. This doc remains
-> the design/status record.
-
-> **Note (archive seasons superseded):** per
-> [ADR-010](decisions/010-as-published-archives.md), the 2022–2025
-> reconstructed seasons were retired as product — DBSC's published history at
-> `/p/dbsc/{year}` is now the as-published ingest from `dbsc-archive`. The
-> reconstruction and the parity results below stand as validation of the
-> engine and as provenance, not as the live corpus. The **2026 live parity
-> loop remains current** — proving the engine is the point there.
+> **Note (concluded, December 2026):** the parity work is finished, and this
+> doc is its record. DBSC's published results for every season, 2022–2026, are
+> now the as-published ingest from the sibling `dbsc-archive` repo
+> ([ADR-010](decisions/010-as-published-archives.md)), shown at
+> `/p/dbsc/{year}`. The reconstruction and the weekly 2026 loop were retired:
+> the last full 2026 comparison, on 29 June, was green on every day-group,
+> and the 2022–2025 rebuild matched 749 of 837 tables. The tooling this doc
+> describes (`pnpm halsail:<x>`, later `dbsc-archive`'s `pnpm compare` and
+> `lib/halsail/`) is in that repo's history: commit `0233140` is the last
+> that has it. The engine
+> features the parity work added all remain in `lib/scoring.ts`.
 
 ## Goal
 
@@ -28,7 +24,7 @@ DBSC is large (see [the use case](../requirements/dbsc-use-case.md): ~20
 classes, six rating systems, season-long series). We are *not* trying to
 cover all of it at once. We climb in milestones, each adding a slice of
 classes/systems and ending in a demonstrable parity result against
-[HalSail](../../../dbsc-archive/docs/notes/halsail/querying-public-results.md). Early milestones
+[HalSail](../notes/halsail/querying-public-results.md). Early milestones
 prove the existing engine suffices for a real subset; later ones add the
 genuinely-new systems (VPRS/ORC/YTC) and structures (WOW, the Super League).
 

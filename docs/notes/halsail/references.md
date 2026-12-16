@@ -41,6 +41,7 @@ uses it", useful to contrast against the DBSC methodology we're capturing.
 
 | Source | What it is |
 |---|---|
-| `sailscoring/dbsc-archive` (`README.md`, `SOURCES.md`, `CLARIFICATIONS.md`) | The reconstruction: the archive AJAX model, the class→tandem join, and the Q1–Q5 divergences. The primary evidence base. |
+| [`querying-public-results.md`](querying-public-results.md) | How the live site and the archive serve public results: ids, endpoints, the class→series join, the fewest requests to read a club's results. |
+| `sailscoring/dbsc-archive` (`README.md`, `SOURCES.md`, `CLARIFICATIONS.md`) | DBSC's captures, 2022–2026, with the class→tandem join per season, and the Q1–Q5 questions the reconstruction put to DBSC. The primary evidence base. |
 | `docs/requirements/glossary.md` | Canonical definitions: **Tandem series**, **Star (a race)**, **Flick (a race / a competitor)**. |
 | `docs/design/dbsc-parity-plan.md` | Existing parity design. |

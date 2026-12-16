@@ -114,8 +114,9 @@ re-organisation, not a breakage:
    the new pages are eyeballed.
 4. Arm CI on `dbsc-archive`.
 
-DBSC 2026 stays on the live parity/compare loop — proving the engine is the
-point there.
+DBSC 2026 stayed on the live parity/compare loop until the season ended, and
+was then captured from the live HalSail site and ingested the same way
+(December 2026), replacing the 2026 reconstruction.
 
 ### Rollback
 
