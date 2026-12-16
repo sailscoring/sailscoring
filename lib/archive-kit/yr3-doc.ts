@@ -18,6 +18,7 @@
 
 import { archiveSeriesDocSchema, type ArchiveSeriesDoc } from './format';
 import type { HalsailDocInput } from './halsail-doc';
+import { boatKeys, type BoatRow } from './boat-keys';
 import { competitorIdFor, fleetIdFor } from './ids';
 import type { AsPublishedRaceTable } from './types';
 import type { Yr3Overall, Yr3Race, Yr3RaceRow } from './yr3-text';
@@ -49,55 +50,6 @@ export interface Yr3FleetInput {
 
 export interface Yr3DocInput extends Omit<HalsailDocInput, 'fleets' | 'helmNames'> {
   fleets: Yr3FleetInput[];
-}
-
-const normName = (boat: string) => boat.toLowerCase().replace(/[^a-z0-9]+/g, '');
-
-interface BoatRow {
-  sailNumber: string;
-  boat: string;
-}
-
-/**
- * Each row's competitor key, the tables read in the order their sail numbers
- * are trusted. A boat is keyed by its sail number. A sail number can be
- * corrected during a season — YR3 carries the boat's points across — so a
- * number not seen before, on a boat whose name is, is that boat, provided
- * its other number isn't in the same table. A name spelled differently
- * under the same number is the same boat, unless one table lists both: two
- * boats under one number are told apart by name.
- */
-function boatKeys(tables: BoatRow[][]): Map<BoatRow, string> {
-  const keys = new Map<BoatRow, string>();
-  const bySail = new Map<string, Map<string, string>>();
-  const byName = new Map<string, Array<{ key: string; sailNumber: string }>>();
-  for (const table of tables) {
-    const sails = new Set(table.map((r) => r.sailNumber));
-    const taken = new Set<string>();
-    for (const row of table) {
-      const name = normName(row.boat);
-      const known = bySail.get(row.sailNumber);
-      let key = known?.get(name);
-      // The same number under another name in another table: the name was
-      // spelled differently, not a different boat.
-      if (key === undefined && known && known.size === 1) {
-        const [only] = known.values();
-        if (!taken.has(only)) key = only;
-      }
-      if (key === undefined && !known) {
-        const named = byName.get(name) ?? [];
-        if (named.length === 1 && !sails.has(named[0].sailNumber)) key = named[0].key;
-      }
-      if (key === undefined) {
-        key = known ? `${row.sailNumber}/${name}` : row.sailNumber;
-        byName.set(name, [...(byName.get(name) ?? []), { key, sailNumber: row.sailNumber }]);
-      }
-      bySail.set(row.sailNumber, (known ?? new Map<string, string>()).set(name, key));
-      keys.set(row, key);
-      taken.add(key);
-    }
-  }
-  return keys;
 }
 
 /** "02/11" for 2025-11-02 — how YR3's overall sheet heads a race column. */

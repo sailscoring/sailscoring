@@ -29,6 +29,11 @@ import {
   summaryFromRaceTables,
 } from '@/lib/archive-kit/sailwave-doc';
 import { parseSailwaveHtml } from '@/lib/archive-kit/sailwave-html';
+import { buildDbscSpreadsheetArchiveDoc } from '@/lib/archive-kit/dbsc-spreadsheet-doc';
+import {
+  parseDbscSpreadsheetOverallText,
+  parseDbscSpreadsheetRaceText,
+} from '@/lib/archive-kit/dbsc-spreadsheet-text';
 import { buildYr3ArchiveDoc } from '@/lib/archive-kit/yr3-doc';
 import { parseYr3OverallText, parseYr3RaceText } from '@/lib/archive-kit/yr3-text';
 
@@ -55,11 +60,11 @@ const fleetSchema = z.object({
   name: z.string().min(1),
   subPath: z.string().min(1),
   /** Capture file, relative to the config's directory. Every source but
-   *  `yr3`, which names its race sheets in `races`. */
+   *  `yr3` and `dbsc-spreadsheet`, which name their race sheets in `races`. */
   file: z.string().min(1).optional(),
-  /** YR3 only: the race sheets' extracted text, in race order, each with the
-   *  race's date. The date is given rather than read: a YR3 header can carry
-   *  a stale year. */
+  /** YR3 and DBSC's spreadsheet: the race sheets' extracted text, in race
+   *  order, each with the race's date. The date is given rather than read: a
+   *  YR3 header can carry a stale year. */
   races: z
     .array(
       z.object({
@@ -69,8 +74,9 @@ const fleetSchema = z.object({
     )
     .min(1)
     .optional(),
-  /** YR3 only: the season's overall sheet, where the club published one —
-   *  the standings, in place of the table put together from the race sheets. */
+  /** YR3 and DBSC's spreadsheet: the season's overall sheet — for YR3, where
+   *  the club published one, the standings in place of the table put
+   *  together from the race sheets; required for the spreadsheet. */
   overall: z.string().min(1).optional(),
   /** Decode the capture as windows-1252 whatever its page declares — for a
    *  page whose declaration is known to be wrong (see `decodeCapture`). */
@@ -133,8 +139,10 @@ const seriesSchema = z.object({
     .optional(),
   /** `halsail` reads archive.halsail.com pages; `halsail-live` reads the
    *  results fragment halsail.com serves at `/Result/_Boat/{seriesId}`;
-   *  `yr3` reads the text of YR3 race and overall sheets. */
-  source: z.enum(['sailwave', 'halsail', 'halsail-live', 'yr3']),
+   *  `yr3` reads the text of YR3 race and overall sheets, and
+   *  `dbsc-spreadsheet` the text of the sheets DBSC printed from the
+   *  spreadsheet it scored its 2024 Turkey Shoot with. */
+  source: z.enum(['sailwave', 'halsail', 'halsail-live', 'yr3', 'dbsc-spreadsheet']),
   /** Sailwave only: name a row that publishes no helm by its owner, then its
    *  boat — for a cruiser club whose standings list boats and owners. */
   ownerNames: z.literal(true).optional(),
@@ -171,14 +179,21 @@ const seriesSchema = z.object({
   fleets: z.array(fleetSchema).min(1),
 }).superRefine((entry, ctx) => {
   entry.fleets.forEach((fleet, i) => {
-    const yr3 = entry.source === 'yr3';
-    if (yr3 ? !fleet.races || fleet.file : !fleet.file || fleet.races || fleet.overall) {
+    const sheets = entry.source === 'yr3' || entry.source === 'dbsc-spreadsheet';
+    if (sheets ? !fleet.races || fleet.file : !fleet.file || fleet.races || fleet.overall) {
       ctx.addIssue({
         code: 'custom',
         path: ['fleets', i],
-        message: yr3
-          ? 'a yr3 fleet names its race sheets in `races`, not `file`'
-          : '`file` is required, and `races` and `overall` are yr3 only',
+        message: sheets
+          ? `a ${entry.source} fleet names its race sheets in \`races\`, not \`file\``
+          : '`file` is required, and `races` and `overall` are for printed sheets only',
+      });
+    }
+    if (entry.source === 'dbsc-spreadsheet' && !fleet.overall) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fleets', i, 'overall'],
+        message: 'a dbsc-spreadsheet fleet needs its overall sheet',
       });
     }
   });
@@ -245,6 +260,21 @@ function buildSeries(
         ...(fleet.overall
           ? { overall: parseYr3OverallText(readCapture(join(baseDir, fleet.overall))) }
           : {}),
+      })),
+    });
+  }
+  if (entry.source === 'dbsc-spreadsheet') {
+    return buildDbscSpreadsheetArchiveDoc({
+      ...meta,
+      fleets: entry.fleets.map((fleet) => ({
+        name: fleet.name,
+        subPath: fleet.subPath,
+        races: (fleet.races ?? []).map((race) => ({
+          sheet: parseDbscSpreadsheetRaceText(readCapture(join(baseDir, race.file))),
+          date: race.date,
+        })),
+        // Required for this source (checked by the schema).
+        overall: parseDbscSpreadsheetOverallText(readCapture(join(baseDir, fleet.overall ?? ''))),
       })),
     });
   }
