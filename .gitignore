@@ -4,6 +4,9 @@
 # Claude Code - personal settings are machine-specific
 .claude/settings.local.json
 
+# UX review packets for the ux-critic subagent; they last one session
+/.ux-review/
+
 # dependencies
 /node_modules
 

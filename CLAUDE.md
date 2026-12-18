@@ -162,6 +162,16 @@ When implementing any new user-facing feature, ensure the following are covered 
 - **Privacy Policy and Terms** — if the feature changes what personal data is collected, how it's used, how long it's kept, who processes it (new sub-processor), or introduces pricing, billing, or new acceptable-use boundaries, update the corresponding page in the marketing site repo (`sailscoring/sailscoring.ie`: `app/legal/privacy/page.tsx`, `app/legal/terms/page.tsx`) and bump the "Last updated" date. Cross-repo: the legal pages live in the marketing site, not this repo.
 - **Feature-gate documentation** — if the feature registers a new key in `lib/features.ts` (#155 gating), add a row for it to the feature table in `docs/workspace-provisioning.md` (key, default on/off, and what it unlocks) so the operator can actually turn it on. This is consistently overlooked: a gated feature with no doc entry is invisible to whoever provisions workspaces.
 
+## UX review
+
+The `ux-critic` subagent (`.claude/agents/ux-critic.md`) judges screenshots of a screen against `docs/design/ux/principles.md`, as one named user with one goal meets them. A read guard (`scripts/ux-critic-guard.sh`) lets it read only the packet, the principles and the glossary: an agent that knows how a screen was meant to work, or built it, praises it.
+
+- **When.** Only when Mark asks for a review: of a screen being redesigned, one he finds too busy, or two versions of one. Never on your own initiative during implementation.
+- **The packet** goes in `.ux-review/<name>/` (gitignored; delete it when done). A `task.md` names the user (from the principles' list), their goal, the route they take and the files, then numbered screenshots in the order the user meets them — from `scripts/feature-shots.ts` or the browser, at desktop width and at 390px. A comparison packet puts the two versions in `A/` and `B/`, labelled at random.
+- **Show Mark the `task.md` and the screenshot list before running the critic.** The critique is only as good as the task: a review of the Publishing tab whose task leaned on FTP paths, a feature with one user and on its way out, came back mostly about FTP.
+- **After the run**, relay the findings and recommendations. Whatever Mark wants kept becomes a GitHub issue; packets and critiques are not committed.
+- **The principles change as they're used.** When Mark disagrees with a finding or score, or names a problem the critic missed, offer a principles.md edit — a new principle, or a changed anchor or weight — that would have predicted his view, in its own commit naming #791 or the issue it came from. principles.md is the critic's rubric and nothing else: notes on running reviews belong here, since the critic reads that file.
+
 ## Contact Email
 
 User-facing contact for feedback and support is **mark@hyc.ie**. Do not use `mark@sailscoring.ie` in product copy or docs — that mailbox isn't set up yet.
