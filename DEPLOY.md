@@ -56,8 +56,9 @@ create a new one. This writes `.vercel/project.json`.
 
 In the Vercel dashboard: **Storage → Create Database → Neon (Marketplace)**.
 This creates a Neon project with a `main` branch that backs **Production**,
-auto-forks a fresh branch per **Preview** deployment, and injects
-`DATABASE_URL` + `DATABASE_URL_UNPOOLED` for both.
+forks a `preview/<git-branch>` branch from it for each git branch with a
+**Preview** deployment, and injects `DATABASE_URL` + `DATABASE_URL_UNPOOLED`
+for both.
 
 It does **not** auto-branch for **Development**. Without intervention,
 `vercel env pull` lands the prod main connection string in `.env.local` —
@@ -141,11 +142,19 @@ In the Vercel dashboard, open the **app** project (`sailscoring`):
    - If prompted for a region, pick one near the app's primary region / your
      users (an EU region for Irish sailing). Blob is CDN-fronted, so this
      isn't critical.
-2. **Connect to Project →** select `sailscoring` and the environments that
-   should publish to Blob — **Production** (and **Preview** if you want
-   preview deploys to publish to Blob too). Vercel then sets
-   `BLOB_READ_WRITE_TOKEN` automatically for those environments; you don't
-   copy it anywhere.
+2. **Connect to Project →** select `sailscoring`, choose **Production** only
+   (Vercel preselects Preview too; untick it), and tick the option to add a
+   read-write token. Vercel then sets `BLOB_READ_WRITE_TOKEN` for Production;
+   you don't copy it anywhere.
+
+**Never connect the store to Preview.** Storage keys don't say which
+environment wrote them, so a preview would overwrite the snapshot production's
+`/p` is served from, and delete production's page files when it republished or
+unpublished a series forked from production. To change an existing connection:
+the store's **Projects** tab → **⋯** beside the project → **Update Project
+Connection**. Keep the read-write token option ticked: without the token the
+app stores new pages in Postgres. Existing deployments keep the settings they
+were built with.
 
 **Pro tier matters here.** Publishing a series
 uploads one blob per fleet page, concurrently (up to 16 in flight). Each upload
@@ -154,10 +163,11 @@ Hobby allows 15/s, Pro 75/s, Enterprise 125/s. A large whole-season publish
 (dozens of pages) — or two scorers publishing at once — will exceed the Hobby
 ceiling and start getting 429s. Production publishing assumes **Pro**.
 
-**Development and CI need no Blob.** When `BLOB_READ_WRITE_TOKEN` is unset,
+**Preview, Development and CI need no Blob.** When `BLOB_READ_WRITE_TOKEN` is unset,
 `lib/blob-storage.ts` stores the rendered HTML in the `published_blobs`
-Postgres table instead, so local dev, CI, and the e2e suite run the full
-publish flow without a Blob store. Leave the token unset on Development.
+Postgres table instead, so previews, local dev, CI, and the e2e suite run the
+full publish flow without a Blob store. Leave the token unset on Preview and
+Development.
 
 **The read path is a function, not a static rewrite (#162).** `/p/...` is
 served by `app/p/[[...slug]]/route.ts`, not a CDN rewrite to Blob. It reads the
@@ -254,7 +264,7 @@ Development is *only* used to populate `.env.local` via `vercel env pull`.
 | `NEXT_PUBLIC_DEFAULT_TIMEZONE`  | `Europe/Dublin` (or unset → Europe/Dublin) | (same) | (same)         | no  |
 | `COMPETITOR_ID_KEY`            | random (set, **long-lived**) | same as Production | unset (derived)     | yes for prod/preview |
 | `ORC_API_KEY`                  | from ORC (sas.orc.org) | same as Production | unset, or the same key in `.env.local` | yes |
-| `BLOB_READ_WRITE_TOKEN`        | from Vercel Blob (managed) | from Vercel Blob (managed, if connected) | unset → `published_blobs` fallback | yes (managed) |
+| `BLOB_READ_WRITE_TOKEN`        | from Vercel Blob (managed) | **unset** → `published_blobs` fallback | unset → `published_blobs` fallback | yes (managed) |
 | `SCUPPER_URL`                  | `https://scupper.sailscoring.ie` | (same)   | (same), or unset     | no         |
 | `SCUPPER_API_KEY`              | from scupper project | from scupper project | from scupper project, or unset | yes |
 
@@ -352,9 +362,9 @@ available on this server; the e2e suite serves the listing from fixtures and
 doesn't need it.
 
 **`BLOB_READ_WRITE_TOKEN`** — managed by the Vercel Blob integration (step 4),
-not added by hand. Leave it **unset on Development** so publishing uses the
-`published_blobs` Postgres fallback; it's set on Production (and Preview, if
-you connected the store there).
+not added by hand. It's set on Production only. Leave it **unset on Preview
+and Development** so publishing uses the `published_blobs` Postgres fallback;
+a preview holding it writes over production's published pages.
 
 **`SCUPPER_URL` / `SCUPPER_API_KEY`** — the FTP relay the publish handler
 uploads through, for workspaces with the `ftp-upload` feature. Server-side
@@ -632,8 +642,13 @@ before serving traffic:
 
 - **Production** — applies pending migrations to the Neon `main` branch, then
   the new function code goes live a few seconds later.
-- **Preview** — the Vercel↔Neon integration auto-forks a fresh Neon branch
-  per preview deployment; the build migrates that fork in isolation.
+- **Preview** — the Vercel↔Neon integration forks `preview/<git-branch>` from
+  the default branch (`main`), data included, on a git branch's first preview
+  deployment. Later deployments of the same git branch reuse the fork, so its
+  data dates from that first deployment; each build applies whatever migrations
+  are pending. For current data, or after rebasing away a migration the fork has
+  already applied, delete the fork in the Neon console and deploy again. Doing
+  so breaks that git branch's earlier previews.
 - **Development (local)** — `pnpm db:migrate` runs the same script. It
   prefers `DATABASE_URL_UNPOOLED` and falls back to `DATABASE_URL`.
 
