@@ -35,7 +35,10 @@ test('edit a race date from the race results page', async ({ page }) => {
     '2026-05-19',
   );
 
-  // And it shows on the Races list.
+  // And it shows on the Races list, as the heading over that day's races. The
+  // list never shows the date as 2026-05-19: only the race page being left
+  // does, and it stays mounted until the navigation lands.
   await page.getByRole('link', { name: 'Races' }).click();
-  await expect(page.getByText('2026-05-19')).toBeVisible();
+  await expect(page.getByTestId('race-row')).toHaveAttribute('data-race-date', '2026-05-19');
+  await expect(page.getByRole('heading', { name: 'Tue 19 May' })).toBeVisible();
 });
