@@ -249,7 +249,7 @@ Development is *only* used to populate `.env.local` via `vercel env pull`.
 | `CREDENTIAL_KEY`               | random (set, **permanent**) | random (set, **permanent**) | random (set) | yes for prod/preview |
 | `OAUTH_CLIENT_SECRET_KEY`      | random (set, **long-lived**) | same as Production | unset, or random | yes for prod/preview |
 | `CRON_SECRET`                  | random (set)         | unset (recommended)  | unset                | yes        |
-| `NEXT_PUBLIC_APP_URL`          | `https://app.sailscoring.ie` | unset / preview URL  | `http://localhost:3000` | no  |
+| `NEXT_PUBLIC_APP_URL`          | `https://app.sailscoring.ie` | ignored (the preview's own address) | `http://localhost:3000` | no  |
 | `NEXT_PUBLIC_DEFAULT_SAIL_COUNTRY` | `IRL` (or unset → IRL) | (same)             | (same)               | no  |
 | `NEXT_PUBLIC_DEFAULT_TIMEZONE`  | `Europe/Dublin` (or unset → Europe/Dublin) | (same) | (same)         | no  |
 | `COMPETITOR_ID_KEY`            | random (set, **long-lived**) | same as Production | unset (derived)     | yes for prod/preview |
@@ -302,6 +302,10 @@ needs the same key. Development can use a different value (its own DB).
 
 **`NEXT_PUBLIC_APP_URL`** — base for the public `/p/{workspace}/{series}/...`
 published-results URLs and the "Open in Sail Scoring" links in exported HTML.
+A preview ignores the setting: `next.config.ts` builds it with the branch's own
+address (`VERCEL_BRANCH_URL`, or `VERCEL_URL` for a deployment made without a
+branch), so its links lead to the pages published on that preview rather than to
+production. Everywhere else the build fails if it is unset.
 The auth client *does not* use this; it relies on the current page origin so
 the same code works in dev, on previews, and in production.
 

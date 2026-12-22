@@ -1,6 +1,20 @@
 import type { NextConfig } from "next";
 
-if (!process.env.NEXT_PUBLIC_APP_URL) {
+// Links to published pages, and the URLs written into them, are built on
+// NEXT_PUBLIC_APP_URL. A preview has its own database, so its links must lead
+// back to the preview: it takes its address from Vercel, whatever the setting
+// says. The branch address is the one that stays the same from push to push; a
+// deployment made without a git branch has only its own.
+const previewHost =
+  process.env.VERCEL_ENV === 'preview'
+    ? process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL
+    : undefined;
+
+const appUrl = previewHost
+  ? `https://${previewHost}`
+  : process.env.NEXT_PUBLIC_APP_URL;
+
+if (!appUrl) {
   throw new Error(
     'NEXT_PUBLIC_APP_URL is required. ' +
     'Add it to .env.local for development (e.g. NEXT_PUBLIC_APP_URL=http://localhost:3000).'
@@ -8,6 +22,7 @@ if (!process.env.NEXT_PUBLIC_APP_URL) {
 }
 
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_APP_URL: appUrl },
   experimental: {
     // Next 16.3 type-checks by spawning `typescript/bin/tsc` by default. The
     // `typescript` package here is aliased to the TS 6.0 API compat package,
