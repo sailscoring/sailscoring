@@ -170,7 +170,7 @@ The `ux-critic` subagent (`.claude/agents/ux-critic.md`) judges screenshots of a
 - **The packet** goes in `.ux-review/<name>/` (gitignored; delete it when done). A `task.md` names the user (from the principles' list), their goal, the route they take and the files, then numbered screenshots in the order the user meets them — from `scripts/feature-shots.ts` or the browser, at desktop width and at 390px. A comparison packet puts the two versions in `A/` and `B/`, labelled at random.
 - **Show Mark the `task.md` and the screenshot list before running the critic.** The critique is only as good as the task: a review of the Publishing tab whose task leaned on FTP paths, a feature with one user and on its way out, came back mostly about FTP.
 - **After the run**, relay the findings and recommendations. Whatever Mark wants kept becomes a GitHub issue; packets and critiques are not committed.
-- **The principles change as they're used.** When Mark disagrees with a finding or score, or names a problem the critic missed, offer a principles.md edit — a new principle, or a changed anchor or weight — that would have predicted his view, in its own commit naming #791 or the issue it came from. principles.md is the critic's rubric and nothing else: notes on running reviews belong here, since the critic reads that file.
+- **The principles change as they're used.** When Mark disagrees with a finding or score, or names a problem the critic missed, offer a principles.md edit — a new principle, or a changed anchor or weight — that would have predicted his view, in its own commit recording the rationale. principles.md is the critic's rubric and nothing else: notes on running reviews belong here, since the critic reads that file.
 
 ## Contact Email
 
