@@ -16,6 +16,10 @@ const DATABASE_URL = process.env.DATABASE_URL;
 
 describe.skipIf(!DATABASE_URL)('per-grant rate limits', () => {
   const clientId = `rate-test-${crypto.randomUUID()}`;
+  // The real time, not a made-up one: Better Auth shares the table and prunes
+  // rows older than its longest window, so an old count could be deleted
+  // mid-test by a sign-in in another test file.
+  const start = Date.now();
 
   afterAll(async () => {
     await getDb().delete(schema.rateLimit).where(like(schema.rateLimit.key, `oauth-grant:${clientId}:%`));
@@ -23,7 +27,6 @@ describe.skipIf(!DATABASE_URL)('per-grant rate limits', () => {
 
   test('an app is allowed its calls a minute, then told how long to wait', async () => {
     const grant = { clientId, userId: 'u1', firstParty: false };
-    const start = 1_000_000_000_000;
     for (let i = 0; i < APP_CALLS_PER_MINUTE; i++) {
       expect(await consumeGrantRateLimit(grant, start + i)).toBeNull();
     }
@@ -36,7 +39,6 @@ describe.skipIf(!DATABASE_URL)('per-grant rate limits', () => {
 
   test('the CLI’s ceiling is far higher', async () => {
     const cli = { clientId, userId: 'cli-user', firstParty: true };
-    const start = 2_000_000_000_000;
     for (let i = 0; i <= APP_CALLS_PER_MINUTE; i++) await consumeGrantRateLimit(cli, start + i);
     expect(await consumeGrantRateLimit(cli, start + 500)).toBeNull();
   });
