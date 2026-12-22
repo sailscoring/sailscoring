@@ -40,6 +40,9 @@ rule; #713 lists and fixes them.
 
 ## Labels and units
 
+- **A label names the action and the thing it acts on**, in standard words,
+  and makes sense read on its own: "Exclude pages…", not "Leave a page
+  out…". An action has one name everywhere, in buttons, messages and help.
 - **A measurement shows its unit**, in the label (`Course length (NM,
   optional)`, `Distance (NM)`, `Wind (kt)`) or beside the input (`wind
   [ ] °T`, `[ ] to [ ] kt from`). The app does this throughout; keep it.

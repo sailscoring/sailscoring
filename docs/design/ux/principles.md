@@ -38,6 +38,9 @@ Too busy means more information and options than a competent scorer who is
 new to Sail Scoring can take in quickly before deciding how to proceed. It
 is measured by what the screen asks the user to read and weigh up, not by
 the number of controls in itself.
+Sentences count too: text that repeats what a title, list or button already
+says is something to read past. A confirmation needs little more than what
+will happen, what it will happen to, and the button.
 
 - **1:** the user faces a wall of options and information and can't tell
   where to start, or which parts matter for what they came to do.
@@ -90,7 +93,14 @@ Labels and stated rules use the words of the Racing Rules of Sailing and of
 sailing instructions, so a scorer can check the screen against their SIs.
 No internal names, no clipped idioms.
 
+A label names the action and the thing it acts on, in standard words, and
+makes sense read on its own. "Exclude pages…" does; "Leave a page out…"
+doesn't, because the reader has to ask "out of what?". An action has one
+name everywhere: if the button says "publish", no message says "update".
+
 - **1:** the user has to learn the app's vocabulary.
+- **3:** the words are ordinary, but some labels only make sense once the
+  user has worked out what they refer to.
 - **5:** a scorer could read it aloud to the race committee.
 
 ### 6. Nothing is decided or hidden silently (×1)
@@ -118,3 +128,6 @@ themselves, and nothing is reachable only by hover or a keyboard shortcut.
   data, not by how sparse the page looks.
 - **Detail on setup screens,** when it is the primary scorer's and kept off
   the every-race path.
+- **Not mentioning that results are provisional.** They are until the
+  scorer marks them final, so it is the normal state while a series is
+  running. Announcing it makes it sound like a decision or a problem.
