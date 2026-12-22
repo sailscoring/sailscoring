@@ -176,7 +176,8 @@ describe('buildSeriesWorkbook', () => {
     expect(row[header.indexOf('Points')]).toBe(1);
     expect(row[header.indexOf('Corrected (s)')]).toBe(3510);
     // A duration is a spreadsheet time — a fraction of a day, which a reader
-    // hands back as a time on Excel's day zero.
-    expect(row[header.indexOf('Elapsed')]).toEqual(new Date('1899-12-30T01:05:00Z'));
+    // hands back as a time on Excel's day zero, the "1900-01-00" Excel shows,
+    // which is 1899-12-31.
+    expect(row[header.indexOf('Elapsed')]).toEqual(new Date('1899-12-31T01:05:00Z'));
   });
 });

@@ -83,8 +83,8 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
  * date/time cells: a finish time typed as "10:31:05" is stored as a
  * fraction-of-day anchored at the workbook epoch, and comes back as a UTC
  * Date on the epoch day — year < 1905 covers both the 1900-system
- * (1899-12-30) and 1904-system (1904-01-01) epochs, and no real sailing
- * date predates them.
+ * (1899-12-31, the "1900-01-00" Excel shows) and 1904-system (1904-01-01)
+ * epochs, and no real sailing date predates them.
  */
 export function stringifyCell(value: unknown): string {
   if (value == null) return '';
