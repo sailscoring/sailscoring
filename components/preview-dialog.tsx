@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -28,7 +29,7 @@ import { buildFleetHtmlFiles, fleetHtmlFilename, fleetPdfTitle, triggerDownload 
 import { isSyntheticFleetName } from '@/lib/publishing';
 import { useFeatures } from '@/components/features-provider';
 import { PageNoteStrip } from '@/components/page-note-editor';
-import { useUpdateSeriesNotes } from '@/hooks/use-series';
+import { settleSeriesSaves, useUpdateSeriesNotes } from '@/hooks/use-series';
 import type { SeriesNotes } from '@/lib/repository';
 import type { Fleet, Series } from '@/lib/types';
 
@@ -62,6 +63,7 @@ export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEdi
   const includeSchedule = has('schedule-page');
   const includeTrackData = has('racesense-import');
   const includePageNotes = has('page-notes');
+  const queryClient = useQueryClient();
   const updateNotes = useUpdateSeriesNotes();
   const [files, setFiles] = useState<FleetHtmlFile[] | null>(null);
   const [selected, setSelected] = useState(0);
@@ -71,16 +73,22 @@ export function PreviewDialog({ series, fleets, open, onClose, onPublish, canEdi
   const [chosenSubSeries, setChosenSubSeries] = useState<string | null>(null);
 
   const buildFiles = useCallback(
-    () =>
-      buildFleetHtmlFiles(repos, series.id, undefined, {
+    async () => {
+      // The pages are built from the saved series, so a setting changed just
+      // before opening the preview has to land first. A save that fails is
+      // reported by the notice banner; the preview then shows what is saved.
+      await settleSeriesSaves(queryClient).catch(() => {});
+      const build = await buildFleetHtmlFiles(repos, series.id, undefined, {
         includePrizes,
         includeEntryList,
         includeSchedule,
         includeTrackData,
         includePageNotes,
         loadCourseBackground,
-      }).then((build) => build?.files ?? null),
-    [series.id, includePrizes, includeEntryList, includeSchedule, includeTrackData, includePageNotes],
+      });
+      return build?.files ?? null;
+    },
+    [queryClient, series.id, includePrizes, includeEntryList, includeSchedule, includeTrackData, includePageNotes],
   );
 
   // Rebuild each time the dialog opens so the preview reflects the latest

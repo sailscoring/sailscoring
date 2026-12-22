@@ -156,6 +156,14 @@ test('a race records its conditions and team, published only on opt-in', async (
     .locator('..')
     .getByRole('button', { name: 'Edit ▸' })
     .click();
+  // The switch saves as it is ticked. That save is held up, so the preview is
+  // opened while it is still under way: the page must show the team regardless.
+  await page.route('**/api/v1/series/*', async (route) => {
+    if (route.request().method() === 'PUT') {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+    await route.continue();
+  });
   await page.getByLabel('Publish the race management team').check();
   await expect(page.getByLabel('Publish the race management team')).toBeChecked();
 

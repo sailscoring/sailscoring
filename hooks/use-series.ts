@@ -267,10 +267,10 @@ export function useUpdateSeriesNotes() {
  * Wait for the series saves still under way — notes, settings, anything in
  * the `series` scope — and throw if one of them fails.
  *
- * For an action that has the server read the series row, such as publishing:
- * the forms close as soon as a save is asked for, not once it has landed, so
- * without this a note saved a moment before pressing Publish could be left
- * off the published page.
+ * For an action that reads the series back from the server, such as
+ * publishing or previewing: the forms move on as soon as a save is asked for,
+ * not once it has landed, so without this a note saved a moment before
+ * pressing Publish could be left off the published page.
  */
 export async function settleSeriesSaves(qc: QueryClient): Promise<void> {
   const cache = qc.getMutationCache();
