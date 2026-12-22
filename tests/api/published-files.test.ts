@@ -34,6 +34,7 @@ import { publishedFilesListSchema, type PublishedFilesItem } from '@/lib/validat
 import { GET as listGET } from '@/app/api/v1/published/files/route';
 import { GET as fileGET } from '@/app/api/v1/published/[id]/files/[...subPath]/route';
 import { GET as publicGET } from '@/app/p/[[...slug]]/route';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const mockedRequire = requireWorkspace as ReturnType<typeof vi.fn>;
@@ -115,6 +116,7 @@ describe.skipIf(!DATABASE_URL)('the stored files of a workspace’s publications
     const orphan = await published('Gone Series');
     ids.orphan = (await getPublishedBySeries(orphan))!.id;
     await db.delete(schema.series).where(eq(schema.series.id, orphan));
+    await settlePublicSite();
   });
 
   afterAll(async () => {

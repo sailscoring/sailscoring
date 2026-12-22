@@ -25,6 +25,7 @@ import { publishSeries } from '@/lib/api-handlers/publish';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
 import { forgetHeldObjects } from '@/lib/public-site/store';
 import { GET } from '@/app/p/[[...slug]]/route';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const uuid = () => crypto.randomUUID();
@@ -94,6 +95,7 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
       redressIncludeAllLater: false, redressPoints: null,
     });
     await publishSeries(ctx, seriesId, {});
+    await settlePublicSite();
   });
 
   afterAll(async () => {

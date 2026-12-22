@@ -28,6 +28,7 @@ import { readPublishedObject } from '@/lib/blob-storage';
 import { publishedResourceKey } from '@/lib/public-api/store';
 import type { PublishedSeries } from '@/lib/types';
 import { GET } from '@/app/p/[[...slug]]/route';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -139,6 +140,7 @@ describe.skipIf(skip)('unpublishing one series under a shared slug', () => {
     await publishSeries(ctx, aId, { slug: '2026', season: '2026', folder: 'lambay-races' });
     await publishSeries(ctx, bId, { slug: '2026', season: '2026', folder: 'lambay-races' });
     await publishSeries(ctx, cId, { slug: '2026', season: '2026', folder: 'frostbite' });
+    await settlePublicSite();
     a = (await getPublishedBySeries(aId))!;
     b = (await getPublishedBySeries(bId))!;
     c = (await getPublishedBySeries(cId))!;

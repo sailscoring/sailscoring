@@ -23,6 +23,7 @@ import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
 import { GET } from '@/app/p/[[...slug]]/route';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -121,6 +122,7 @@ describe.skipIf(skip)('category pages at /p/{ws}/-/{slug}', () => {
     await publishSeries(ctx, ids.cw2024, {});
     await publishSeries(ctx, ids.cw2026, {});
     await publishSeries(ctx, ids.club, {});
+    await settlePublicSite();
 
     const res = await get(`/p/${ws}/-/cork-week`);
     expect(res.status).toBe(200);

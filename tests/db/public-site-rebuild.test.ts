@@ -26,6 +26,7 @@ import {
   withPublicSiteRefresh,
 } from '@/lib/public-site/refresh';
 import { readCurrent } from '@/lib/public-site/store';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const uuid = () => crypto.randomUUID();
@@ -106,7 +107,7 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
   });
 
   test('the reader finds the workspace by its public slug', async () => {
-    await rebuildInstance();
+    await settlePublicSite();
     const read = await readWorkspaceNav(slug);
     expect(read?.nav.workspace.id).toBe(workspaceId);
     expect(await readWorkspaceNav(`${slug}-nobody`)).toBeNull();

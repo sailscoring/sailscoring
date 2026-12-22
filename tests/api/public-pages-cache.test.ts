@@ -27,6 +27,7 @@ import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
 import { GET } from '@/app/p/[[...slug]]/route';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
@@ -101,6 +102,7 @@ describe.skipIf(!DATABASE_URL)('public pages in the CDN', () => {
       redressIncludeAllLater: false, redressPoints: null,
     });
     await publishSeries(ctx, seriesId, {});
+    await settlePublicSite();
   });
 
   afterAll(async () => {

@@ -29,6 +29,7 @@ import type { RankingConfig } from '@/lib/ranking';
 import { serializeOrgMetadata } from '@/lib/features';
 import { GET } from '@/app/p/[[...slug]]/route';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -153,6 +154,7 @@ describe.skipIf(skip)('public pages read the published placings', () => {
     });
     // Written directly, so refreshed as the rankings handler would.
     await refreshPublicSite(workspaceId);
+    await settlePublicSite();
   });
 
   afterAll(async () => {

@@ -23,6 +23,7 @@ import { publishSeries, unpublishBySeries } from '@/lib/api-handlers/publish';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/p/[[...slug]]/route';
 import { instanceTimeZone } from '@/lib/instance-time-zone';
+import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const skip = !DATABASE_URL;
@@ -119,6 +120,7 @@ describe.skipIf(skip)('the public index.json (#669)', () => {
 
   test('lists the publication with its pages, data file and summary', async () => {
     await publishSeries(ctx, seriesId, {});
+    await settlePublicSite();
     const res = await get(`/p/${ctx.workspaceSlug}/index.json`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/json');
