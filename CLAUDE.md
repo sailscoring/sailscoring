@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+It is written for any contributor. Work as if for an outside contributor, and follow `CONTRIBUTING.md`, unless `CLAUDE.local.md` (not committed) says you are working with the maintainer; what only the maintainer does is under *Maintainer Workflow* below.
+
 ## Project Overview
 
 Sail Scoring is a sail racing scoring application for managing regattas, series, and race days. It handles handicap corrections, result codes, discard rules, and series standings per World Sailing Racing Rules of Sailing (RRS) Appendix A. Deployed at `app.sailscoring.ie` on Vercel. See `docs/goals.md` for the project's purpose and `docs/` for design docs, ADRs, and requirements.
@@ -17,15 +19,15 @@ Sail Scoring is a sail racing scoring application for managing regattas, series,
 - **Package manager:** pnpm; Node 24.x
 - **Unit/integration tests:** Vitest (`tests/` — `pnpm test:unit` runs no-DB tests; `pnpm test:unit:db` adds the Postgres-backed ones)
 - **E2E tests:** Playwright (`e2e/` — `pnpm test:e2e` runs the full suite against the local Postgres). See `docs/local-dev-scripts.md` for the full picture.
-- **Deploy:** Vercel (`pnpm deploy` / `pnpm deploy:prod`); see `DEPLOY.md` for custom domain setup
+- **Deploy:** Vercel (`pnpm deploy` / `pnpm deploy:prod`, maintainer only); see `DEPLOY.md` for custom domain setup
 
 ## Source Layout
 
 Pure logic lives in `lib/`; pages and UI in `app/`. Key lib modules: `scoring.ts` (engine), `scoring-codes.ts` (RRS code registry), `series-file.ts` (serialization), `results-renderer.ts` (HTML export), `public-export.ts` (JSON export/import), `publishing.ts` + `blob-storage.ts` + `published-repository.ts` + `published-tree.ts` (in-app publishing to the `/p/{workspace}/{folder}/{page}` publication tree with its navigation cascade, seasons, and folder indexes, ADR-008 Phase 9 + ADR-011 — #152/#320), `activity-log.ts` + `activity-actions.ts` (the workspace activity log, ADR-008 Phase 10 — #153), `scupper.ts` (FTP upload relay), `competitor-identity-*.ts` (the cross-series identity spine, its reconcile pass — the as-published archive apply and the after-write lazy hook — and the reconcile repository, #212/#221/#222), `ranking.ts` + `ranking-standings.ts` + `ranking-render.ts` (workspace cross-series rankings, #209), `archive-kit/` (as-published archives, ADR-010 — ingest format, capture parsers, renderer; spin-out-ready). Series pages live under `app/series/[id]/` with tabs: Competitors, Races, Standings, Settings, Activity. Workspace-level pages live under `app/(workspace)/` with their own tab bar: Series (`/`), Competitors (reconcile, gated), Rankings (gated), Settings (`/workspace`).
 
-See `docs/` for design docs, ADRs, requirements, and glossary. External third-party source material that isn't part of the codebase — the RRS, NORs / Sailing Instructions for target events, handicap-system rules (ECHO, RYA NHC, ORC), and manuals for comparable tools (Sailwave, HalSail, ORC, ZW, CORK) — is copyrighted and kept out-of-band, not in this repo; docs cite it as `reference-docs:<path>`. When designing a feature, consult those source documents for how the rules, events, and comparable tools actually work before reinventing the domain logic (`CLAUDE.local.md`, if present, says where they live). Build inputs that the app actually generates data from live under `scripts/data/` (RYA PY sources, the frozen sample-series rating seed). New design notes go in `docs/design/`.
+See `docs/` for design docs, ADRs, requirements, and glossary. External third-party source material that isn't part of the codebase — the RRS, NORs / Sailing Instructions for target events, handicap-system rules (ECHO, RYA NHC, ORC), and manuals for comparable tools (Sailwave, HalSail, ORC, ZW, CORK) — is copyrighted and kept out-of-band, not in this repo; docs cite it as `reference-docs:<path>`. When designing a feature, consult those source documents for how the rules, events, and comparable tools actually work before reinventing the domain logic. If you don't have them (`CLAUDE.local.md`, if present, says where they live), work from the published rules and say in the issue or PR which source still needs checking. Build inputs that the app actually generates data from live under `scripts/data/` (RYA PY sources, the frozen sample-series rating seed). New design notes go in `docs/design/`.
 
-The full-stack transition (ADR-008) is complete — all ten phases have landed. Better Auth + Postgres + the full server-side data layer is the only runtime; the IndexedDB / Dexie path and its `USE_SERVER_DATA` gate are gone. HYC's panel is onboarded on a shared workspace; beta users were prompted to migrate. Phase 9 shipped in-app publishing (workspace-namespaced `/p/...`, #152), replacing bilge, now decommissioned to a redirect-only stub (bilge repo archived); the publishing follow-ups (#162–#164) are done. Phase 10 (#153) shipped the activity log, the invitation / member-management UI, and self-service org-creation requests. Field-level activity diffs and vanity URLs remain as deferred residue. The original Phase 8 (org-based collaboration) was split into Phases 7 and 10 and reordered so HYC's panel got server-of-record + collaboration in the same flag flip rather than living through a `.sailscoring` file-exchange gap after cutover.
+The full-stack transition (ADR-008) is complete — all ten phases have landed. Better Auth + Postgres + the full server-side data layer is the only runtime; the IndexedDB / Dexie path and its `USE_SERVER_DATA` gate are gone. Phase 9 shipped in-app publishing (workspace-namespaced `/p/...`, #152), replacing bilge, now decommissioned to a redirect-only stub (bilge repo archived); the publishing follow-ups (#162–#164) are done. Phase 10 (#153) shipped the activity log, the invitation / member-management UI, and self-service org-creation requests. Field-level activity diffs and vanity URLs remain as deferred residue.
 
 - **Schema** — Drizzle in `lib/db/schema/` (mirrors `lib/types.ts`), lazy client in `lib/db/client.ts`, migrations in `drizzle/`
 - **Validation** — Zod schemas in `lib/validation/`, used at every `/api/v1` boundary
@@ -37,13 +39,13 @@ The full-stack transition (ADR-008) is complete — all ten phases have landed. 
 ## Repository and Licensing
 
 - **GitHub:** `github.com/sailscoring/sailscoring` (org is `sailscoring`)
-- **Git:** Direct commits to `main` are fine; no PR requirement; SSH remote
+- **Git:** contributions come in as pull requests from a branch, with every commit signed off (`git commit -s`) to certify the DCO; see `CONTRIBUTING.md`. Only the maintainer commits directly to `main`.
 - **License:** MIT, copyright Mark McLoughlin — the open-source vs. commercial question was decided in favour of open source in July 2026, and the repo has been public since then (#282; see `docs/goals.md`). Dependency policy unchanged: avoid copyleft (GPL) libraries — the codebase must remain distributable under MIT; prefer MIT, Apache 2.0, or BSD. The "Sail Scoring" name and logo are trademarks, not covered by the code license.
-- **Brand assets:** the logo, mark, favicons, and brand book live in a **separate git-lfs repo** — `github.com/sailscoring/branding`, checked out locally at `../branding`. Produced in the June 2026 refresh (Fiverr designer Ahtisham Ali); copyright transferred to Mark McLoughlin, "Sail Scoring" + logo asserted as unregistered (™) trademarks (see that repo's `LICENSE` / `TRADEMARK.md`). Fonts are **Audiowide** (display) + **Poppins** (body), both Google Fonts under the OFL. Wired into the app: Poppins loads in `app/layout.tsx` and `app/icon.svg` carries the true-vector mark (red `#fb3a3b`). When regenerating icons, build from the true-vector mark `logo/logo_mark 1.svg`, **not** the shipped `favicon/*.svg`, which are raster bitmaps wrapped in SVG. The mark ships in red (`logo_mark 1`, light bg), white (`logo_mark 2`, dark/navy bg) and black (`logo_mark 4`, mono) colourways, all transparent — so use white on navy and the red-on-dark legibility worry doesn't arise.
+- **Brand assets:** the logo, mark, favicons, and brand book live in a **separate git-lfs repo** — `github.com/sailscoring/branding`, conventionally checked out at `../branding`. Copyright Mark McLoughlin, with "Sail Scoring" + logo asserted as unregistered (™) trademarks (see that repo's `LICENSE` / `TRADEMARK.md`). Fonts are **Audiowide** (display) + **Poppins** (body), both Google Fonts under the OFL. Wired into the app: Poppins loads in `app/layout.tsx` and `app/icon.svg` carries the true-vector mark (red `#fb3a3b`). When regenerating icons, build from the true-vector mark `logo/logo_mark 1.svg`, **not** the shipped `favicon/*.svg`, which are raster bitmaps wrapped in SVG. The mark ships in red (`logo_mark 1`, light bg), white (`logo_mark 2`, dark/navy bg) and black (`logo_mark 4`, mono) colourways, all transparent — so use white on navy and the red-on-dark legibility worry doesn't arise.
 
 ### Sibling repositories
 
-Sail Scoring is spread across several repos under the `sailscoring` org, each checked out as a sibling directory of this one (`../<repo>`). When a task touches one of these concerns, the source of truth lives in the named repo — not here:
+Sail Scoring is spread across several repos under the `sailscoring` org, conventionally checked out as sibling directories of this one (`../<repo>`). You only need the ones your task touches, and may not have any of them. When a task touches one of these concerns, the source of truth lives in the named repo — not here:
 
 | Repo | Local path | What it holds |
 |------|-----------|---------------|
@@ -57,7 +59,7 @@ Sail Scoring is spread across several repos under the `sailscoring` org, each ch
 | `sailscoring/irish-sailing-archive` | `../irish-sailing-archive` | **Irish Sailing event results** captured from Sailwave and ingested as-published (ADR-010) into the `irish-sailing` workspace. The smallest of the archive repos: Irish Sailing publishes into Sailwave's shared root folder rather than a folder of its own, so events are listed by hand in `sources/events.json` rather than discovered. |
 | `sailscoring/bray-archive` | `../bray-archive` | **Bray Sailing Club results**, 2021 onwards, ingested as-published (ADR-010) into the `bsc` workspace: HalSail from 2025 (read live from `halsail.com`), and Sail100 / Sailwave pages from the club's own website before that. Series are listed by hand in `sources/series.json`. |
 
-A few supporting repos are not public; `CLAUDE.local.md` (not committed) maps those.
+A few supporting repos are not public; nothing a contributor needs to build, test or run the app is in them.
 
 ## Issues Workflow
 
@@ -65,17 +67,11 @@ A few supporting repos are not public; `CLAUDE.local.md` (not committed) maps th
 |------|------|-------|---------|
 | Feature | In-scope, will almost certainly be built | `feature` | `gh issue create --label feature --title "..." --body "..."` |
 | Bug | Broken behaviour | `bug` | `gh issue create --label bug --title "..." --body "..."` |
-| Far-future idea | Speculative; requires infrastructure that doesn't exist yet | — | Add to `docs/design/horizon.md` directly; no issue needed |
+| Far-future idea | Speculative; requires infrastructure that doesn't exist yet | — | Propose an addition to `docs/design/horizon.md`; no issue needed |
 
 The `idea` GitHub label is deprecated — use `docs/design/horizon.md` instead.
 
-### Credit the person a report came from
-
-When a bug or feature request arrives with a name attached — "Neil spotted
-that…", "Pat asked for…" — that name goes in two places: the issue body says
-who reported it, and the person gets a row in `CONTRIBUTORS.md` (sorted by
-surname, with their club) if they aren't already listed. Feedback is the
-scarcest input this project has; crediting it is not optional bookkeeping.
+Setting a label needs triage permission on the repo; without it, leave out `--label` and the maintainer will label the issue. For a feature, open the issue and agree the approach before implementing it.
 
 ### Every commit that works on an issue must name it
 
@@ -89,7 +85,7 @@ same session — **the commit message says so**, as a trailer above
 
 Related-but-separate issues go in the body as prose (`Publishing the column is
 #422; the entry-list page is #423.`). Issue numbers belong in commit messages,
-never in code comments — see the memory note on self-contained comments.
+never in code comments, which should make sense on their own.
 
 This is consistently forgotten. Before `git commit`, ask whether an issue
 exists for what is being committed; if one does and the message doesn't name
@@ -102,7 +98,7 @@ it, the message is not finished.
 
 **`pnpm test:unit:db`, not `pnpm test:unit`.** The DB-backed tests — `tests/db/`, `tests/api/`, `tests/auth/`, `tests/postgres-repository.test.ts` — **skip silently** when `DATABASE_URL` is unset, so a green `pnpm test:unit` is no evidence at all about them: it reports them as skipped, in a count nobody reads. That has broken several pushes. `pnpm test:unit:db` starts the container and runs everything (roughly 80s against 60s), so there is no reason to run the narrower one. Treat it as the **priority check — run it even when the e2e suite is being skipped**: it is a fraction of e2e's time and it covers the persistence layer, which is exactly where a change to a stored shape goes wrong.
 
-The e2e suite runs with `retries: 2` (locally too — see `playwright.config.ts`), so a test that fails then passes on a retry is reported **flaky** and the run still exits 0. **A flaky-but-passed run is good enough to push.** For the pre-push run, use **`pnpm test:e2e:triage`** instead of `pnpm test:e2e`: it runs the suite, then files each flaky test as a `flake`-labelled GitHub issue (dedup'd; recurrences get a dated comment) so the flake is tracked rather than silently absorbed by the retry. A **hard failure** (fails all attempts) still exits non-zero and blocks the push.
+The e2e suite runs with `retries: 2` (locally too — see `playwright.config.ts`), so a test that fails then passes on a retry is reported **flaky** and the run still exits 0. **A flaky-but-passed run is good enough to push.** Run it with `pnpm test:e2e`, and mention any flaky test in the PR. (The maintainer uses `pnpm test:e2e:triage`, which also files flakes as GitHub issues; see *Maintainer Workflow*. Don't run it otherwise: it writes to the project's issue tracker.) A **hard failure** (fails all attempts) still exits non-zero and blocks the push.
 
 **Never fix a flake with `test.slow()`.** The suite runs on a single 60s test budget set in `playwright.config.ts`; there are no per-test markers and adding one is not a remedy. `actionTimeout` (20s) and `expect.timeout` (15s) already fail at the operation that hung, which is the failure you can actually act on — the test-level budget is only a backstop. Each filed flake issue states what the test used against what it was allowed; if that figure isn't near the cap, the test didn't run out of time and the budget is not the problem. An audit in July 2026 found eight tests carrying `test.slow()` while using 24–53% of their budget, which is what prompted removing them all.
 
@@ -131,7 +127,7 @@ The named scripts encode `DATABASE_URL`, `BETTER_AUTH_*`, and any other env wiri
 | `DATABASE_URL=… pnpm tsx scripts/provision-org.ts …`       | `pnpm provision-org:test …`                         |
 | `DATABASE_URL=… pnpm tsx scripts/user-stats.ts …`          | `pnpm user-stats:test …`                            |
 | `DATABASE_URL=… pnpm tsx scripts/change-email.ts …`        | `pnpm change-email:test …`                          |
-| `DATABASE_URL=$PROD_URL pnpm user-stats …`                 | `pnpm user-stats:prod …` (Bitwarden-fetched; operator runs it, needs a terminal) |
+| `DATABASE_URL=$PROD_URL pnpm user-stats …`                 | `pnpm user-stats:prod …` (maintainer only: secrets come from Bitwarden, and it needs a terminal) |
 | `pnpm tsc --noEmit; echo "exit=$?"`                        | `pnpm tsc --noEmit` (the bare exit code is enough)  |
 
 If a script lacks a feature you need (e.g. a missing subcommand on `provision-org`), **extend the script** rather than reaching for `psql -c`, `tsx -e`, or a throwaway `scripts/_*.ts`. Inline workarounds need an env prefix specifically because they don't go through a named script — the missing affordance is the actual bug.
@@ -144,8 +140,8 @@ When implementing any new user-facing feature, ensure the following are covered 
 - **On a phone** — every screen must be usable at phone width (390px), not only the ones used on race day; check new UI against *On a phone* in `docs/design/ux/conventions.md` (dialogs fit and scroll inside themselves, no sideways page scroll, form controls `text-base` on mobile, heights in `dvh`, nothing hover- or shortcut-only).
 - **Keyboard shortcut** — if the feature is a page-level action (add, import, export, etc.), add a `ShortcutSpec` via `useShortcuts` (`hooks/use-keyboard-shortcut.ts`) in the relevant page; the `?` help dialog renders from the shortcut registry automatically. Keys a page binds itself (element-level handlers, custom `useGlobalKeyDown` logic) contribute their dialog rows via `useShortcutHelp`. Document the shortcut in the relevant help chapter if it covers the area.
 - **Help documentation** — help is chaptered (`/help/<group>`, see `docs/design/user-docs.md`): if the feature introduces a workflow or concept a new scorer would need guidance on, add a section to its chapter page (`app/help/<group>/page.tsx`) **and** register it in the manifest (`app/help/sections.ts`) — the manifest drives the chapter TOC, the landing index, per-user gating, and old-anchor redirects. Gated features also list the section id in their `FEATURES.helpSectionIds`. Section ids are shareable URLs — never rename one.
-- **Feature inventory, screenshot, and marketing entry** — add a row for the feature to `docs/design/feature-inventory.md` (the source of truth feeding both the help docs and the marketing site's `/features` page), add a capture to `scripts/feature-shots.ts`, and add the sales-shaped entry to the marketing repo's `app/features/page.tsx` (cross-repo: `sailscoring/sailscoring.ie`). Help sections embed the shot via `HelpShot` where it teaches.
-  **Run the capture yourself, in the same session as the feature** — registering it in the rig is half the job, and a note saying the operator should run it later will be missed. One run writes both WebPs:
+- **Feature inventory, screenshot, and marketing entry** — add a row for the feature to `docs/design/feature-inventory.md` (the source of truth feeding both the help docs and the marketing site's `/features` page), add a capture to `scripts/feature-shots.ts`, and add the sales-shaped entry to the marketing repo's `app/features/page.tsx` (cross-repo: `sailscoring/sailscoring.ie`; a contributor can leave this entry to the maintainer by saying so in the PR). Help sections embed the shot via `HelpShot` where it teaches.
+  **Run the capture yourself, in the same session as the feature** — registering it in the rig is half the job, and a note saying someone should run it later will be missed. One run writes both WebPs, one for this repo and one for the marketing repo:
 
   ```
   pnpm db:up && pnpm db:migrate:test
@@ -153,24 +149,41 @@ When implementing any new user-facing feature, ensure the following are covered 
   pnpm feature-shots:local <slug>            # name the slug to capture just yours
   ```
 
-  Then **look at the PNG** it wrote to `screenshots/features/` before wiring it in — the brief is a guess until the image exists — embed the app-repo WebP (`public/help/shots/<slug>.webp`) in the help section, commit the marketing-repo WebP with the `/features` entry that references it, and kill the hand-started server before running e2e (it lacks the suite's rate-limit bypass).
+  Then **look at the PNG** it wrote to `screenshots/features/` before wiring it in — the brief is a guess until the image exists — embed the app-repo WebP (`public/help/shots/<slug>.webp`) in the help section, commit the marketing-repo WebP with the `/features` entry that references it (if you are making that entry), and kill the hand-started server before running e2e (it lacks the suite's rate-limit bypass).
 - **Unit tests** — if the feature includes pure logic (calculations, parsers, validators), add Vitest tests in `tests/`. E2e covers workflows; unit tests cover correctness of the underlying functions.
 - **E2E test** — add a Playwright test in `e2e/` covering the happy path. Console errors and page errors fail tests automatically (see `e2e/` setup).
 - **Series file format** — if the feature adds new persistent fields to any type in `lib/types.ts`, update the serialization in `lib/series-file.ts` and consider whether the format version needs bumping. Omitting this causes silent data loss on file round-trips.
 - **CSV import and public JSON export** — if the feature extends the shape of competitors, races, or any other data users import or export, check whether `app/series/[id]/competitors/page.tsx` (CSV import) and `lib/public-export.ts` (JSON export/import) need to carry the new field. These are easy to miss because they live outside `lib/types.ts` — but silently dropping a field on import or export is just as bad as silently dropping it on a file round-trip.
 - **Scoring fixtures** — if the feature changes or extends scoring logic in `lib/scoring.ts`, add one or more declarative YAML fixtures in `tests/fixtures/scoring/`. Fixtures are designed to be read and verified by human scorers, not just by the test runner. After adding fixtures, run `pnpm generate:fixtures` and commit the regenerated `.html` files alongside the `.yaml` files. See `tests/fixtures/scoring/README.md`.
-- **Privacy Policy and Terms** — if the feature changes what personal data is collected, how it's used, how long it's kept, who processes it (new sub-processor), or introduces pricing, billing, or new acceptable-use boundaries, update the corresponding page in the marketing site repo (`sailscoring/sailscoring.ie`: `app/legal/privacy/page.tsx`, `app/legal/terms/page.tsx`) and bump the "Last updated" date. Cross-repo: the legal pages live in the marketing site, not this repo.
+- **Privacy Policy and Terms** — if the feature changes what personal data is collected, how it's used, how long it's kept, who processes it (new sub-processor), or introduces pricing, billing, or new acceptable-use boundaries, update the corresponding page in the marketing site repo (`sailscoring/sailscoring.ie`: `app/legal/privacy/page.tsx`, `app/legal/terms/page.tsx`) and bump the "Last updated" date. Cross-repo: the legal pages live in the marketing site, not this repo. The wording is the maintainer's to approve, so a contributor describes the change in the PR rather than editing the pages.
 - **Feature-gate documentation** — if the feature registers a new key in `lib/features.ts` (#155 gating), add a row for it to the feature table in `docs/workspace-provisioning.md` (key, default on/off, and what it unlocks) so the operator can actually turn it on. This is consistently overlooked: a gated feature with no doc entry is invisible to whoever provisions workspaces.
 
 ## UX review
 
 The `ux-critic` subagent (`.claude/agents/ux-critic.md`) judges screenshots of a screen against `docs/design/ux/principles.md`, as one named user with one goal meets them. A read guard (`scripts/ux-critic-guard.sh`) lets it read only the packet, the principles and the glossary: an agent that knows how a screen was meant to work, or built it, praises it.
 
-- **When.** Only when Mark asks for a review: of a screen being redesigned, one he finds too busy, or two versions of one. Never on your own initiative during implementation.
+- **When.** Only when the person you are working with asks for a review: of a screen being redesigned, one that seems too busy, or two versions of one. Never on your own initiative during implementation.
 - **The packet** goes in `.ux-review/<name>/` (gitignored; delete it when done). A `task.md` names the user (from the principles' list), their goal, the route they take and the files, then numbered screenshots in the order the user meets them — from `scripts/feature-shots.ts` or the browser, at desktop width and at 390px. A comparison packet puts the two versions in `A/` and `B/`, labelled at random.
-- **Show Mark the `task.md` and the screenshot list before running the critic.** The critique is only as good as the task: a review of the Publishing tab whose task leaned on FTP paths, a feature with one user and on its way out, came back mostly about FTP.
-- **After the run**, relay the findings and recommendations. Whatever Mark wants kept becomes a GitHub issue; packets and critiques are not committed.
-- **The principles change as they're used.** When Mark disagrees with a finding or score, or names a problem the critic missed, offer a principles.md edit — a new principle, or a changed anchor or weight — that would have predicted his view, in its own commit recording the rationale. principles.md is the critic's rubric and nothing else: notes on running reviews belong here, since the critic reads that file.
+- **Show them the `task.md` and the screenshot list before running the critic.** The critique is only as good as the task: a review of the Publishing tab whose task leaned on FTP paths, a feature with one user and on its way out, came back mostly about FTP.
+- **After the run**, relay the findings and recommendations. Whatever they want kept becomes a GitHub issue; packets and critiques are not committed.
+- **The principles change as they're used.** When the person who asked disagrees with a finding or score, or names a problem the critic missed, offer a principles.md edit — a new principle, or a changed anchor or weight — that would have predicted their view, in its own commit recording the rationale. The rubric is shared, so the maintainer decides what goes into it. principles.md is the critic's rubric and nothing else: notes on running reviews belong here, since the critic reads that file.
+
+## Maintainer Workflow
+
+These apply only when working with the maintainer.
+
+- **Commits** go directly to `main`; no branch or PR is needed.
+- **Pre-push e2e run:** use `pnpm test:e2e:triage` instead of `pnpm test:e2e`. It runs the suite, then files each flaky test as a `flake`-labelled GitHub issue (dedup'd; recurrences get a dated comment) so the flake is tracked rather than silently absorbed by the retry.
+- **Cross-repo steps** in the Feature Checklist (the marketing entry, the legal pages) are part of the feature, not something to leave for later.
+- **Production** (`pnpm deploy:prod` and the `:prod` scripts) is the maintainer's to run.
+
+### Credit the person a report came from
+
+When a bug or feature request arrives with a name attached — "Neil spotted
+that…", "Pat asked for…" — that name goes in two places: the issue body says
+who reported it, and the person gets a row in `CONTRIBUTORS.md` (sorted by
+surname, with their club) if they aren't already listed. Feedback is the
+scarcest input this project has; crediting it is not optional bookkeeping.
 
 ## Contact Email
 
