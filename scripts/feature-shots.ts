@@ -2933,8 +2933,9 @@ function renderWorkbookGrid(
   const cell = (v: unknown): { text: string; right: boolean } => {
     if (v == null) return { text: '', right: false };
     if (v instanceof Date) {
-      // A time or duration comes back as a time on day zero (1899-12-30).
-      const secs = Math.round((v.getTime() - Date.UTC(1899, 11, 30)) / 1000);
+      // A time or duration comes back as a time on Excel's day zero, the
+      // "1900-01-00" Excel shows, which is 1899-12-31.
+      const secs = Math.round((v.getTime() - Date.UTC(1899, 11, 31)) / 1000);
       if (secs >= 0 && secs < 10 * 86_400) {
         const h = Math.floor(secs / 3600);
         const mm = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
