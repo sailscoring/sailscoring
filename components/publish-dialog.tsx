@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -46,7 +47,7 @@ import { PageNoteEditor } from '@/components/page-note-editor';
 import { useSubSeriesBySeries } from '@/hooks/use-sub-series';
 import { useSplitFleetState } from '@/hooks/use-split-fleets';
 import { useRacesBySeries } from '@/hooks/use-races';
-import { useUpdateSeriesNotes } from '@/hooks/use-series';
+import { settleSeriesSaves, useUpdateSeriesNotes } from '@/hooks/use-series';
 import { useConfirm } from '@/components/confirm-dialog';
 import { useFeatures } from '@/components/features-provider';
 import { FtpSettingsPane } from '@/components/ftp-settings-pane';
@@ -169,6 +170,7 @@ interface SuppressedRow {
  * ("tuesday-puppeteers-hph") when several series share one slug.
  */
 export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored = [] }: PublishDialogProps) {
+  const queryClient = useQueryClient();
   const updateNotes = useUpdateSeriesNotes();
   const confirm = useConfirm();
   const { has } = useFeatures();
@@ -828,6 +830,9 @@ export function PublishDialog({ series, fleets, open, onClose, canFtp, unscored 
           }
         }
       }
+      // The server builds the pages from the saved series, so a note or a
+      // setting still being saved has to land first.
+      await settleSeriesSaves(queryClient);
       const result = await publishSeries(series.id, {
         ...(isPublished
           ? {}

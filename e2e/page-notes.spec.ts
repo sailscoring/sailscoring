@@ -114,7 +114,12 @@ test('the publish dialog writes a note on the page whose row it is on', async ({
   await expect(dialog.getByTestId('page-note-editor')).toBeHidden();
   await expect(dialog.getByText('Corrected 16:40.')).toBeVisible();
 
-  // And this page's own, from its row.
+  // And this page's own, from its row. Its save is held up, so Publish is
+  // pressed while it is still under way: the note must go out all the same.
+  await page.route('**/api/v1/series/*/notes', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.continue();
+  });
   await dialog.getByTestId('page-note-button-@default').click();
   await dialog.getByTestId('page-note-text').fill('Sailed in fog.');
   await dialog.getByRole('button', { name: 'Save' }).click();

@@ -263,6 +263,35 @@ export function useUpdateSeriesNotes() {
   });
 }
 
+/**
+ * Wait for the series saves still under way — notes, settings, anything in
+ * the `series` scope — and throw if one of them fails.
+ *
+ * For an action that has the server read the series row, such as publishing:
+ * the forms close as soon as a save is asked for, not once it has landed, so
+ * without this a note saved a moment before pressing Publish could be left
+ * off the published page.
+ */
+export async function settleSeriesSaves(qc: QueryClient): Promise<void> {
+  const cache = qc.getMutationCache();
+  const saves = cache.findAll({
+    predicate: (m) => m.options.scope?.id === 'series' && m.state.status === 'pending',
+  });
+  const settled = () => saves.every((m) => m.state.status !== 'pending');
+  if (!settled()) {
+    await new Promise<void>((resolve) => {
+      const unsubscribe = cache.subscribe(() => {
+        if (!settled()) return;
+        unsubscribe();
+        resolve();
+      });
+    });
+  }
+  if (saves.some((m) => m.state.status === 'error')) {
+    throw new Error('A change you made to this series could not be saved. Check it, then try again.');
+  }
+}
+
 export function useDeleteSeriesCascade() {
   const qc = useQueryClient();
   return useMutation({

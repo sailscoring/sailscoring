@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MutationObserver, QueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '@/hooks/query-keys';
-import { updateSeriesMutationOptions } from '@/hooks/use-series';
+import { settleSeriesSaves, updateSeriesMutationOptions } from '@/hooks/use-series';
 import { ConflictApiError } from '@/lib/api-client';
 import type { SaveOpts, SeriesRepository } from '@/lib/repository';
 import type { Series } from '@/lib/types';
@@ -281,5 +281,54 @@ describe('useUpdateSeries under concurrent child writes', () => {
         patch: { enabledCompetitorFields: ['alternativeSailNumbers'] },
       }),
     ).rejects.toBeInstanceOf(ConflictApiError);
+  });
+});
+
+/**
+ * 4. Publishing while a save is still under way. A note saved a moment before
+ *    pressing Publish was left off the published page: the server read the
+ *    series row before the note had landed on it.
+ */
+describe('settleSeriesSaves', () => {
+  /** A save of one field that lands, or fails, when told to. */
+  function heldSave(scope: string, onSaved: () => void = () => {}) {
+    let finish!: (error?: Error) => void;
+    const held = new Promise<void>((resolve, reject) => {
+      finish = (error) => (error ? reject(error) : resolve());
+    });
+    const observer = new MutationObserver(qc, {
+      mutationFn: () => held.then(onSaved),
+      scope: { id: scope },
+    });
+    observer.mutate().catch(() => {});
+    return finish;
+  }
+
+  test('waits for the save running and the one queued behind it', async () => {
+    const order: string[] = [];
+    const first = heldSave('series', () => order.push('first'));
+    const second = heldSave('series', () => order.push('second'));
+    const settled = settleSeriesSaves(qc).then(() => order.push('settled'));
+
+    first();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual(['first']);
+    second();
+    await settled;
+    expect(order).toEqual(['first', 'second', 'settled']);
+  });
+
+  test('a save that fails while waited for stops the caller', async () => {
+    const finish = heldSave('series');
+    const settled = settleSeriesSaves(qc);
+    finish(new Error('offline'));
+    await expect(settled).rejects.toThrow('could not be saved');
+  });
+
+  test('nothing to wait for: an earlier failure and other kinds of save do not hold it', async () => {
+    heldSave('series')(new Error('offline'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    heldSave('fleets');
+    await settleSeriesSaves(qc);
   });
 });
