@@ -60,6 +60,9 @@ Only what holds for other screens goes in. A decision about this one goes on
 the issue. Each edit is a commit of its own that says why, and the maintainer
 decides what goes in. Nothing about running reviews belongs in that file.
 
+The questions still open about our own taste, and the past redesigns worth
+learning from, are in `docs/notes/ux-principles/`.
+
 ## What we have learned about running one
 
 - A scenario's details steer the critique. One that mentioned a feature almost
