@@ -155,7 +155,6 @@ to `/series/[id]/races`.
 (e.g. `hyc/autumn-league-2026`). The prefix defaults to a slugified version of
 the series name and is locked after the first verified publish. The email
 address used for UUID verification is an app-level setting, not per-series.
-See `flows/publish-results.md` for the full configuration and UX details.
 
 ---
 

@@ -15,7 +15,7 @@ the "Out of scope" table below are decision-time records; read
 `lib/results-renderer.ts` and `lib/results-export.ts` for current truth.
 
 **Related:** [Sailwave HTML template analysis](../notes/sailwave/html-template.md),
-[Publish Results flow](ux/flows/publish-results.md) (itself superseded)
+[publishing scenarios](ux/flows/publish-results.md)
 
 ---
 

@@ -1,444 +1,267 @@
-# Publish Results Flow
+# Publishing scenarios
 
-Detailed user flow for S-08: Series Standings — publishing results to bilge,
-the MVP results-publishing service.
+What scorers come to publishing to do. The Publishing tab and the Publish
+dialog (#786) are reviewed against these scenarios, and a change made for
+one of them is checked against the others.
 
-> **Superseded.** This entire flow — bilge, the UUID/email-verification
-> protocol, and the IndexedDB-stored publishing state — was replaced by
-> in-app publishing (ADR-008 Phase 9, #152) to `/p/{workspace}/...`
-> URLs and the ADR-011 publication tree, and bilge was decommissioned.
-> Kept as a historical record; nothing below describes the current app.
+Each scenario is one real job, with one goal. A rarely used feature appears
+only in a scenario that is about it, because a review follows whatever its
+goal mentions.
 
----
+**The text under a scenario's heading is given to the `ux-critic` word for
+word** (`scripts/ux-packets.ts` copies it into the packet's `task.md`). So it
+says what the scorer wants and never how the app does it: no names of the
+app's features or controls beyond the screen the scorer starts on. Notes for
+us go under *Setting up and checking*, which the critic doesn't see.
 
-## Overview
-
-After entering finishes and reviewing standings, the scorer publishes results
-so that sailors and club officials can view them at a public URL. Publishing
-posts scored HTML pages to [bilge](https://github.com/sailscoring/bilge), a
-dedicated serverless service described in
-[ADR-004](../decisions/004-results-publishing.md).
-
-**Design principles:**
-
-1. **One click for return publishers.** After the first publish establishes a
-   UUID and verifies an email address, subsequent publishes are a single button
-   press. No re-configuration, no re-verification.
-2. **All pages at once.** A dual-scored series should not require the scorer to
-   publish each fleet or scoring system separately. One button uploads everything.
-3. **The listing URL is the shareable link.** The scorer shares a single bilge
-   listing URL with sailors — not a list of page URLs they must track manually.
-4. **The prefix lives in Settings; email lives in the app.** The scorer sets
-   the publishing prefix once in S-01 (Series Settings). Their email address is
-   an app-level setting — not specific to any series. The Standings screen is
-   for reviewing results and triggering publication, not for configuring where
-   they go.
-5. **Clearly temporary.** The in-app publishing UI must not obscure the
-   throwaway nature of bilge. A small note linking to bilge's retirement
-   timeline is appropriate.
+The users are the ones [the principles](../principles.md) name. The same
+text works as the task to give a real scorer, watching without helping.
 
 ---
 
-## Series Publishing Configuration
+## Race day
 
-The scorer configures publishing once per series in **S-01: Series Settings**,
-in a **Publishing card** alongside the existing Basics, Competitors, Fleets,
-Scoring, and Discards cards.
+### 1. Publish tonight's results
 
-### Fields
+**User:** the scorer under time pressure, in the clubhouse after a Tuesday
+evening race.
 
-| Field | Notes |
-|-------|-------|
-| **Prefix** | The slug namespace for this series (e.g. `hyc/autumn-league-2026`). Defaults to a slugified version of the series name. **Locked after the first verified publish.** Changing the prefix after publishing would produce new slugs and orphan the old pages, so locking is the right trade-off. |
+**Situation:** the series has been running for five weeks and its results
+have been published after each race. Three classes sailed tonight, each
+scored on two handicaps. The scorer has just entered the last finish of
+Race 6. Competitors are coming ashore and looking for the results on their
+phones.
 
-### Email address
+**Goal:** get tonight's results in front of the competitors, and be sure
+they are out.
 
-The email address used for UUID verification is an **app-level setting**, not
-a per-series field. The scorer sets it once (in an app settings screen outside
-any series); it is used as the verification address whenever a new UUID is
-first uploaded to bilge.
+**Starts on:** the finish sheet for Race 6.
 
-The email is:
+### 2. Correct one class and send the link
 
-- **Not stored in any series record** — not in IndexedDB series data
-- **Not included in the series JSON export** — the export carries the UUID but
-  not the email that verified it
-- **Only sent to bilge on the first upload for a new UUID.** Once the UUID is
-  verified, bilge identifies subsequent uploads by UUID alone. The email field
-  is omitted from all return publishes.
+**User:** the scorer under time pressure, half an hour after the results
+went out.
 
-The implication: a scorer who exports a series and imports it on another device
-can re-publish immediately using the UUID — they do not need to re-enter their
-email or re-verify, because the UUID is already known to bilge as verified.
+**Situation:** a Class 1 boat was recorded with the wrong finish time. The
+scorer has just corrected it. Nothing else has changed.
 
-### UUID
+**Goal:** put the corrected Class 1 results out, and send their address to
+the boat's owner.
 
-The UUID is the publisher credential the app presents to bilge. bilge has no
-concept of a series — it only knows that a given UUID is either unverified,
-pending, or verified, and which slugs that UUID owns. One UUID covers all page
-slugs for the series. It is:
+**Starts on:** the finish sheet for the race that was corrected.
 
-- Generated automatically on the first publish attempt
-- Never shown to the scorer in normal operation
-- Stored in IndexedDB alongside the series data
-- Included in the JSON export/import so it survives device transfers
+### 3. Publish while one race can't be scored
 
-### Publishing status (per series)
+**User:** the scorer under time pressure, twenty minutes before the
+prize-giving.
 
-| Status | Meaning |
-|--------|---------|
-| `unpublished` | No publish attempt has been made. UUID does not yet exist. |
-| `pending` | First publish sent; verification email dispatched; scorer has not yet clicked the verification link. |
-| `verified` | UUID is verified with bilge. All subsequent publishes go live immediately. |
+**Situation:** one class's last race can't be scored until the race officer
+sends the course it sailed. Every other class is complete.
 
-### Stored data shape
+**Goal:** get the complete results out now, without anyone taking the
+unfinished class's results as final.
 
-The publishing state is stored in IndexedDB on the series record:
+**Starts on:** the standings.
 
-```json
-{
-  "publishing": {
-    "service": "https://bilge.vercel.app",
-    "uuid": "550e8400-e29b-41d4-a716-446655440000",
-    "status": "verified",
-    "prefix": "hyc/autumn-league-2026",
-    "pages": [
-      {
-        "slug": "hyc/autumn-league-2026/junior",
-        "url":  "https://bilge.vercel.app/r/hyc/autumn-league-2026/junior"
-      },
-      {
-        "slug": "hyc/autumn-league-2026/class-2-irc",
-        "url":  "https://bilge.vercel.app/r/hyc/autumn-league-2026/class-2-irc"
-      },
-      {
-        "slug": "hyc/autumn-league-2026/class-2-nhc",
-        "url":  "https://bilge.vercel.app/r/hyc/autumn-league-2026/class-2-nhc"
-      }
-    ]
-  }
-}
-```
+### 4. Say that a protest is pending
 
-The `service` field is stored so a future migration tool can identify bilge
-uploads and move them to the full-stack system (see ADR-004 §Retirement).
+**User:** a new volunteer covering for the regular scorer.
 
-### Publishing card (S-01, collapsed states)
+**Situation:** the results are out. The protest committee will hear a
+Class 2 protest tomorrow, and the race officer has asked for the results to
+say so.
 
-**Before any configuration:**
+**Goal:** have the published Class 2 results tell readers that a protest is
+pending.
 
-```
-┌─ Publishing ──────────────────────────────────────────────────────────┐
-│  Not configured                                     [Set up ▸]        │
-└───────────────────────────────────────────────────────────────────────┘
-```
+**Starts on:** the standings.
 
-**Configured, not yet published:**
+### 5. One correction, on a phone
 
-```
-┌─ Publishing ──────────────────────────────────────────────────────────┐
-│  hyc/autumn-league-2026                             [Edit ▸]          │
-└───────────────────────────────────────────────────────────────────────┘
-```
+**User:** the scorer who normally works at a laptop, now away from it with
+only a phone.
 
-**Pending verification:**
+**Situation:** a competitor has rung to say their name is misspelt in the
+published results.
 
-```
-┌─ Publishing ──────────────────────────────────────────────────────────┐
-│  Awaiting email verification · hyc/autumn-league-2026   [Edit ▸]      │
-└───────────────────────────────────────────────────────────────────────┘
-```
+**Goal:** correct the name, and have the published results show it.
 
-**Verified:**
+**Starts on:** the competitor list, on a phone.
 
-```
-┌─ Publishing ──────────────────────────────────────────────────────────┐
-│  hyc/autumn-league-2026 · Prefix locked after first publish           │
-└───────────────────────────────────────────────────────────────────────┘
-```
+### 6. Are the published results up to date?
 
-### Publishing card (S-01, expanded)
+**User:** a new volunteer taking over from the regular scorer.
 
-```
-┌─ Publishing ──────────────────────────────────────────────────────────┐
-│  Prefix   [ hyc/autumn-league-2026____________________ ]              │
-│           ↑ auto-filled from series name; editable                    │
-│                                                                        │
-│  Verification emails go to your publishing address in app settings.   │
-│                                                                        │
-│  Results are published via bilge, a temporary service.                 │
-│  bilge will be retired when Sail Scoring ships its full-stack version. │
-│                                                                [Done]  │
-└───────────────────────────────────────────────────────────────────────┘
-```
+**Situation:** the regular scorer made some changes on Sunday, and can't be
+reached. The volunteer doesn't know whether they were published.
+
+**Goal:** find out whether what competitors are reading matches the scores
+in the app and, if it doesn't, which results are behind.
+
+**Starts on:** the standings.
 
 ---
 
-## Slug Derivation
+## Setting up
 
-Published pages are one per fleet per scoring system:
+### 7. First publish, one fleet
 
-| Fleet | Scoring systems | Slug |
-|-------|----------------|------|
-| Junior | Scratch | `{prefix}/junior` |
-| Class 2 | IRC + NHC | `{prefix}/class-2-irc` and `{prefix}/class-2-nhc` |
-| Puppeteer 22 | Scratch + NHC | `{prefix}/puppeteer-22` and `{prefix}/puppeteer-22-nhc` |
+**User:** a new volunteer running a small one-design series. They have
+never published from Sail Scoring before.
 
-**Single-system fleets:** slug is `{prefix}/{fleet-slug}`.
+**Situation:** the first races are scored, and the standings look right.
 
-**Dual-scored fleets:** slugs are `{prefix}/{fleet-slug}-{scoring-system-slug}`
-for each system.
+**Goal:** put the results online, and get a link to send to the class's
+message group.
 
-The `{fleet-slug}` is the slugified fleet name. The `{scoring-system-slug}` is
-`irc`, `nhc`, or `py` as appropriate. The scratch system has no suffix — it is
-the default for a one-design fleet.
+**Starts on:** the standings.
 
-`slugify`: lowercase, replace runs of non-alphanumeric characters with a single
-hyphen, strip leading/trailing hyphens.
+### 8. First publish, six sets of results
 
-Slugs are derived automatically and are not editable by the scorer. The prefix
-is the only user-controlled part of the URL.
+**User:** the scorer at a laptop, a few days before the second race of a
+club league.
 
----
+**Situation:** the club runs several series a year and publishes them all.
+This league has three classes, each scored on two handicaps. Its first race
+is scored, and nothing from it has been published.
 
-## The Publish Button (S-08)
+**Goal:** publish the league where the club's members will look for it,
+alongside the season's other results, at addresses that won't need to
+change.
 
-The **Publish results** button appears in the header of the Standings screen.
-Its state reflects the series publishing status:
+**Starts on:** the standings.
 
-| Status | Button label | Button state |
-|--------|-------------|-------------|
-| No prefix configured (or no app-level email set) | Publish results | Disabled; tooltip: "Configure publishing in Settings first" |
-| Configured, unpublished | Publish results | Active |
-| Publishing in progress | Publishing… (N of M) | Disabled (in-progress) |
-| Pending verification | Awaiting verification | Active (allows retry — see §Flow: Pending) |
-| Verified, previously published | Publish results | Active |
+### 9. One page with every class on it
 
-After a successful publish (all pages uploaded), the Standings screen shows:
+**User:** the scorer at a laptop, somewhere quiet, the day after a race.
 
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│  Results published                                                     │
-│                                                                        │
-│  Listing: bilge.vercel.app/l/hyc/autumn-league-2026/     [Copy link]  │
-│                                                                        │
-│  Individual pages:                                                     │
-│  · Junior          bilge.vercel.app/r/…/junior           [Copy]       │
-│  · Class 2 IRC     bilge.vercel.app/r/…/class-2-irc      [Copy]       │
-│  · Class 2 NHC     bilge.vercel.app/r/…/class-2-nhc      [Copy]       │
-│                                                     [Publish again ▸]  │
-└───────────────────────────────────────────────────────────────────────┘
-```
+**Situation:** the series' results are published, with a separate page for
+each class on each of its two handicaps. The sailing secretary has asked
+for one more page, with the IRC standings of all three classes together, to
+put up on the clubhouse screen. The separate pages are to stay as they are.
 
-The **listing URL** (`/l/{prefix}/`) is the primary link to share. It lists all
-verified pages under the prefix — no index page needed from the app. Individual
-page links are available for scorers who want to link directly to a specific fleet.
+**Goal:** publish that page.
 
----
+**Starts on:** the standings.
 
-## Flow: First Publish
+### 10. Publish the entries before racing
 
-The scorer navigates to S-08 (Standings). Publishing is configured in Settings
-but no publish has happened yet (`status: unpublished`).
+**User:** the scorer at a laptop, the week before a regatta.
 
-### Step 1 — Click "Publish results"
+**Situation:** the entries are in and the races are planned. No race has
+been sailed.
 
-The app checks for a UUID. Finding none, it generates one (UUID v4) and stores
-it in the series record.
+**Goal:** let competitors check their own entry and see when they race.
 
-### Step 2 — Generate HTML pages
+**Starts on:** the competitor list.
 
-For each fleet × scoring system combination, the app generates a full HTML
-page containing:
+### 11. Change what the results show
 
-- Series standings table for that fleet/scoring system
-- Individual race results below the standings
-- Series name, fleet name, scoring system label, generated timestamp
+**User:** the scorer at a laptop, early in a series.
 
-All pages are generated in memory before any upload begins. If page generation
-fails (e.g. no results yet for a fleet), that page is skipped with a warning.
+**Situation:** the results are published. The committee wants readers to
+see how the ratings were worked out, and wants the sponsor on every page.
 
-### Step 3 — Upload pages sequentially
+**Goal:** make both changes, and check them before competitors see them.
 
-The app uploads each page to bilge in sequence (not parallel — simpler error
-handling, clearer progress):
-
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│  Publishing results…                                                   │
-│                                                                        │
-│  ✓  Junior               (1 of 3)                                      │
-│  ⟳  Class 2 IRC          (2 of 3)                                      │
-│  ○  Class 2 NHC          (3 of 3)                                      │
-└───────────────────────────────────────────────────────────────────────┘
-```
-
-Each upload POSTs to bilge `/upload` per ADR-004. The `email` field (from app
-settings) is included only on the first upload for this UUID — bilge requires
-it then, and ignores or rejects it once the UUID is already known.
-
-### Step 4 — Handle responses
-
-| Response | Handling |
-|----------|---------|
-| `202 pending` | Expected for first publish. Set `status: pending` on the series. Mark this page as pending. Continue uploading remaining pages. |
-| `200 published` | Not expected on first publish (UUID was just generated). Store the URL anyway. |
-| `409 slug_conflict` | Mark this page failed. Show error: "Slug already claimed — contact the operator." Continue other pages. |
-| `413 too_large` | Mark this page failed. Show error: "Page too large (> 512 KB)." |
-| `401 unauthorized` | Abort all uploads. Show: "Publishing configuration error — check app settings." (API key problem; not user-fixable.) |
-| Network error | Retry once automatically. If still failing, mark page failed and continue. |
-
-### Step 5 — After all uploads complete
-
-If all pages returned `202 pending`:
-
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│  Check your email                                                      │
-│                                                                        │
-│  A verification link has been sent to scorer@example.com              │
-│  (your publishing address in app settings).                            │
-│  Click the link to publish your results. The link expires in          │
-│  10 minutes.                                                           │
-│                                                                        │
-│  Once verified, your results will appear at:                           │
-│  bilge.vercel.app/l/hyc/autumn-league-2026/                           │
-│                                                              [Done]   │
-└───────────────────────────────────────────────────────────────────────┘
-```
-
-If any pages failed, a summary lists the failures below the success count.
-The scorer can retry individual pages by clicking "Publish results" again
-(the UUID is now set; only failed pages are retried on the next attempt).
+**Starts on:** the standings.
 
 ---
 
-## Flow: Return Publish (Verified UUID)
+## Putting things right
 
-The scorer has previously published and clicked the verification link. The
-series `status` is `verified`.
+### 12. The address is wrong
 
-### The happy path
+**User:** the scorer at a laptop.
 
-1. Scorer opens S-08 (Standings).
-2. Clicks **Publish results**.
-3. The app generates HTML pages.
-4. Uploads sequentially. All pages return `200 published`.
-5. Shows the URL panel (listing link + individual links).
+**Situation:** the series was published with a mistake in its address, and
+the link has already gone out to competitors.
 
-No email, no waiting. One click from standings to live results.
+**Goal:** correct the address without leaving anyone with a link that
+doesn't work.
 
-### Partial failures
+**Starts on:** the standings.
 
-If any page returns an error:
+### 13. A page is up that shouldn't be
 
-- Successful pages are shown with their URLs.
-- Failed pages are listed with their error.
-- A **Retry failed** button re-uploads only the failed pages.
+**User:** the scorer under time pressure.
 
----
+**Situation:** one class withdrew from the series after its results were
+published. The organisers want that class's results off the site now. The
+other classes' results must stay.
 
-## Flow: Pending State
+**Goal:** remove that class's published results, and nothing else.
 
-The scorer published for the first time but has not yet clicked the
-verification link — or the 10-minute window expired.
-
-### Returning scorer (verification still valid)
-
-The series `status` is `pending`. On S-08, the Publish button shows
-**Awaiting verification** and the banner reads:
-
-```
-┌───────────────────────────────────────────────────────────────────────┐
-│  Awaiting email verification                                           │
-│                                                                        │
-│  Check your publishing email (scorer@example.com) for a              │
-│  verification link. The link expires 10 minutes after your last       │
-│  publish attempt.                                                      │
-│                                                                        │
-│     [Resend / publish again]                                           │
-└───────────────────────────────────────────────────────────────────────┘
-```
-
-**Resend / publish again** re-uploads all pages with the same UUID. bilge
-will:
-- See the UUID as already known (pending)
-- Dispatch a fresh verification email
-- Reset the 10-minute expiry
-
-The button label deliberately covers both intents — the scorer may be
-clicking because they want to resend the email, or because they want to
-pick up results from a race entered since the first publish.
-
-### Returning scorer (verification window expired)
-
-Bilge deletes the pending upload after 10 minutes. The pages are not live.
-However, **the UUID is not invalidated** — it remains pending in bilge and
-the verification email can be resent by re-uploading.
-
-The app cannot distinguish "pending, window still open" from "pending, window
-closed" — it has no way to query bilge's internal state. This is acceptable:
-the **Resend / publish again** button works in both cases, and the scorer will
-find out whether their results are live by visiting the listing URL after
-verifying.
-
-### After clicking the verification link
-
-bilge marks the UUID as verified and makes all pending pages live. The scorer
-does not need to return to the app — results are already published. When they
-next open the app and navigate to S-08, the status will still show `pending`
-because the app has no push mechanism from bilge.
-
-The `pending → verified` transition in the app occurs on the **next publish
-attempt**: bilge returns `200 published` (not `202 pending`), and the app
-updates `status` to `verified`.
+**Starts on:** the standings.
 
 ---
 
-## HTML Page Structure
+## Larger events
 
-Each published page covers one fleet and one scoring system. It contains:
+### 14. Final results and prizes
 
-### Header
+**User:** the scorer under time pressure, with the prize-giving about to
+start.
 
-- Series name (e.g. "HYC Autumn League 2026")
-- Fleet name (e.g. "Class 2")
-- Scoring system (e.g. "IRC" — omitted for single-system fleets)
-- "Published by Sail Scoring" with a link to the app
-- Generated timestamp
+**Situation:** the last race is scored and the protest time limit has
+passed. The prizes are set up.
 
-### Series Standings Table
+**Goal:** publish the results as final, with the prize winners.
 
-Columns: Rank · Sail No. · Helm · Boat · Points per race (R1, R2, … Rn)
-· Total · Discards · Net.
+**Starts on:** the standings.
 
-Discarded race scores are shown struck through in the per-race columns.
-Result codes (DNS, DNF, DSQ, etc.) are shown in place of numeric points.
+### 15. A championship evening
 
-### Race Results (per race)
+**User:** the scorer under time pressure, on the third evening of a
+championship sailed in split fleets.
 
-Below the standings, one results block per race:
+**Situation:** the day's races are scored, and tomorrow's fleets have just
+been assigned.
 
-- Race number and date
-- Ranked list: Place · Sail No. · Helm · Corrected time (if handicap) · Points
+**Goal:** publish today's results, and tell competitors which fleet they
+sail in tomorrow.
 
-Non-finishers (DNS, DNF, etc.) listed at the foot of each race block.
+**Starts on:** the split-fleet assignments.
 
-### Footer
+### 16. A club league with everything in use
 
-- "Results subject to protest and appeal" (standard sailing results caveat)
-- bilge retirement note: "Published via bilge — a temporary service"
+**User:** the scorer at a laptop.
+
+**Situation:** the league is scored in several blocks as well as overall,
+has a page that combines classes, carries a note about a protest, and also
+goes to the club's own website. It has been published for weeks.
+
+**Goal:** check over everything the series publishes, and where, before
+handing it to another scorer.
+
+**Starts on:** the standings.
 
 ---
 
-## Out of Scope for MVP
+## Setting up and checking
 
-| Feature | Reason deferred |
-|---------|----------------|
-| Selective publish (choose which fleets to publish) | Adds complexity; publish-all is simpler and covers all known use cases |
-| Unpublish / delete a page | bilge has no delete endpoint; requires direct Vercel Blob access by operator |
-| Custom page templates / styling | One standard template is enough for MVP validation |
-| Slug editing | Prefix is the scorer-controlled part; per-page slugs are derived automatically |
-| Push notification when verification completes | Requires a push mechanism bilge does not have |
-| Division-filtered sub-pages | Could publish division standings separately; deferred — no clear demand yet |
-| Password-protected results | No authentication model in bilge MVP |
+`pnpm ux-packets <number>…` sets a scenario up against a local server,
+walks through it at desktop and phone width, and writes the packet to
+`.ux-review/`. The script's header says how to run it. Scenarios 1, 7 and 9
+are captured so far, and are the first to be reviewed.
+
+| Scenarios | What the series needs |
+|---|---|
+| 1, 2, 5, 6, 9, 11, 12, 13 | The sample Tuesday league: six fleets, published. In 1, Race 6 is entered after the last publish. 9 needs `combined-pages`. |
+| 3 | The sample ORC series, with a race waiting for its course |
+| 4 | The Tuesday league, with `page-notes` |
+| 7 | The sample regatta cut down to one fleet, unpublished |
+| 8 | The Tuesday league with only Race 1 sailed, beside another published series |
+| 10 | The sample regatta before racing, with `entry-list` and `schedule-page` |
+| 14 | The Tuesday league, with `prizes` and `results-status` |
+| 15 | The sample championship, with `split-fleets` |
+| 16 | The sample club league, with `combined-pages`, `page-notes` and `ftp-upload`. The only scenario with website paths, which few clubs use. |
+
+Failures are a checklist rather than scenarios, since what matters is that
+the message is there and right:
+
+- two pages, or two series, wanting the same address
+- an upload to the club's website that fails
+- a publish refused because the series changed underneath it
+- someone who can look at a series but not publish it
+- an archived series, and one whose results are final
