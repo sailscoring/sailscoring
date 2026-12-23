@@ -174,6 +174,28 @@ describe.skipIf(skip)('publish handler — page states', () => {
     expect(overall.url?.endsWith('/overall')).toBe(true);
   });
 
+  test('a page left unticked is reported left out, and one added since is not', async () => {
+    const leftOut = async () =>
+      (await getPageStates(ctx, seriesId)).filter((p) => p.leftOut).map((p) => p.fleetName);
+    // Overall was defined after the last publish.
+    expect(await leftOut()).toEqual([]);
+    await publishSeries(ctx, seriesId, { fleets: ['Cruisers', 'Whitesails'] });
+    expect(await leftOut()).toEqual(['Overall']);
+    // Left out for good, not only by the last publish…
+    await publishSeries(ctx, seriesId, { fleets: ['Cruisers'] });
+    expect(await leftOut()).toEqual(['Overall']);
+    // …until it is published.
+    await publishSeries(ctx, seriesId, { fleets: ['Overall'] });
+    expect(await leftOut()).toEqual([]);
+    // Unpublishing one page leaves it out.
+    await retractPage(ctx, seriesId, 'overall');
+    expect(await leftOut()).toEqual(['Overall']);
+
+    // A publication from before this was recorded offers no page as new.
+    await savePublished({ ...(await getPublishedBySeries(seriesId))!, leftOut: null });
+    expect(await leftOut()).toEqual(['Overall']);
+  });
+
   test('a deleted extra page is left over until it is taken down', async () => {
     await publishSeries(ctx, seriesId, {});
     expect((await stateOf()).Overall).toBe('up-to-date');

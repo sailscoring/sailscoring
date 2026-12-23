@@ -45,6 +45,7 @@ import { publishedPageKey } from '@/lib/public-api/published-view';
 import { deletePublishedView, writePublishedView } from '@/lib/public-api/store';
 import type {
   Fleet,
+  LeftOutPage,
   PublicationStatus,
   PublishResult,
   PublishedListItem,
@@ -161,6 +162,13 @@ export interface PublishOptions {
  *  publishes one page per block per fleet; a blockless one per fleet. */
 function pageKey(p: { fleetName: string; subSeriesName?: string }): string {
   return `${p.subSeriesName ?? ''}\u0000${p.fleetName}`;
+}
+
+function leftOutPage(p: LeftOutPage): LeftOutPage {
+  return {
+    fleetName: p.fleetName,
+    ...(p.subSeriesName ? { subSeriesName: p.subSeriesName } : {}),
+  };
 }
 
 /** Where a publish lands, resolved before anything is built: the series, its
@@ -732,6 +740,18 @@ export async function publishSeries(
     ...carried.map((p) => p.blobUrl),
   ]);
 
+  // The built pages this publish leaves off, so that a page added later can
+  // be told from one the scorer unticked. One left out before that builds
+  // nothing just now stays recorded. A rebuild ticks nothing of its own.
+  const builtKeys = new Set(allFiles.map(pageKey));
+  const liveKeys = new Set([...toBuild, ...carried].map(pageKey));
+  const leftOut: LeftOutPage[] | null = opts.rebuildOnly
+    ? (existing!.leftOut ?? null)
+    : [
+        ...allFiles.map(leftOutPage),
+        ...(existing?.leftOut ?? []).filter((p) => !builtKeys.has(pageKey(p))),
+      ].filter((p) => !liveKeys.has(pageKey(p)));
+
   // Blobs the previous publication held that we're about to replace; deleted
   // after the row points at the new (content-addressed) objects. Carried pages
   // keep their blob, so only the rebuilt fleets' old blobs are superseded —
@@ -741,6 +761,9 @@ export async function publishSeries(
     // Unchanged on Sail Scoring, but the club's site still gets the pages:
     // publishing again is how a scorer retries an upload that failed.
     if (existing.contentHash === hash) {
+      if (JSON.stringify(leftOut) !== JSON.stringify(existing.leftOut ?? null)) {
+        await savePublished({ ...existing, leftOut });
+      }
       return withFtp(toResult(workspace.workspaceSlug, existing), existing.pages);
     }
     // Superseded = the pages being rebuilt this round; a page that carries
@@ -846,6 +869,7 @@ export async function publishSeries(
     summary: build.summary ?? null,
     // Written just below, before the row.
     apiView: true,
+    leftOut,
   };
 
   // The published results API's view of the publication (ADR-015) follows
@@ -1093,6 +1117,9 @@ export async function getPageStates(
       url: page ? `${base}/${page.subPath}` : existing ? `${base}/${plan.subPathFor(file)}` : null,
       state,
       held: held(file),
+      // A publication from before left-out pages were recorded can't say
+      // which of its missing pages are new, so none is offered as new.
+      ...(!page && existing && (existing.leftOut?.some((p) => pageKey(p) === key) ?? true) ? { leftOut: true } : {}),
     });
   }
   const retracting = new Set(plan.retracted.map(pageKey));
@@ -1257,6 +1284,10 @@ export async function retractPage(
     // The content hash is invalidated, and deliberately not by recomputing it
     // over what remains. Publishing this page again can land on exactly the
     // hash the publication carried before the retraction — the same pages
+    // Unpublishing a page is as much leaving it out as unticking it, so
+    // nothing offers to publish it again unasked. Recorded only where the
+    // rest are: a lone key would make every other missing page look new.
+    leftOut: published.leftOut ? [...published.leftOut, leftOutPage(page)] : null,
     // rendering the same HTML — and the unchanged-re-publish short-circuit
     // would then read that publish as a no-op, leaving the page retracted
     // while the dialog reported success. A hash shaped like nothing a publish

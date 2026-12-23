@@ -50,6 +50,7 @@ function rowToPublished(row: PublishedRow): PublishedSeries {
     publishedVersion: row.publishedVersion,
     summary: row.summary ?? null,
     apiView: row.apiView,
+    leftOut: row.leftOut ?? null,
   };
 }
 
@@ -279,6 +280,7 @@ async function readGroupMembers(where: SQL): Promise<PublishedGroupMember[]> {
       publishedAt: schema.publishedSeries.publishedAt,
       publishedVersion: schema.publishedSeries.publishedVersion,
       summary: schema.publishedSeries.summary,
+      leftOut: schema.publishedSeries.leftOut,
       apiView: schema.publishedSeries.apiView,
     })
     .from(schema.publishedSeries)
@@ -1059,6 +1061,7 @@ export async function savePublished(
         publishedVersion: p.publishedVersion,
         summary: p.summary ?? null,
         apiView: p.apiView ?? false,
+        leftOut: p.leftOut ?? null,
       })
       .onConflictDoUpdate({
         target: schema.publishedSeries.id,
@@ -1073,6 +1076,7 @@ export async function savePublished(
           publishedVersion: p.publishedVersion,
           summary: p.summary ?? null,
           apiView: p.apiView ?? false,
+          leftOut: p.leftOut ?? null,
         },
       });
     if (placings) {

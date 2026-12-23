@@ -64,6 +64,7 @@ import type {
   StartGroup,
   SubdivisionAxis,
   PublicationSummary,
+  LeftOutPage,
   PublishedSeriesPage,
 } from '@/lib/types';
 import type {
@@ -1247,6 +1248,11 @@ export const publishedSeries = pgTable(
     // exist. False on a row published before the API, until it is
     // re-published or backfilled.
     apiView: boolean('api_view').notNull().default(false),
+    // The pages the scorer left out of the last publish, by name: built by
+    // the series, not live, and unticked. What tells a page left out on
+    // purpose from one added since. Null on a row published before the column
+    // existed, until it is next published.
+    leftOut: jsonb('left_out').$type<LeftOutPage[]>(),
   },
   (table) => [
     // Non-unique: a slug is a shared namespace (several series can publish into

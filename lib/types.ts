@@ -1776,7 +1776,14 @@ export interface PublishedSeries {
   // The publication's published results API resources have been written
   // (ADR-015). Absent/false on a row published before the API existed.
   apiView?: boolean;
+  // The pages the last publish would have built and the scorer left out;
+  // unpublishing one page adds it. Null/absent on a row published before
+  // they were recorded.
+  leftOut?: LeftOutPage[] | null;
 }
+
+/** A page a publication leaves out, named as a published page is. */
+export type LeftOutPage = Pick<PublishedSeriesPage, 'fleetName' | 'subSeriesName'>;
 
 /**
  * The facts about a publication its public indexes show without opening its
@@ -1868,6 +1875,9 @@ export interface PublishPageStatus {
    *  Season and Folder have yet to say where pages go. */
   url: string | null;
   state: PublishedPageState;
+  /** A page not published because the scorer left it out: unticked at the
+   *  last publish, or unpublished since. Absent on one added since. */
+  leftOut?: boolean;
   /** The races holding the page: a publish of it is refused until they are
    *  scored, or the scorer says to publish without them. */
   held: UnscoredRaceNote[];
