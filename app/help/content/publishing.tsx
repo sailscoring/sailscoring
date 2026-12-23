@@ -401,8 +401,8 @@ export default function Publishing() {
           </p>
           <HelpShot
             src="/help/shots/race-grid.webp"
-            alt="A grid of fleets and races above a combined page's standings."
-            caption="A grid of fleets and races above a combined page's standings."
+            alt="A grid of fleets and races above a page's standings."
+            caption="A grid of fleets and races above a page's standings."
           />
           <p>
             <strong className="text-foreground">Show a race grid.</strong> By the end of a
