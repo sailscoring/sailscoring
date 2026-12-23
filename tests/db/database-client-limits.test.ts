@@ -19,6 +19,7 @@ import { startSilentRelay, type SilentRelay } from '../support/silent-relay';
 
 vi.mock('@/lib/time-limits', async (original) => ({
   ...(await original<typeof import('@/lib/time-limits')>()),
+  DB_CONNECT_SECONDS: 0.8,
   DB_QUERY_SECONDS: 1,
   DB_QUEUE_SECONDS: 0.5,
 }));
@@ -84,6 +85,13 @@ describe.skipIf(!DATABASE_URL)('limits on the database client', () => {
     expect(isUnavailable(err)).toBe(true);
     expect(ms).toBeLessThan(DEAD_CONNECTION_MS);
     await getDb().transaction((tx) => tx.execute(sql`select 1`));
+  });
+
+  test('an attempt to connect that gets stuck does not hold up later queries', async () => {
+    relay.goSilentForGood();
+    await failure(one());
+    relay.recover();
+    await vi.waitFor(one, { timeout: 5_000, interval: 50 });
   });
 
   test('a query the server is still running is cancelled there', async () => {

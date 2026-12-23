@@ -26,6 +26,13 @@ export const DB_QUERY_SECONDS = inApp ? 15 : 75;
  *  then each have {@link DB_QUERY_SECONDS}. */
 export const DB_QUEUE_SECONDS = inApp ? 10 : 75;
 
+/**
+ * Seconds one attempt at opening a connection may take. Shorter than a query's
+ * limit: while an attempt is stuck, the client doesn't start another for the
+ * next query, which would fail in its turn.
+ */
+export const DB_CONNECT_SECONDS = inApp ? 10 : 30;
+
 /** One read, write or delete of a stored page, its whole body included. */
 export const BLOB_LIMIT_MS = 10_000;
 

@@ -682,8 +682,10 @@ closing, since the database's error never arrives. So the app's client
   and if that isn't answered within another 5s the connection is closed and
   the next query opens a new one.
 - **Starting a transaction:** 10s waiting for a connection.
-- **Scripts:** 75s for both, so that the database's 60s is what stops a long
-  statement such as deleting a workspace.
+- **Opening a connection:** 10s an attempt.
+- **Scripts:** 75s for a query or a transaction's wait and 30s to connect, so
+  that the database's 60s is what stops a long statement such as deleting a
+  workspace.
 
 A request that hits one is logged and answered with a 503, which the CLI
 retries. Whether a write on a closed connection took effect is unknown, as it

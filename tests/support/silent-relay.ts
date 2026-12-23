@@ -10,10 +10,12 @@ export interface SilentRelay {
   /** The database's URL, through the relay. */
   url: string;
   goSilent: () => void;
-  /** Stay silent on new connections too, until `reset`. */
+  /** Stay silent on new connections too, until `recover` or `reset`. */
   goSilentForGood: () => void;
   /** Go silent for good when a query containing `text` is sent. */
   goSilentOn: (text: string) => void;
+  /** Answer on connections opened from now on; the others stay silent. */
+  recover: () => void;
   /** Answer again, on new connections: every open one is closed. */
   reset: () => void;
   close: () => Promise<void>;
@@ -59,6 +61,11 @@ export async function startSilentRelay(databaseUrl: string): Promise<SilentRelay
     current.silent = true;
     current = { silent: false };
   };
+  const recover = () => {
+    goSilent();
+    allSilent = false;
+    trigger = null;
+  };
   return {
     url: url.href,
     goSilent,
@@ -69,10 +76,9 @@ export async function startSilentRelay(databaseUrl: string): Promise<SilentRelay
     goSilentOn: (text) => {
       trigger = text;
     },
+    recover,
     reset: () => {
-      goSilent();
-      allSilent = false;
-      trigger = null;
+      recover();
       for (const socket of sockets) socket.destroy();
     },
     close: async () => {

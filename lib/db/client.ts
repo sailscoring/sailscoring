@@ -1,7 +1,7 @@
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { DB_QUERY_SECONDS, DB_QUEUE_SECONDS } from '../time-limits';
+import { DB_CONNECT_SECONDS, DB_QUERY_SECONDS, DB_QUEUE_SECONDS } from '../time-limits';
 import * as schema from './schema';
 
 export type SailScoringDb = PostgresJsDatabase<typeof schema>;
@@ -27,6 +27,7 @@ function connect(): Sql {
   return postgres(ensureDatabaseUrl(), {
     prepare: false,
     idle_timeout: 30,
+    connect_timeout: DB_CONNECT_SECONDS,
     query_timeout: DB_QUERY_SECONDS,
     queue_timeout: DB_QUEUE_SECONDS,
   });
