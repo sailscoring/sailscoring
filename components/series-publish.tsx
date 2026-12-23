@@ -30,7 +30,7 @@ import { useFleetsBySeries } from '@/hooks/use-fleets';
 import { useShortcuts } from '@/hooks/use-keyboard-shortcut';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
 import { usePublicationStatus } from '@/hooks/use-published';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { Fleet, Series } from '@/lib/types';
 
 interface SeriesPublishValue {
@@ -175,12 +175,14 @@ export function useSeriesPublish(): SeriesPublishValue | null {
   return useContext(SeriesPublishContext);
 }
 
-/** The Publish button as the series header renders it. */
+/** The Publish button as the series header renders it. Not on the Publishing
+ *  tab, which has its own. */
 export function SeriesPublishButton() {
   const publish = useSeriesPublish();
   const open = publish?.open;
   const onClick = useCallback(() => open?.(), [open]);
-  if (!publish?.available) return null;
+  const onPublishingTab = usePathname()?.endsWith('/publishing') ?? false;
+  if (!publish?.available || onPublishingTab) return null;
   // Disabled rather than hidden until the fleets land: a button that appears a
   // moment later is one the eye has to find twice, and the wait is a frame or
   // two on anything but a cold, loaded page.

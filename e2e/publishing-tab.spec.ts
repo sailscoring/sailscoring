@@ -67,6 +67,9 @@ test('a first publish from the tab, then an edit marks only the pages that show 
   await expect(tab.getByTestId('just-published')).toHaveText('Published IRC');
   await expect(publicationLink(tab)).toHaveAttribute('href', /\/tab-league\/irc$/);
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
+  // Nothing is left to publish, and this is the only Publish button here.
+  await expect(tab.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Publish…' })).toHaveCount(0);
 });
 
 test('an unpublished page stays unpublished until it is ticked', async ({ page, signedInEmail }) => {
