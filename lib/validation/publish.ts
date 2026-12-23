@@ -68,3 +68,9 @@ export const publishInputSchema = z.object({
 });
 
 export type PublishInput = z.infer<typeof publishInputSchema>;
+
+/** Move one live page: the last segment of its new path. Its format is
+ *  checked in the handler, for a specific `code`. */
+export const movePageInputSchema = z.object({ segment: z.string() });
+
+export type MovePageInput = z.infer<typeof movePageInputSchema>;

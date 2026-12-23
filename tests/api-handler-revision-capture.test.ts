@@ -52,6 +52,7 @@ const NO_REVISION_BY_DESIGN: Record<string, string> = {
   // A snapshot here would be byte-identical to its predecessor.
   'publish.ts:publish.unpublished': 'unpublishing changes no series data',
   'publish.ts:publish.page-retracted': 'retracting a page changes no series data',
+  'publish.ts:publish.page-moved': 'moving a page changes no series data',
 
   // Captures its revision explicitly on the next line, with kind 'revert' —
   // `trackChange` would file it as an ordinary coalescing auto revision.

@@ -954,19 +954,30 @@ export async function unpublishSeries(seriesId: string): Promise<void> {
  * Retract one page of this series' publication, leaving every other page live.
  * `subPath` is the page's path under the slug, as it appears in its public URL
  * — a sub-series page carries two segments.
- *
- * This is how a published page's URL changes: a live page's sub-path is frozen,
- * so the page comes down, unfreezes, and goes back up at the new path on the
- * next publish.
  */
 export async function retractPublishedPage(
   seriesId: string,
   subPath: string,
 ): Promise<void> {
-  const path = subPath.split('/').map(encodeURIComponent).join('/');
-  await apiFetch(`/api/v1/series/${seriesId}/publish/page/${path}`, {
-    method: 'DELETE',
+  await apiFetch(publishedPagePath(seriesId, subPath), { method: 'DELETE' });
+}
+
+/** Move one live page to a new URL straight away: `segment` replaces the last
+ *  segment of its path. The old URL stops working. */
+export function movePublishedPage(
+  seriesId: string,
+  subPath: string,
+  segment: string,
+): Promise<PublishResult> {
+  return apiFetch<PublishResult>(publishedPagePath(seriesId, subPath), {
+    method: 'PATCH',
+    body: JSON.stringify({ segment }),
   });
+}
+
+function publishedPagePath(seriesId: string, subPath: string): string {
+  const path = subPath.split('/').map(encodeURIComponent).join('/');
+  return `/api/v1/series/${seriesId}/publish/page/${path}`;
 }
 
 /** Every publication in the active workspace — the "Published" management page

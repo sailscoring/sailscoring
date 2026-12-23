@@ -1,12 +1,23 @@
-import { retractPage } from '@/lib/api-handlers/publish';
-import { workspaceRoute } from '../../../../../_lib/handler';
+import { movePage, retractPage } from '@/lib/api-handlers/publish';
+import type { PublishResult } from '@/lib/types';
+import { movePageInputSchema } from '@/lib/validation/publish';
+import { readJson, workspaceRoute } from '../../../../../_lib/handler';
 
 export const dynamic = 'force-dynamic';
 
 type Params = { id: string; subPath: string[] };
 
-// Retract one page of this series' publication, leaving the rest of it live —
-// what lets a published page's frozen URL be changed (#561).
+// Move one live page to a new URL. Body: `{ segment }`, the new last segment
+// of its path; the old URL stops working.
+export const PATCH = workspaceRoute<Params, PublishResult>(
+  async (req, { workspace, params }) => {
+    const input = await readJson(req, movePageInputSchema);
+    return movePage(workspace, params.id, params.subPath.join('/'), input);
+  },
+  { requires: 'score' },
+);
+
+// Retract one page of this series' publication, leaving the rest of it live.
 //
 // Its own route rather than a parameter on the publication's DELETE: a dropped
 // or mistyped parameter there would mean "unpublish everything", and the two

@@ -4,7 +4,8 @@
  * Retracting one page of a live publication: the page leaves the row and its
  * blob goes, every sibling page stays exactly as it was, and the freed sub-path
  * unfreezes so the page can be published again somewhere shorter. The last
- * remaining page is refused — that is Unpublish.
+ * remaining page is refused — that is Unpublish. And moving one: the page is
+ * served at its new URL straight away, with nothing published.
  *
  * Skipped when DATABASE_URL is unset.
  */
@@ -20,7 +21,7 @@ import * as fleets from '@/lib/api-handlers/fleets';
 import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
-import { publishSeries, retractPage } from '@/lib/api-handlers/publish';
+import { getPageStates, movePage, publishSeries, retractPage, unpublishBySeries } from '@/lib/api-handlers/publish';
 import { getPublishedBySeries } from '@/lib/published-repository';
 import { readPublishedHtml } from '@/lib/blob-storage';
 
@@ -201,8 +202,46 @@ describe.skipIf(skip)('publish handler — retracting one page', () => {
     expect(await readPublishedHtml(after.pages[0].blobUrl)).not.toBeNull();
   });
 
+  test('moving a page serves the same page at its new URL, and it stays up to date', async () => {
+    const before = (await getPublishedBySeries(seriesId))!;
+    const whitesails = before.pages.find((p) => p.subPath === 'whitesails')!;
+    const result = await movePage(ctx, seriesId, 'whitesails', { segment: 'ws' });
+    expect(result.pages.map((p) => p.url.split('/').pop()).sort()).toEqual(['cru', 'ws']);
+
+    const after = (await getPublishedBySeries(seriesId))!;
+    const moved = after.pages.find((p) => p.fleetName === 'Whitesails')!;
+    expect(moved).toEqual({ ...whitesails, subPath: 'ws' });
+    expect(await readPublishedHtml(moved.blobUrl)).not.toBeNull();
+    expect(after.publishedAt).toBe(before.publishedAt);
+
+    const state = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Whitesails')!;
+    expect(state.state).toBe('up-to-date');
+    expect(state.url?.endsWith('/ws')).toBe(true);
+    // And the next publish leaves it there.
+    await publishSeries(ctx, seriesId, {});
+    expect((await getPublishedBySeries(seriesId))!.pages.map((p) => p.subPath).sort()).toEqual(['cru', 'ws']);
+  });
+
+  test("a series' only page can move, inside its folder", async () => {
+    await unpublishBySeries(ctx, soloSeriesId);
+    await publishSeries(ctx, soloSeriesId, { slug: '2026', folder: 'solo', defaultSubPath: 'solo/standings' });
+    await movePage(ctx, soloSeriesId, 'solo/standings', { segment: 'results' });
+    expect((await getPublishedBySeries(soloSeriesId))!.pages.map((p) => p.subPath)).toEqual(['solo/results']);
+  });
+
+  test('a page cannot move to a URL in use, or to an invalid one', async () => {
+    await expect(movePage(ctx, seriesId, 'ws', { segment: 'cru' })).rejects.toMatchObject({
+      issues: { code: 'subpath-collision' },
+    });
+    await expect(movePage(ctx, seriesId, 'ws', { segment: 'No/Good' })).rejects.toMatchObject({
+      issues: { code: 'invalid-subpath' },
+    });
+    expect((await getPublishedBySeries(seriesId))!.pages.map((p) => p.subPath).sort()).toEqual(['cru', 'ws']);
+  });
+
   test('a publication in another workspace is not reachable', async () => {
     const other: WorkspaceContext = { ...ctx, workspaceId: 'org_somebody_else' };
-    await expect(retractPage(other, seriesId, 'whitesails')).rejects.toThrow(/not-found/);
+    await expect(retractPage(other, seriesId, 'ws')).rejects.toThrow(/not-found/);
+    await expect(movePage(other, seriesId, 'ws', { segment: 'x' })).rejects.toThrow(/not-found/);
   });
 });

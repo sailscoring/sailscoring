@@ -56,7 +56,7 @@ import type {
   Series,
   UnscoredRaceNote,
 } from '@/lib/types';
-import type { PublishInput } from '@/lib/validation/publish';
+import type { MovePageInput, PublishInput } from '@/lib/validation/publish';
 
 const MAX_SLUG_LENGTH = 60;
 
@@ -949,8 +949,9 @@ export async function publishSeries(
     }
   }
 
-  // Now that the row resolves to the fresh blobs, drop the superseded ones.
-  // Content-addressed keys differ by hash, so none of these are still in use.
+  // Now that the row resolves to the fresh blobs, drop the superseded ones,
+  // except any still in use: keys are content-addressed, so a page built
+  // exactly as it was, minutes after a sibling came down, has the same blob.
   // Best-effort: a failed delete leaks a blob but never serves stale results.
   const inUse = new Set(pages.map((p) => p.blobUrl));
   await mapWithConcurrency(
@@ -1116,10 +1117,10 @@ export async function getPageStates(
       ...flags(file),
       url: page ? `${base}/${page.subPath}` : existing ? `${base}/${plan.subPathFor(file)}` : null,
       state,
-      held: held(file),
       // A publication from before left-out pages were recorded can't say
       // which of its missing pages are new, so none is offered as new.
       ...(!page && existing && (existing.leftOut?.some((p) => pageKey(p) === key) ?? true) ? { leftOut: true } : {}),
+      held: held(file),
     });
   }
   const retracting = new Set(plan.retracted.map(pageKey));
@@ -1229,12 +1230,6 @@ export async function unpublishBySeries(
  * Take one page of a live publication down, leaving every other page of it
  * untouched.
  *
- * This is what makes a published page's URL changeable. A page's sub-path is
- * frozen for as long as the page is live (see `subPathFor` above), so moving one
- * means retracting it and publishing it again at the new path. Without this the
- * only retraction available is the whole publication, which takes every sibling
- * page offline to shorten one URL.
- *
  * The page leaves the row first and its blob is deleted after, so the row never
  * points at an object that has gone. Nothing else needs rebuilding: the
  * navigation cascade, the folder and season indexes and the workspace listing
@@ -1284,15 +1279,15 @@ export async function retractPage(
     // The content hash is invalidated, and deliberately not by recomputing it
     // over what remains. Publishing this page again can land on exactly the
     // hash the publication carried before the retraction — the same pages
-    // Unpublishing a page is as much leaving it out as unticking it, so
-    // nothing offers to publish it again unasked. Recorded only where the
-    // rest are: a lone key would make every other missing page look new.
-    leftOut: published.leftOut ? [...published.leftOut, leftOutPage(page)] : null,
     // rendering the same HTML — and the unchanged-re-publish short-circuit
     // would then read that publish as a no-op, leaving the page retracted
     // while the dialog reported success. A hash shaped like nothing a publish
     // computes cannot collide with one.
     contentHash: `retracted:${subPath}:${published.contentHash}`,
+    // Unpublishing a page is as much leaving it out as unticking it, so
+    // nothing offers to publish it again unasked. Recorded only where the
+    // rest are: a lone key would make every other missing page look new.
+    leftOut: published.leftOut ? [...published.leftOut, leftOutPage(page)] : null,
   }, placings);
   // Unreferenced now. Best-effort, as on publish: a failed delete leaks a blob
   // but never serves a page the publication no longer lists.
@@ -1319,4 +1314,94 @@ export async function retractPage(
     seriesId,
     summary: `Retracted /p/${workspace.workspaceSlug}/${published.slug}/${subPath}`,
   });
+}
+
+/**
+ * Move one live page to a new URL, straight away: `segment` replaces the last
+ * segment of its path, so it stays in the publication's folder (or its
+ * sub-series). The page itself is untouched — the same stored HTML, served at
+ * the new path — and its old path stops resolving.
+ *
+ * Every index and menu is drawn from the row, so they follow at once. A page
+ * whose own HTML links to the moved one (the Schedule, a championship's
+ * standings) keeps the old link until it is next published, and its state
+ * says changed.
+ */
+export async function movePage(
+  workspace: WorkspaceContext,
+  seriesId: string,
+  subPath: string,
+  input: MovePageInput,
+): Promise<PublishResult> {
+  const published = await getPublishedBySeries(seriesId);
+  if (!published || published.workspaceId !== workspace.workspaceId) {
+    throw new NotFoundError('publication');
+  }
+  const page = published.pages.find((p) => p.subPath === subPath);
+  if (!page) throw new NotFoundError('published page');
+  const segment = input.segment.trim();
+  if (!isValidSlugSegment(segment)) {
+    throw new BadRequestError('invalid page URL', { code: 'invalid-subpath', fleetName: page.fleetName });
+  }
+  const moved = [...subPath.split('/').slice(0, -1), segment].join('/');
+  if (moved === subPath) return toResult(workspace.workspaceSlug, published);
+
+  const others = (
+    await getPublishedGroupByWorkspaceSlug(workspace.workspaceId, published.slug)
+  ).filter((p) => p.id !== published.id);
+  if ([published, ...others].some((p) => p.pages.some((pg) => pg.subPath === moved))) {
+    throw new BadRequestError('page URL already in use', {
+      code: 'subpath-collision',
+      fleetName: page.fleetName,
+    });
+  }
+
+  const pages = published.pages.map((p) => (p === page ? { ...p, subPath: moved } : p));
+  const next: PublishedSeries = {
+    ...published,
+    pages,
+    // As after a retraction: the stored hash no longer describes what is
+    // live, so the next publish always runs.
+    contentHash: `moved:${subPath}:${published.contentHash}`,
+  };
+  await savePublished(next);
+
+  // The published results API gives the publication's own address, which is
+  // its only page's when it has one. Non-fatal, like the prune in
+  // `retractPage`: the page has moved, and the next publish writes it again.
+  try {
+    const series = await createRepos({ workspaceId: workspace.workspaceId }).series.get(seriesId);
+    if (series) {
+      await writePublishedView({
+        publicationId: published.id,
+        workspaceSlug: workspace.workspaceSlug,
+        seriesId,
+        contributions: [],
+        livePages: new Set(pages.map(publishedPageKey)),
+        facts: await publicationFacts({
+          workspaceSlug: workspace.workspaceSlug,
+          slug: published.slug,
+          seriesId,
+          name: series.name,
+          kind: published.summary?.splitFleet ? 'championship' : 'series',
+          status: series.resultsStatus === 'final' ? 'final' : 'provisional',
+          pages,
+          dataSubPath: published.dataSubPath ?? null,
+          summary: published.summary ?? null,
+          publishedAt: published.publishedAt,
+          sponsors: series.sponsors,
+        }),
+        publishedAt: published.publishedAt,
+      });
+    }
+  } catch (err) {
+    console.error('published view update after a page moved failed (non-fatal):', err);
+  }
+  const base = `/p/${workspace.workspaceSlug}/${published.slug}`;
+  await recordActivity(workspace, {
+    action: 'publish.page-moved',
+    seriesId,
+    summary: `Moved ${base}/${subPath} to ${base}/${moved}`,
+  });
+  return toResult(workspace.workspaceSlug, next);
 }

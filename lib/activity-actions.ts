@@ -85,6 +85,7 @@ export const ACTIVITY_ACTIONS = [
   'publish.published',
   'publish.unpublished',
   'publish.page-retracted',
+  'publish.page-moved',
   'publish.ftp-uploaded',
   // The workspace's entry in the public directory at `/p/` changed: listed or
   // not, or its description.
