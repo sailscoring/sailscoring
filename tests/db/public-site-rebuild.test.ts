@@ -31,6 +31,30 @@ import { settlePublicSite } from '../support/public-site';
 const DATABASE_URL = process.env.DATABASE_URL;
 const uuid = () => crypto.randomUUID();
 
+/** Another instance rebuild, as far as the lock can tell: a transaction
+ *  holding it. `done` lets go and closes the connection. */
+async function holdInstanceLock(): Promise<{ release: () => void; done: () => Promise<void> }> {
+  const holder = postgres(DATABASE_URL!, { max: 1, prepare: false });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const holding = holder.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('public-site:instance', 0))`;
+    locked();
+    await released;
+  });
+  await isLocked;
+  return {
+    release,
+    done: async () => {
+      release();
+      await holding.catch(() => {});
+      await holder.end();
+    },
+  };
+}
+
 describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
   let sql!: Sql;
   let db!: PostgresJsDatabase<typeof schema>;
@@ -143,23 +167,48 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
     expect(await nameNow()).toBe('Autumn Shield');
   });
 
+  test('a first publish that finds an instance rebuild running is on /p when it returns', async () => {
+    const renamed = `${slug}-moved`;
+    const { release, done } = await holdInstanceLock();
+    try {
+      // As far as the map is concerned, a workspace it has never seen.
+      await db.update(schema.organization).set({ slug: renamed }).where(eq(schema.organization.id, workspaceId));
+      let returned = false;
+      const refreshed = refreshPublicSite(workspaceId).then(() => (returned = true));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(returned).toBe(false);
+      release();
+      await refreshed;
+      expect((await readWorkspaceNav(renamed))?.nav.workspace.id).toBe(workspaceId);
+    } finally {
+      await done();
+      await db.update(schema.organization).set({ slug }).where(eq(schema.organization.id, workspaceId));
+      await rebuildWorkspace(workspaceId);
+      await rebuildInstance({ wait: true });
+    }
+  });
+
+  test('a later publish that finds one running does not wait for it', async () => {
+    const { done } = await holdInstanceLock();
+    try {
+      await db.update(schema.series).set({ name: 'Autumn Plate' }).where(eq(schema.series.id, seriesId));
+      // The lock is held throughout: this returning at all is the test.
+      await refreshPublicSite(workspaceId);
+      const nav = (await readWorkspaceNav(slug))!.nav;
+      const group = await readNamed<SiteGroup>(nav, nav.groups['autumn-league']!);
+      expect(group?.[0]?.seriesName).toBe('Autumn Plate');
+    } finally {
+      await done();
+      await rebuildInstance({ wait: true });
+    }
+  });
+
   test('an instance rebuild that finds one running leaves its write to it', async () => {
-    // Another rebuild, as far as the lock can tell: a transaction holding it.
-    const holder = postgres(DATABASE_URL!, { max: 1, prepare: false });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => (release = resolve));
-    let locked!: () => void;
-    const isLocked = new Promise<void>((resolve) => (locked = resolve));
-    const holding = holder.begin(async (tx) => {
-      await tx`select pg_advisory_xact_lock(hashtextextended('public-site:instance', 0))`;
-      locked();
-      await released;
-    });
+    const { release, done } = await holdInstanceLock();
     const renamed = `${slug}-renamed`;
     const mapped = async (at: string) =>
       (await readCurrent<SiteWorkspaces>(workspacesKey()))?.bySlug[at];
     try {
-      await isLocked;
       await db.update(schema.organization).set({ slug: renamed }).where(eq(schema.organization.id, workspaceId));
 
       expect(await rebuildInstance()).toBe(false);
@@ -171,13 +220,10 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(forcedDone).toBe(false);
       release();
-      await holding;
       await forced;
       expect(await mapped(renamed)).toBe(workspaceId);
     } finally {
-      release();
-      await holding.catch(() => {});
-      await holder.end();
+      await done();
       await db.update(schema.organization).set({ slug }).where(eq(schema.organization.id, workspaceId));
       await rebuildInstance({ wait: true });
     }

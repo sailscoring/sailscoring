@@ -154,6 +154,19 @@ async function readIdentitySlugs(workspaceId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.slug!));
 }
 
+/** Whether workspace `o` has anything public. */
+const HAS_PUBLIC = sql`(
+  exists (select 1 from published_series p where p.workspace_id = o.id)
+  or exists (select 1 from rankings k where k.workspace_id = o.id and k.published_at is not null)
+  or exists (select 1 from as_published_rankings a where a.workspace_id = o.id))`;
+
+/** The slug a workspace's pages are under, or null when it has none. */
+export async function publicSlugOf(workspaceId: string): Promise<string | null> {
+  const rows = await getDb().execute<{ slug: string }>(sql`
+    select slug from organization o where id = ${workspaceId} and ${HAS_PUBLIC}`);
+  return rows[0]?.slug ?? null;
+}
+
 /** The instance part: the workspaces with anything public, by public slug,
  *  and the directory. */
 export interface InstancePart {
@@ -163,10 +176,7 @@ export interface InstancePart {
 
 export async function buildInstancePart(): Promise<InstancePart> {
   const workspaces = await getDb().execute<{ id: string; slug: string }>(sql`
-    select id, slug from organization o
-    where exists (select 1 from published_series p where p.workspace_id = o.id)
-       or exists (select 1 from rankings k where k.workspace_id = o.id and k.published_at is not null)
-       or exists (select 1 from as_published_rankings a where a.workspace_id = o.id)`);
+    select id, slug from organization o where ${HAS_PUBLIC}`);
   const rows = await readDirectoryRows();
   const pages = await readPublicationPages(directoryLinkIds(rows));
   return {

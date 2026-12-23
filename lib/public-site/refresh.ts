@@ -11,7 +11,7 @@ import {
   seriesHasPublication,
   workspaceHasPublished,
 } from '../published-repository';
-import { buildInstancePart, buildPeoplePart, buildSitePart } from './build';
+import { buildInstancePart, buildPeoplePart, buildSitePart, publicSlugOf } from './build';
 import { instanceDigest, peopleDigest, siteDigest } from './digest';
 import {
   competitorKey,
@@ -49,6 +49,10 @@ const ROUNDS = 3;
  *  its digest, before leaving the rest to the next refresh or the daily
  *  rebuild. */
 const INSTANCE_SETTLE_MS = 60_000;
+/** How long a refresh waits for a running instance rebuild to put its
+ *  workspace on the map, and how often it looks. */
+const MAP_WAIT_MS = 15_000;
+const MAP_POLL_MS = 100;
 /** How long an object the nav stopped naming is kept for readers that
  *  fetched the previous nav. */
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -113,7 +117,7 @@ export async function refreshPublicSite(workspaceId: string): Promise<void> {
 
 async function refreshNow(workspaceId: string): Promise<void> {
   await rebuildQuietly(() => rebuildWorkspace(workspaceId), workspaceId);
-  await rebuildQuietly(() => rebuildInstance(), 'instance');
+  await rebuildQuietly(() => rebuildInstance({ mapping: workspaceId }), 'instance');
   await purgePublishedCache(workspaceId);
 }
 
@@ -389,17 +393,33 @@ async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void>
  * committed before that refresh tried it, so it moved the digest, and the
  * holder goes round. The daily rebuild waits, since a holder would skip what
  * the digest misses, and so does a read that finds no snapshot to serve.
+ *
+ * With `mapping`, a workspace the map doesn't yet have at its address — its
+ * first publish, or a new slug — isn't left to the holder: until the map has
+ * it every one of its pages is a 404, the one just published included. So
+ * this keeps trying until it gets the lock or the holder has added it. It
+ * tries again rather than queue for the lock, since each queued refresh would
+ * keep a database connection that the holder may need to finish.
  */
 export async function rebuildInstance(
-  opts: { force?: boolean; wait?: boolean } = {},
+  opts: { force?: boolean; wait?: boolean; mapping?: string } = {},
 ): Promise<boolean> {
   let force = opts.force === true;
   const wait = force || opts.wait === true;
   let wrote = false;
-  const giveUpAt = Date.now() + INSTANCE_SETTLE_MS;
+  const startedAt = Date.now();
+  const giveUpAt = startedAt + INSTANCE_SETTLE_MS;
   for (;;) {
     const result = await withInstanceLock(wait, () => rebuildInstanceOnce(force));
-    if (result === 'busy') return wrote;
+    if (result === 'busy') {
+      if (!opts.mapping || (await isMapped(opts.mapping))) return wrote;
+      if (Date.now() - startedAt > MAP_WAIT_MS) {
+        console.warn(`public site: ${opts.mapping} not on the map after ${MAP_WAIT_MS / 1000}s`);
+        return wrote;
+      }
+      await new Promise((resolve) => setTimeout(resolve, MAP_POLL_MS));
+      continue;
+    }
     wrote ||= result.wrote;
     force = false;
     if ((await instanceDigest()) === result.digest) return wrote;
@@ -408,6 +428,16 @@ export async function rebuildInstance(
       return wrote;
     }
   }
+}
+
+/** Whether the map has a workspace at its current address, or has no reason
+ *  to: it has nothing public. */
+async function isMapped(workspaceId: string): Promise<boolean> {
+  const [slug, map] = await Promise.all([
+    publicSlugOf(workspaceId),
+    readCurrent<SiteWorkspaces>(workspacesKey()),
+  ]);
+  return slug === null || map?.bySlug[slug] === workspaceId;
 }
 
 /** Run `fn` holding the instance rebuild lock, or return `'busy'` when

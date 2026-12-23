@@ -42,9 +42,11 @@ then writes only objects whose key is new. Afterwards it rechecks the
 digests and goes round again if a concurrent write moved them. The instance
 digest covers every workspace, so its rebuild runs under a Postgres advisory
 lock: a refresh that finds it taken leaves its write to the holder, which
-rechecks the digest after letting go. Keys the nav
-stops naming are deleted a day later, so a reader holding the old nav can
-still follow it.
+rechecks the digest after letting go. The exception is a workspace that
+`workspaces.json` doesn't have yet, on its first publish or at a new slug.
+All its pages are a 404 until it does, so that refresh waits, for up to 15
+seconds, until the workspace is there. Keys the nav stops naming are deleted
+a day later, so a reader holding the old nav can still follow it.
 
 A missing snapshot, or one in an older format, is built on first read. A
 daily cron forces a full rebuild and purges whatever changed, so a writer
