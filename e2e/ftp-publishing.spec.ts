@@ -243,6 +243,10 @@ test('Publishing tab · Your website: a path for each page, saved as typed', asy
   await expect(tab.getByTestId('ftp-publish-hint')).toHaveText(
     `Publishing Fast also uploads it to ${host}.`,
   );
+  // Only what is ticked goes there.
+  await tab.getByRole('checkbox', { name: 'Publish Fast' }).uncheck();
+  await expect(tab.getByTestId('ftp-publish-hint')).toHaveCount(0);
+  await tab.getByRole('checkbox', { name: 'Publish Fast' }).check();
 
   // Remembered across a fresh load.
   await page.reload();

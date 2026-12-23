@@ -452,8 +452,12 @@ export function usePublication({
   // by those who can see the server.
   const ftpPaths = has('ftp-upload') ? configuredFtpPaths(pages, series) : {};
   const labelOfPage = (p: PublishPage) => (p.isDefault ? defaultLabel : p.name);
-  const ftpPageNames = pages.filter((p) => ftpPaths[p.key]).map(labelOfPage);
-  const { data: ftpServers } = useFtpServers({ enabled: canFtp && ftpPageNames.length > 0 });
+  const mapped = pages.filter((p) => ftpPaths[p.key]);
+  /** The ticked pages that go to the club's site too. */
+  const ftpPageNames = mapped
+    .filter((p) => tickedRows.some((row) => row.key === (p.isDefault ? DEFAULT_PAGE_KEY : p.name)))
+    .map(labelOfPage);
+  const { data: ftpServers } = useFtpServers({ enabled: canFtp && mapped.length > 0 });
   const ftp = useFtpPaths(series, pages, canFtp && has('ftp-upload'));
   const ftpServer = ftpServers?.find((s) => s.id === resolveFtpServerId(ftpServers, series));
   const ftpHostLabel = ftpServer?.host || series.ftpHost || 'your website';
