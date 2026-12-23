@@ -89,16 +89,22 @@ test('Overall page: all fleets, standings only, alongside the fleet pages', asyn
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(tab.getByTestId('page-row-Cruiser')).toHaveCount(1);
 
-  // The page shows as it is put together, before anything is added.
+  // The page shows as it is put together, before anything is added: on a
+  // wide screen, a phone having no room for it.
   await tab.getByRole('button', { name: '+ Add page' }).click();
+  await expect(dialog.getByLabel('Page name')).toBeVisible();
   const preview = dialog.getByTestId('page-preview');
-  await expect(preview).toHaveText('Choose a fleet to see the page.');
-  await dialog.getByRole('checkbox', { name: 'IRC' }).check();
-  const shown = dialog.frameLocator('iframe[title="Page preview"]');
-  await expect(shown.getByRole('heading', { name: 'IRC', exact: true })).toBeVisible();
-  await expect(shown.locator('table.summarytable')).toHaveCount(1);
-  await dialog.getByRole('checkbox', { name: 'Cruiser' }).check();
-  await expect(shown.locator('table.summarytable')).toHaveCount(2);
+  if (page.viewportSize()!.width >= 1024) {
+    await expect(preview).toHaveText('Choose a fleet to see the page.');
+    await dialog.getByRole('checkbox', { name: 'IRC' }).check();
+    const shown = dialog.frameLocator('iframe[title="Page preview"]');
+    await expect(shown.getByRole('heading', { name: 'IRC', exact: true })).toBeVisible();
+    await expect(shown.locator('table.summarytable')).toHaveCount(1);
+    await dialog.getByRole('checkbox', { name: 'Cruiser' }).check();
+    await expect(shown.locator('table.summarytable')).toHaveCount(2);
+  } else {
+    await expect(preview).toHaveCount(0);
+  }
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   // Standings of both fleets, listed above the fleets' own pages and ticked.
