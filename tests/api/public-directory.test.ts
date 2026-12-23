@@ -168,7 +168,6 @@ describe.skipIf(skip)('the public directory (#670)', () => {
 
   test('unlisting takes the club out of the directory; its own pages stay up', async () => {
     await setDirectorySettings(club, { listed: false, description: 'Racing on the bay' });
-    await settlePublicSite();
     expect(await (await get('/p')).text()).not.toContain(`data-workspace="${club.workspaceSlug}"`);
     const doc = await (await get('/p/index.json')).json();
     expect(doc.workspaces.some((w: { slug: string }) => w.slug === club.workspaceSlug)).toBe(false);

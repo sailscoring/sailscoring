@@ -11,8 +11,10 @@ import postgres, { type Sql } from 'postgres';
 import * as schema from '@/lib/db/schema';
 import {
   contentKey,
+  directoryKey,
   navKey,
   workspacesKey,
+  type SiteDirectory,
   type SiteGroup,
   type SiteNav,
   type SiteWorkspaces,
@@ -22,10 +24,11 @@ import {
   deferPublicSiteRefresh,
   rebuildInstance,
   rebuildWorkspace,
+  refreshPublicDirectory,
   refreshPublicSite,
   withPublicSiteRefresh,
 } from '@/lib/public-site/refresh';
-import { readCurrent } from '@/lib/public-site/store';
+import { putJson, readCurrent } from '@/lib/public-site/store';
 import { settlePublicSite } from '../support/public-site';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -197,6 +200,49 @@ describe.skipIf(!DATABASE_URL)('rebuilding the public site snapshot', () => {
       const nav = (await readWorkspaceNav(slug))!.nav;
       const group = await readNamed<SiteGroup>(nav, nav.groups['autumn-league']!);
       expect(group?.[0]?.seriesName).toBe('Autumn Plate');
+    } finally {
+      await done();
+      await rebuildInstance({ wait: true });
+    }
+  });
+
+  test('a directory change that finds a rebuild running is in the directory when it returns', async () => {
+    const listedName = async () =>
+      JSON.stringify((await readCurrent<SiteDirectory>(directoryKey()))?.directory).includes('Renamed Club');
+    const { release, done } = await holdInstanceLock();
+    try {
+      await db.update(schema.organization).set({ name: 'Renamed Club' }).where(eq(schema.organization.id, workspaceId));
+      let returned = false;
+      const refreshed = refreshPublicDirectory().then(() => (returned = true));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(returned).toBe(false);
+      expect(await listedName()).toBe(false);
+      release();
+      await refreshed;
+      expect(await listedName()).toBe(true);
+    } finally {
+      await done();
+      await db.update(schema.organization).set({ name: 'Snapshot Club' }).where(eq(schema.organization.id, workspaceId));
+      await rebuildInstance({ wait: true });
+    }
+  });
+
+  test('a directory change waits no longer than the second rebuild to finish after it', async () => {
+    // A rebuild that never lets go long enough to be caught, as when other
+    // workspaces keep publishing. Holding the lock, nothing else writes the map.
+    const { done } = await holdInstanceLock();
+    try {
+      const map = (await readCurrent<SiteWorkspaces>(workspacesKey()))!;
+      let returned = false;
+      const refreshed = refreshPublicDirectory().then(() => (returned = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // The first to finish may have read the database before the change.
+      await putJson(workspacesKey(), JSON.stringify({ ...map, digest: 'first' }));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(returned).toBe(false);
+      // The second began after the first finished, so it has the change.
+      await putJson(workspacesKey(), JSON.stringify({ ...map, digest: 'second' }));
+      await refreshed;
     } finally {
       await done();
       await rebuildInstance({ wait: true });
