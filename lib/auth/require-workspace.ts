@@ -6,6 +6,7 @@ import { auth } from '@/lib/auth';
 import { bearerToken, isAccessToken, resolveAppCaller } from '@/lib/auth/app-token';
 import { consumeGrantRateLimit } from '@/lib/auth/grant-rate-limit';
 import { getDb } from '@/lib/db/client';
+import { isUnavailable } from '@/lib/time-limits';
 import {
   apikey,
   member,
@@ -354,7 +355,10 @@ async function apiKeyDefaultWorkspace(apiKeyId: string): Promise<string | null> 
     return typeof meta.defaultWorkspace === 'string' && meta.defaultWorkspace
       ? meta.defaultWorkspace
       : null;
-  } catch {
+  } catch (err) {
+    // Not knowing the key's workspace isn't the key having none: carrying on
+    // would act in another of the user's workspaces.
+    if (isUnavailable(err)) throw err;
     return null;
   }
 }

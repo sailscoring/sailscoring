@@ -15,6 +15,7 @@ import {
 } from '@/lib/auth/require-workspace';
 import { ConflictError } from '@/lib/repository';
 import { RefusedSettingError } from '@/lib/refused-setting-error';
+import { isUnavailable } from '@/lib/time-limits';
 
 import {
   lookupIdempotency,
@@ -34,7 +35,7 @@ export { ConflictError };
  *   logic stays sync about its inputs.
  * - Maps thrown errors to canonical HTTP responses: 401 unauthenticated,
  *   403 forbidden, 404 not-found, 409 conflict, 400 invalid (Zod issues, or
- *   a stored series the upgrader refused).
+ *   a stored series the upgrader refused), 503 a dependency that didn't answer.
  * - A handler that returns `undefined` becomes a 204 No Content; any other
  *   value becomes a JSON 200.
  */
@@ -260,6 +261,16 @@ export function errorToResponse(err: unknown): Response {
         status: 429,
         headers: retryAfter ? { 'retry-after': String(retryAfter) } : undefined,
       },
+    );
+  }
+  // The database, or something else the request needed, didn't answer in
+  // time. A 503 rather than a 500 says that trying again may work, which the
+  // CLI does by itself.
+  if (isUnavailable(err)) {
+    console.error('route gave up waiting:', err);
+    return Response.json(
+      { error: 'unavailable', message: 'The server didn’t answer in time. Try again in a moment.' },
+      { status: 503, headers: { 'retry-after': '5' } },
     );
   }
   console.error('unhandled route error:', err);

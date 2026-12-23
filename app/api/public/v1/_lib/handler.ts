@@ -28,6 +28,7 @@ import {
 } from '@/lib/auth/require-workspace';
 import { FEATURES } from '@/lib/features';
 import { RefusedSettingError } from '@/lib/refused-setting-error';
+import { isUnavailable } from '@/lib/time-limits';
 import type { PublicErrorCode } from '@/lib/validation/public-api-v1';
 
 /**
@@ -151,6 +152,12 @@ export function publicErrorResponse(err: unknown): Response {
   if (err instanceof RateLimitedError) {
     return problem(429, 'rate-limited', `Too many calls; try again in ${err.retryAfterSeconds}s.`, {}, {
       'retry-after': String(err.retryAfterSeconds),
+    });
+  }
+  if (isUnavailable(err)) {
+    console.error('public API gave up waiting:', err);
+    return problem(503, 'internal', 'The server didn’t answer in time; try again in a moment.', {}, {
+      'retry-after': '5',
     });
   }
   console.error('unhandled public API error:', err);

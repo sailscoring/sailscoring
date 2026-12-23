@@ -527,8 +527,9 @@ Both parts answer an error the same way:
 
 `error` is one of `invalid` (400), `unauthenticated` (401), `forbidden`
 (403), `not-found` (404), `conflict` (409), `archived` (423),
-`rate-limited` (429) or `internal` (500), and is stable. `message` is for a
-person and may change: don't match on it. `problems` comes with `invalid`,
+`rate-limited` (429) or `internal` (500, or 503 when the server didn't answer
+in time and the call may work if sent again), and is stable. `message` is for
+a person and may change: don't match on it. `problems` comes with `invalid`,
 one per field at fault.
 
 # The description

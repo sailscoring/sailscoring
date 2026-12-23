@@ -664,7 +664,7 @@ re-running on every deploy is safe.
 The database sets `statement_timeout` and
 `idle_in_transaction_session_timeout` to 60s as defaults for every session
 (migration `0138`). A query stuck on a lock or a dead client's open
-transaction then ends in an error, and the request fails with a logged 500
+transaction then ends in an error, and the request fails with a logged error
 instead of running to Vercel's 300s function limit. They are database
 defaults rather than connection settings because the app connects through
 Neon's transaction-mode pooler, which doesn't pass session settings through.
@@ -673,6 +673,21 @@ A Neon branch forked from `main` inherits them.
 Anything that legitimately runs longer turns them off for its own session:
 `scripts/db-migrate.ts` does, and so does `pg_dump`. For a long ad-hoc query,
 start with `set statement_timeout = 0`.
+
+Those limits can't help when a pooled connection stops answering without
+closing, since the database's error never arrives. So the app's client
+(`lib/db/client.ts`, limits in `lib/time-limits.ts`) has its own:
+
+- **A query:** 15s, waiting for a connection included. It is then cancelled,
+  and if that isn't answered within another 5s the connection is closed and
+  the next query opens a new one.
+- **Starting a transaction:** 10s waiting for a connection.
+- **Scripts:** 75s for both, so that the database's 60s is what stops a long
+  statement such as deleting a workspace.
+
+A request that hits one is logged and answered with a 503, which the CLI
+retries. Whether a write on a closed connection took effect is unknown, as it
+is after a 504.
 
 ### Expand-contract: migrations must be backwards-compatible
 

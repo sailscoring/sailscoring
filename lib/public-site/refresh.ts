@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { mapWithConcurrency } from '../concurrency';
 import { getDb } from '../db/client';
+import { UnavailableError } from '../time-limits';
 import { sql } from 'drizzle-orm';
 import { purgeDirectoryCache, purgePublishedCache } from '../published-cache';
 import {
@@ -50,7 +51,8 @@ const ROUNDS = 3;
  *  rebuild. */
 const INSTANCE_SETTLE_MS = 60_000;
 /** How long a refresh that can't leave its write to a running instance
- *  rebuild waits for it, and how often it looks. */
+ *  rebuild waits for it, and how often it looks. A rebuild that waits its
+ *  turn instead looks as often, for as long as another can keep going. */
 const HOLDER_WAIT_MS = 15_000;
 const HOLDER_POLL_MS = 100;
 /** How long an object the nav stopped naming is kept for readers that
@@ -396,9 +398,12 @@ async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void>
  * the digest misses, and so does a read that finds no snapshot to serve.
  *
  * With `until`, a refresh that finds the lock taken doesn't return until it
- * holds: for a write whose own result would look undone in the meantime. It
- * tries again rather than queue for the lock, since each queued refresh would
- * keep a database connection that the holder may need to finish.
+ * holds: for a write whose own result would look undone in the meantime.
+ *
+ * Either kind of wait tries for the lock again rather than queue for it: each
+ * one queued would keep a database connection that the holder may need to
+ * finish, and would run into the time limit on a query, which is shorter than
+ * a rebuild can take.
  */
 export async function rebuildInstance(
   opts: { force?: boolean; wait?: boolean; until?: () => Promise<boolean> } = {},
@@ -411,9 +416,19 @@ export async function rebuildInstance(
   const startedAt = Date.now();
   const giveUpAt = startedAt + INSTANCE_SETTLE_MS;
   for (;;) {
-    const result = await withInstanceLock(wait, () => rebuildInstanceOnce(force));
+    const result = await withInstanceLock(() => rebuildInstanceOnce(force));
     if (result === 'busy') {
-      if (covered || !opts.until || (await opts.until())) return wrote;
+      if (covered) return wrote;
+      if (wait) {
+        if (Date.now() > giveUpAt) {
+          throw new UnavailableError(
+            `another instance rebuild kept the lock for ${INSTANCE_SETTLE_MS / 1000}s`,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, HOLDER_POLL_MS));
+        continue;
+      }
+      if (!opts.until || (await opts.until())) return wrote;
       if (Date.now() - startedAt > HOLDER_WAIT_MS) {
         console.warn(`public site: a change is still not shown after ${HOLDER_WAIT_MS / 1000}s`);
         return wrote;
@@ -461,19 +476,15 @@ function rebuiltFromNow(): () => Promise<boolean> {
 }
 
 /** Run `fn` holding the instance rebuild lock, or return `'busy'` when
- *  another rebuild has it (unless `wait`). The lock is a transaction's, so
+ *  another rebuild has it. The lock is a transaction's, so
  *  it is released however `fn` ends — and it works through a connection
  *  pooler, where a session's lock would not. */
-async function withInstanceLock<T>(wait: boolean, fn: () => Promise<T>): Promise<T | 'busy'> {
+async function withInstanceLock<T>(fn: () => Promise<T>): Promise<T | 'busy'> {
   return getDb().transaction(async (tx) => {
-    if (wait) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('public-site:instance', 0))`);
-    } else {
-      const rows = await tx.execute<{ locked: boolean }>(
-        sql`select pg_try_advisory_xact_lock(hashtextextended('public-site:instance', 0)) as locked`,
-      );
-      if (!rows[0]?.locked) return 'busy' as const;
-    }
+    const rows = await tx.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_xact_lock(hashtextextended('public-site:instance', 0)) as locked`,
+    );
+    if (!rows[0]?.locked) return 'busy' as const;
     return fn();
   });
 }
