@@ -79,7 +79,9 @@ export default function Publishing() {
           it again. A page that has never been published stays unticked next time if you left it out,
           so publishing doesn’t put it up unasked. A page that is new since the last publish (a new
           fleet, a page you added) comes up ticked, reading{' '}
-          <strong className="text-foreground">Not published</strong>.
+          <strong className="text-foreground">Not published</strong>. A page that is{' '}
+          <strong className="text-foreground">Up to date</strong> starts unticked because there is
+          nothing new to publish. It is still online.
         </p>
         <p>
           Published pages form a tree: every series publishes as{' '}
