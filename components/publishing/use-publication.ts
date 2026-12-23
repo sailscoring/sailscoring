@@ -17,7 +17,14 @@ import { defaultPageSlug, fleetSubPath, kebab, suggestFolder } from '@/lib/publi
 import { sharedFolderSegment } from '@/lib/published-tree';
 import { groupApplies, resolvePublishingGroups } from '@/lib/publishing-groups';
 import { isExtraPage, resolvePublishPages, PRIZES_PAGE, type PublishPage } from '@/lib/publish-pages';
-import { buildPageRows, DEFAULT_PAGE_KEY, startsTicked, type PageRow } from '@/lib/publish-rows';
+import {
+  buildPageRows,
+  DEFAULT_PAGE_KEY,
+  pageAfterPublish,
+  startsTicked,
+  type PageAfterPublish,
+  type PageRow,
+} from '@/lib/publish-rows';
 import { orphanedPageNotes, withPageNote, type NotePageRef } from '@/lib/page-note';
 import { useSubSeriesBySeries } from '@/hooks/use-sub-series';
 import { useSplitFleetState } from '@/hooks/use-split-fleets';
@@ -73,6 +80,8 @@ export interface JustPublished {
   title: string;
   /** The URL to send people: the one page's, or the event's. */
   url: string;
+  /** Every page there was to publish, as it was listed, and whether it went. */
+  pages: PageAfterPublish[];
 }
 
 export interface UsePublicationInput {
@@ -571,7 +580,10 @@ export function usePublication({
       setChoices(Object.fromEntries(missed.map((p) => [rowKeyOf(p), true])));
       setPathEdits((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !goingKeys.has(key))));
       setFtpOutcome(outcome ?? null);
-      setJustPublished(describePublished(going, result));
+      setJustPublished({
+        ...describePublished(going, result),
+        pages: rows.filter((r) => r.state !== 'empty').map(pageAfterPublish),
+      });
     } catch (e) {
       // A second series in the same folder finds `standings` taken: offer the
       // series' own name instead.
@@ -593,7 +605,7 @@ export function usePublication({
 
   /** What to say of a publish that has just worked, and which URL it is
    *  about: the page itself when only one went out. */
-  function describePublished(going: PublicationRow[], result: PublishResult): JustPublished {
+  function describePublished(going: PublicationRow[], result: PublishResult): Omit<JustPublished, 'pages'> {
     const count = pageCountOf(going);
     const prefix = hasBlocks ? '' : (sharedFolderSegment(result.pages.map((p) => subPathOf(p.url))) ?? '');
     const all = result.pages.length === 1 && !hasBlocks ? result.pages[0].url : addressOf(result.slug, prefix);

@@ -1,6 +1,7 @@
 import { ApiError, ArchivedApiError, ForbiddenApiError, SecurityCheckApiError } from '@/lib/api-client';
 import { READ_ONLY_MESSAGES } from '@/lib/open-series-error';
 import { orcCourseGapClause } from '@/lib/orc-certificate';
+import { CHANGES_NOT_PUBLISHED, type PageAfterPublish } from '@/lib/publish-rows';
 import type { OrcScoringOptionCatalog, UnscoredRaceNote } from '@/lib/types';
 
 /** Sanitise free-typed slug / sub-path input to the allowed character set. */
@@ -46,6 +47,15 @@ export function formatNameList(names: string[]): string {
   if (names.length === 0) return 'another series';
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** A publish that has just worked, as a screen reader hears it: what went
+ *  out, and any page whose changes didn't. */
+export function describePublished(title: string, pages: PageAfterPublish[]): string {
+  const heldBack = pages.filter((p) => p.note === CHANGES_NOT_PUBLISHED).map((p) => p.label);
+  return heldBack.length > 0
+    ? `${title}. ${CHANGES_NOT_PUBLISHED}: ${formatNameList(heldBack)}.`
+    : `${title}.`;
 }
 
 /** What to say when a request from the Publishing tab or the Publish dialog

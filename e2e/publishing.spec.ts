@@ -946,6 +946,15 @@ test('unticking a published fleet on re-publish leaves its page live and unchang
   ]);
   expect(resp.ok()).toBeTruthy();
 
+  // The pages stay listed, saying which went out and which didn't, under the
+  // time they were published.
+  await expect(dialog.getByTestId('just-published')).toHaveText('Published IRC');
+  await expect(dialog.getByTestId('published-page-IRC')).toHaveText('IRCPublished');
+  await expect(dialog.getByTestId('published-page-Cruiser')).toHaveText('CruiserChanges not published');
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.getByText(/^Last published /)).toBeVisible();
+  await expect(dialog.getByRole('status')).toHaveText('Published IRC. Changes not published: Cruiser.');
+
   // Cruiser's page stays live at its frozen URL, still showing the pre-edit
   // content (the new boat was not published because Cruiser was unticked).
   const cruiserSkipped = await page.request.get(`${base}/cruiser`);

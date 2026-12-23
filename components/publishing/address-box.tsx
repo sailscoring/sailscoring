@@ -59,17 +59,20 @@ export function BreakingUrl({ url }: { url: string }) {
 /**
  * The URL to give out: a link with Copy link and Open page once it is live,
  * and before that the URL it will be, with `action`. Straight after a publish
- * it carries `title`, saying what went out.
+ * it carries `title`, saying what went out, as a status for screen readers
+ * unless `announce` is false: the caller then says it.
  */
 export function AddressBox({
   url,
   live,
   title,
+  announce = true,
   action,
 }: {
   url: string;
   live: boolean;
   title?: string;
+  announce?: boolean;
   action?: ReactNode;
 }) {
   return (
@@ -82,7 +85,11 @@ export function AddressBox({
       data-testid="publication-address"
     >
       {title && (
-        <p className="mb-1.5 flex items-center gap-2 font-medium" role="status" data-testid="just-published">
+        <p
+          className="mb-1.5 flex items-center gap-2 font-medium"
+          role={announce ? 'status' : undefined}
+          data-testid="just-published"
+        >
           <CheckIcon className="h-4 w-4 shrink-0 text-green-700 dark:text-green-400" aria-hidden="true" />
           {title}
         </p>

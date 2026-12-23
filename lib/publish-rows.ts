@@ -171,6 +171,36 @@ export function startsTicked(
   return !row.live;
 }
 
+/** Said of a live page whose results have changed and weren't published. */
+export const CHANGES_NOT_PUBLISHED = 'Changes not published';
+
+/** A page as a publish left it. */
+export interface PageAfterPublish {
+  key: string;
+  label: string;
+  /** What the page says when this publish didn't include it; absent when it
+   *  did. */
+  note?: string;
+  /** Publishing the page would put up something new. */
+  due: boolean;
+}
+
+/**
+ * What a publish that has just worked did with a page, given the row as it
+ * stood when Publish was pressed. A page left unticked keeps what it had, so
+ * a live one is still online, with older results if it had changed.
+ */
+export function pageAfterPublish(
+  row: Pick<PageRow, 'key' | 'label' | 'live' | 'state'> & { ticked: boolean },
+): PageAfterPublish {
+  const { key, label, live, state, ticked } = row;
+  if (ticked) return { key, label, due: false };
+  if (!live || state === 'not-published') return { key, label, note: 'Not published', due: false };
+  if (state === 'up-to-date') return { key, label, note: 'Up to date', due: false };
+  if (state === 'changed') return { key, label, note: CHANGES_NOT_PUBLISHED, due: true };
+  return { key, label, note: 'Not published this time', due: true };
+}
+
 /** The settings every page shares, as far as the series has them: one left
  *  out isn't mentioned. */
 export interface PageSettings {

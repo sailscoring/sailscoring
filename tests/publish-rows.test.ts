@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { describePublished } from '@/components/publishing/publish-format';
 import type { PublishPage } from '@/lib/publish-pages';
 import {
   buildPageRows,
   DEFAULT_PAGE_KEY,
   describePageSettings,
+  pageAfterPublish,
   startsTicked,
   type PageRow,
   type PageRowsInput,
@@ -135,6 +137,47 @@ describe('startsTicked', () => {
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'loading' })).toBe(false);
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'failed' })).toBe(true);
     expect(startsTicked(row({ live: false }), { isPublished: true, states: 'failed' })).toBe(false);
+  });
+});
+
+describe('pageAfterPublish', () => {
+  const after = (over: Partial<Parameters<typeof pageAfterPublish>[0]>) =>
+    pageAfterPublish({ key: 'IRC', label: 'IRC', live: true, ticked: false, ...over });
+
+  it('has nothing to add about a page that was published, whatever it was before', () => {
+    expect(after({ ticked: true, state: 'changed' })).toEqual({ key: 'IRC', label: 'IRC', due: false });
+    expect(after({ ticked: true, live: false, state: 'not-published' }).note).toBeUndefined();
+  });
+
+  it('tells a page held back with older results online from one that isn’t online', () => {
+    expect(after({ state: 'changed' })).toMatchObject({ note: 'Changes not published', due: true });
+    expect(after({ live: false, state: 'not-published' })).toMatchObject({ note: 'Not published', due: false });
+    expect(after({ live: false })).toMatchObject({ note: 'Not published' });
+  });
+
+  it('says a page left alone is up to date', () => {
+    expect(after({ state: 'up-to-date' })).toMatchObject({ note: 'Up to date', due: false });
+  });
+
+  it('claims no more than it knows of a page that can’t say whether it changed', () => {
+    expect(after({ state: 'unknown' }).note).toBe('Not published this time');
+    expect(after({}).note).toBe('Not published this time');
+  });
+});
+
+describe('describePublished', () => {
+  const pages = [
+    { key: 'A', label: 'Class 1', due: false },
+    { key: 'B', label: 'Class 2', note: 'Changes not published', due: true },
+    { key: 'C', label: 'Class 3', note: 'Changes not published', due: true },
+    { key: 'D', label: 'Entries', note: 'Up to date', due: false },
+  ];
+
+  it('says what was published, and which changes weren’t', () => {
+    expect(describePublished('Published Class 1', pages)).toBe(
+      'Published Class 1. Changes not published: Class 2 and Class 3.',
+    );
+    expect(describePublished('Published 1 page', pages.slice(0, 1))).toBe('Published 1 page.');
   });
 });
 
