@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 
 import { getDb } from './db/client';
 import * as schema from './db/schema';
+import { BLOB_LIMIT_MS, withTimeLimit } from './time-limits';
 
 /**
  * Storage for published results HTML (ADR-008 Phase 9). Two backends behind one
@@ -19,6 +20,9 @@ import * as schema from './db/schema';
  * `readPublishedHtml` dispatches on its shape. This keeps local development
  * free of external services (the ADR's stated goal) without the `/p/{slug}`
  * route having to know which backend produced a publication.
+ *
+ * Every call to Blob has a time limit, after which it is aborted and throws.
+ * A write given up on may still land, if Blob already had all of it.
  */
 
 const DB_PREFIX = 'db:';
@@ -36,12 +40,15 @@ export async function putPublishedHtml(
   contentType = 'text/html; charset=utf-8',
 ): Promise<string> {
   if (blobTokenConfigured()) {
-    const blob = await put(key, body, {
-      access: 'public',
-      contentType,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
+    const blob = await withTimeLimit(BLOB_LIMIT_MS, `writing ${key} to Blob`, (abortSignal) =>
+      put(key, body, {
+        access: 'public',
+        contentType,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        abortSignal,
+      }),
+    );
     return blob.url;
   }
 
@@ -77,8 +84,10 @@ export async function readPublishedHtml(
     return row?.html ?? null;
   }
 
-  const res = await fetch(locator, { cache: 'no-store' });
-  return res.ok ? res.text() : null;
+  return withTimeLimit(BLOB_LIMIT_MS, `reading ${locator}`, async (signal) => {
+    const res = await fetch(locator, { cache: 'no-store', signal });
+    return res.ok ? res.text() : null;
+  });
 }
 
 /**
@@ -96,7 +105,7 @@ export async function deletePublishedHtml(locator: string): Promise<void> {
       .where(eq(schema.publishedBlobs.key, key));
     return;
   }
-  await del(locator);
+  await deleteFromBlob(locator);
 }
 
 /**
@@ -117,9 +126,15 @@ export async function readPublishedObject(
   if (!blobTokenConfigured()) return readFallbackObject(key);
   // An object written once at a content-addressed key and never overwritten
   // can come from Blob's edge cache: no version of it can be stale.
-  const result = await get(key, { access: 'public', useCache: opts.immutable === true });
-  if (!result || result.statusCode !== 200) return null;
-  return new Response(result.stream).text();
+  return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
+    const result = await get(key, {
+      access: 'public',
+      useCache: opts.immutable === true,
+      abortSignal,
+    });
+    if (!result || result.statusCode !== 200) return null;
+    return new Response(result.stream).text();
+  });
 }
 
 /**
@@ -138,18 +153,21 @@ export async function readPublishedObjectIfChanged(
     const tag = createHash('md5').update(text).digest('hex');
     return tag === etag ? { unchanged: true } : { unchanged: false, text, etag: tag };
   }
-  const result = await get(key, {
-    access: 'public',
-    useCache: false,
-    ...(etag ? { ifNoneMatch: etag } : {}),
+  return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
+    const result = await get(key, {
+      access: 'public',
+      useCache: false,
+      abortSignal,
+      ...(etag ? { ifNoneMatch: etag } : {}),
+    });
+    if (!result) return null;
+    if (result.statusCode === 304) return { unchanged: true };
+    return {
+      unchanged: false,
+      text: await new Response(result.stream).text(),
+      etag: result.blob.etag,
+    };
   });
-  if (!result) return null;
-  if (result.statusCode === 304) return { unchanged: true };
-  return {
-    unchanged: false,
-    text: await new Response(result.stream).text(),
-    etag: result.blob.etag,
-  };
 }
 
 async function readFallbackObject(key: string): Promise<string | null> {
@@ -167,5 +185,11 @@ export async function deletePublishedObject(key: string): Promise<void> {
     await getDb().delete(schema.publishedBlobs).where(eq(schema.publishedBlobs.key, key));
     return;
   }
-  await del(key);
+  await deleteFromBlob(key);
+}
+
+function deleteFromBlob(urlOrKey: string): Promise<void> {
+  return withTimeLimit(BLOB_LIMIT_MS, `deleting ${urlOrKey} from Blob`, (abortSignal) =>
+    del(urlOrKey, { abortSignal }),
+  );
 }

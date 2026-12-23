@@ -1,12 +1,12 @@
 /**
- * How long the app waits on Postgres before giving up on it, and what every
- * caller can tell from the error.
+ * How long the app waits on the services it depends on before giving up on
+ * them, and what every caller can tell from the error.
  *
  * A connection can stop answering without closing: the operating system then
  * takes many minutes to notice, and a request waiting on it ran to Vercel's
  * 300s limit with nothing logged. The database's own 60s limits (DEPLOY.md,
- * *Database timeouts*) can't help, since its answer never arrives. These are
- * the limits on our side.
+ * *Database timeouts*) can't help, since its answer never arrives, and Blob's
+ * client waits 300s for a reply. These are the limits on our side.
  */
 
 /** Next.js sets this while building the app's server code, so a script run
@@ -25,6 +25,12 @@ export const DB_QUERY_SECONDS = inApp ? 15 : 75;
 /** Seconds a transaction may wait for a connection of its own. Its queries
  *  then each have {@link DB_QUERY_SECONDS}. */
 export const DB_QUEUE_SECONDS = inApp ? 10 : 75;
+
+/** One read, write or delete of a stored page, its whole body included. */
+export const BLOB_LIMIT_MS = 10_000;
+
+/** One purge of pages from the CDN. */
+export const PURGE_LIMIT_MS = 5_000;
 
 /** Something the app depends on didn't answer, or not in time. Trying the
  *  same request again shortly may work, so the APIs answer it with a 503. */
@@ -55,4 +61,32 @@ export function isUnavailable(err: unknown): boolean {
     e = e.cause;
   }
   return false;
+}
+
+/**
+ * Run `fn`, failing with an {@link UnavailableError} once `ms` is up, whether
+ * or not `fn` stops when its signal aborts.
+ *
+ * The signal aborts with an `AbortError`, and `AbortSignal.timeout` is not a
+ * substitute: Blob's client takes its `TimeoutError` for a network failure and
+ * goes on retrying, for minutes, with a signal that has already fired.
+ */
+export async function withTimeLimit<T>(
+  ms: number,
+  what: string,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new UnavailableError(`${what} took longer than ${ms / 1000}s`));
+      controller.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([fn(controller.signal), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

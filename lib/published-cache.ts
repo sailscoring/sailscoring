@@ -1,6 +1,8 @@
 import 'server-only';
 import { dangerouslyDeleteByTag } from '@vercel/functions';
 
+import { PURGE_LIMIT_MS, withTimeLimit } from './time-limits';
+
 /**
  * CDN cache invalidation for the public `/p/` pages.
  *
@@ -44,7 +46,9 @@ export const DIRECTORY_CACHE_TAG = 'p:directory';
  *
  * Failure is logged, not thrown. The write it follows has already succeeded,
  * and failing it would be worse than the staleness, which `s-maxage` bounds
- * (a day for most pages; see `app/p/[[...slug]]/route.ts`).
+ * (a day for most pages; see `app/p/[[...slug]]/route.ts`). A purge past its
+ * time limit counts as failed. The call can't be cancelled, so it may still
+ * go through, which only costs those pages another read of the snapshot.
  *
  * Call it after the write commits and the public site snapshot is rebuilt,
  * never before: the pages render from the snapshot, so a reader arriving
@@ -80,7 +84,7 @@ export async function purgeDirectoryCache(): Promise<void> {
 async function deleteTags(tags: string[]): Promise<void> {
   if (!process.env.VERCEL) return;
   try {
-    await dangerouslyDeleteByTag(tags);
+    await withTimeLimit(PURGE_LIMIT_MS, 'purging the CDN', () => dangerouslyDeleteByTag(tags));
   } catch (err) {
     console.error('purgePublishedCache failed (non-fatal):', err);
   }

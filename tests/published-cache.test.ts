@@ -2,6 +2,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 const deleteByTag = vi.hoisted(() => vi.fn());
 vi.mock('@vercel/functions', () => ({ dangerouslyDeleteByTag: deleteByTag }));
+vi.mock('@/lib/time-limits', async (original) => ({
+  ...(await original<typeof import('@/lib/time-limits')>()),
+  PURGE_LIMIT_MS: 50,
+}));
 
 import {
   DIRECTORY_CACHE_TAG,
@@ -49,6 +53,15 @@ describe('purgePublishedCache', () => {
     await purgeDirectoryCache();
     expect(deleteByTag).toHaveBeenCalledWith([DIRECTORY_CACHE_TAG]);
     
+  });
+
+  it('gives up on a purge that never finishes', async () => {
+    process.env.VERCEL = '1';
+    deleteByTag.mockReturnValueOnce(new Promise(() => {}));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await purgePublishedCache('ws-1');
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 
   it('swallows a purge failure: the write it follows already succeeded', async () => {
