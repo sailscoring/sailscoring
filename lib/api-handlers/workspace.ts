@@ -25,6 +25,7 @@ import {
   featureToggleSchema,
 } from '@/lib/validation/workspace';
 import { refreshPublicDirectory, refreshPublicSite } from '@/lib/public-site/refresh';
+import { forgetPublicationChecks } from '@/lib/published-repository';
 
 /**
  * ADR-009 M4 — the caller's resolved identity and active workspace, for
@@ -117,6 +118,8 @@ export async function setWorkspaceFeature(
   // toggle is rare enough to refresh on every change.
   if (next.enabledFeatures.includes(input.feature) !== wasEnabled) {
     await refreshPublicSite(workspace.workspaceId);
+    // Some, such as prizes, decide which pages a series publishes.
+    await forgetPublicationChecks(workspace.workspaceId);
   }
   return {
     enabledFeatures: next.enabledFeatures,

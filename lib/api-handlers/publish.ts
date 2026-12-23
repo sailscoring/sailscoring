@@ -23,6 +23,7 @@ import {
   getPublishedPlacings,
   getPublishedSeasonTree,
   getSeriesName,
+  keepPublicationCheck,
   listPublishedForWorkspace,
   pinPublishedFolderLabelIfAbsent,
   savePublished,
@@ -32,6 +33,7 @@ import { eventFolderOf, seasonLikeSlug } from '@/lib/published-tree';
 import { groupApplies, producesPage, resolvePublishingGroups } from '@/lib/publishing-groups';
 import { coverageOf, followPages, groupCoverage } from '@/lib/published-placings';
 import { CHAMPIONSHIP_PAGE, RACE_RESULTS_PAGE, SCORING_NOTES_PAGE } from '@/lib/publish-pages';
+import { unpublishedChanges } from '@/lib/publish-rows';
 import { isAuxiliaryPage } from '@/lib/published-index';
 import { readCourseBackground } from '@/lib/course-cards/backgrounds-server';
 import { buildFleetHtmlFiles, type FleetHtmlBuild, type FleetHtmlFile } from '@/lib/results-export';
@@ -46,6 +48,7 @@ import { deletePublishedView, writePublishedView } from '@/lib/public-api/store'
 import type {
   Fleet,
   LeftOutPage,
+  PageStates,
   PublicationStatus,
   PublishResult,
   PublishedListItem,
@@ -1044,6 +1047,11 @@ export async function getPublication(
     published: existing ? toResult(workspace.workspaceSlug, existing) : null,
     seasons,
     suggestedSeason,
+    seriesVersion: series.version ?? 1,
+    checked:
+      existing?.checked && existing.checked.contentHash === existing.contentHash
+        ? { version: existing.checked.version, result: existing.checked.result }
+        : null,
   };
 }
 
@@ -1064,19 +1072,44 @@ export async function getPublication(
  *
  * Each page also lists the races holding it, matched the way a publish
  * matches them, so the dialog can say so whichever tab it was opened from.
+ *
+ * Whether there is anything to publish is kept with the publication, so that
+ * it isn't worked out again until something changes.
  */
 export async function getPageStates(
   workspace: WorkspaceContext,
   seriesId: string,
-): Promise<PublishPageStatus[]> {
+): Promise<PageStates> {
+  const { publication, ...states } = await buildPageStates(workspace, seriesId);
+  if (!publication) return states;
+  if (await keepPublicationCheck(publication, states.version, unpublishedChanges(states.pages))) return states;
+  // Published, or a page unpublished or moved, while the pages were being
+  // built: they were compared with ones no longer live, so ask again.
+  const { publication: current, ...again } = await buildPageStates(workspace, seriesId);
+  if (current) await keepPublicationCheck(current, again.version, unpublishedChanges(again.pages));
+  return again;
+}
+
+async function buildPageStates(
+  workspace: WorkspaceContext,
+  seriesId: string,
+): Promise<PageStates & { publication: PublishedSeries | null }> {
   const target = await resolvePublicationTarget(workspace, seriesId, {}, {}, { validateSlug: false });
   const { existing, slug } = target;
+  // Read before anything the pages are built from. An edit moves the version
+  // once it is written, so one that lands meanwhile has a later version, and
+  // this answer isn't taken for it.
+  const about = {
+    version: target.series.version ?? 1,
+    publishedAt: existing?.publishedAt ?? null,
+    publication: existing,
+  };
   let plan: PublicationPlan;
   try {
     plan = await planPublication(workspace, target, {}, {});
   } catch (e) {
     // A series with no entries builds no pages yet: an answer, not a failure.
-    if (!existing && e instanceof NotFoundError) return [];
+    if (!existing && e instanceof NotFoundError) return { ...about, pages: [] };
     throw e;
   }
   const base = `${appBase()}/p/${workspace.workspaceSlug}/${slug}`;
@@ -1142,7 +1175,7 @@ export async function getPageStates(
       held: [],
     });
   }
-  return pages;
+  return { ...about, pages };
 }
 
 /**

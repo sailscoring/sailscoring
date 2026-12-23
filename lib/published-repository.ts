@@ -1,5 +1,5 @@
 import 'server-only';
-import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { getDb } from './db/client';
 import * as schema from './db/schema';
@@ -21,7 +21,7 @@ export {
   type PublishedSeason,
   type PublishedSeasonTreeRows,
 } from './published-season-tree';
-import type { PublicationSummary, PublishedSeries, PublishedSeriesPage } from './types';
+import type { PublicationSummary, PublishedSeries, PublishedSeriesPage, UnpublishedChanges } from './types';
 
 /**
  * Server-side data access for `published_series` (ADR-008 Phase 9/10, #153).
@@ -51,6 +51,7 @@ function rowToPublished(row: PublishedRow): PublishedSeries {
     summary: row.summary ?? null,
     apiView: row.apiView,
     leftOut: row.leftOut ?? null,
+    checked: row.checked ?? null,
   };
 }
 
@@ -281,6 +282,7 @@ async function readGroupMembers(where: SQL): Promise<PublishedGroupMember[]> {
       publishedVersion: schema.publishedSeries.publishedVersion,
       summary: schema.publishedSeries.summary,
       leftOut: schema.publishedSeries.leftOut,
+      checked: schema.publishedSeries.checked,
       apiView: schema.publishedSeries.apiView,
     })
     .from(schema.publishedSeries)
@@ -1062,6 +1064,7 @@ export async function savePublished(
         summary: p.summary ?? null,
         apiView: p.apiView ?? false,
         leftOut: p.leftOut ?? null,
+        checked: null,
       })
       .onConflictDoUpdate({
         target: schema.publishedSeries.id,
@@ -1077,6 +1080,8 @@ export async function savePublished(
           summary: p.summary ?? null,
           apiView: p.apiView ?? false,
           leftOut: p.leftOut ?? null,
+          // An answer about the publication as it was.
+          checked: null,
         },
       });
     if (placings) {
@@ -1100,6 +1105,50 @@ export async function savePublished(
 }
 
 const PLACINGS_BATCH = 500;
+
+/**
+ * Keep the answer to whether `publication`, as it was read, has something new
+ * to publish at the series version given. Bookkeeping, not a change to the
+ * publication or an edit to the series: no version, activity or public page
+ * moves with it.
+ *
+ * Returns false, having kept nothing, when the publication has changed since
+ * it was read, so that the answer is about pages no longer live. An answer for
+ * a later version is left in place.
+ */
+export async function keepPublicationCheck(
+  publication: PublishedSeries,
+  version: number,
+  result: UnpublishedChanges,
+): Promise<boolean> {
+  const t = schema.publishedSeries;
+  const same = and(
+    eq(t.id, publication.id),
+    eq(t.contentHash, publication.contentHash),
+    // A publish that puts up nothing new can still change what is left out.
+    publication.leftOut
+      ? sql`${t.leftOut} = ${JSON.stringify(publication.leftOut)}::jsonb`
+      : isNull(t.leftOut),
+  );
+  const kept = await getDb()
+    .update(t)
+    .set({ checked: { version, contentHash: publication.contentHash, result } })
+    .where(and(same, sql`coalesce((${t.checked}->>'version')::int, 0) <= ${version}`))
+    .returning({ id: t.id });
+  if (kept.length > 0) return true;
+  const [still] = await getDb().select({ id: t.id }).from(t).where(same).limit(1);
+  return still !== undefined;
+}
+
+/** Forget what every publication's last check found, after a workspace setting
+ *  that shows on published pages has changed: no series' version moves with
+ *  it. */
+export async function forgetPublicationChecks(workspaceId: string): Promise<void> {
+  await getDb()
+    .update(schema.publishedSeries)
+    .set({ checked: null })
+    .where(and(eq(schema.publishedSeries.workspaceId, workspaceId), isNotNull(schema.publishedSeries.checked)));
+}
 
 type PlacingRow = typeof schema.publishedPlacings.$inferSelect;
 

@@ -65,6 +65,7 @@ import type {
   SubdivisionAxis,
   PublicationSummary,
   LeftOutPage,
+  PublicationCheck,
   PublishedSeriesPage,
 } from '@/lib/types';
 import type {
@@ -1253,6 +1254,12 @@ export const publishedSeries = pgTable(
     // purpose from one added since. Null on a row published before the column
     // existed, until it is next published.
     leftOut: jsonb('left_out').$type<LeftOutPage[]>(),
+    // What the last check of the pages against the series found, with the
+    // series version and the content hash it is for, so that a page load
+    // needn't build every page to say whether there is something new to
+    // publish. Null until checked, and again whenever the publication
+    // changes.
+    checked: jsonb('checked').$type<PublicationCheck>(),
   },
   (table) => [
     // Non-unique: a slug is a shared namespace (several series can publish into

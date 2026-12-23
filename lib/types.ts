@@ -1780,6 +1780,9 @@ export interface PublishedSeries {
   // unpublishing one page adds it. Null/absent on a row published before
   // they were recorded.
   leftOut?: LeftOutPage[] | null;
+  // What the last check of the pages against the series found, until the
+  // publication next changes. Null when it hasn't been checked since.
+  checked?: PublicationCheck | null;
 }
 
 /** A page a publication leaves out, named as a published page is. */
@@ -1914,6 +1917,35 @@ export interface FtpPublishOutcome {
  * URL preview), the default slug to offer on first publish, and the current
  * publication if any.
  */
+/** Whether a published series has something new to publish: `changes` when
+ *  it has, `none` when every page is up to date, `unsure` when a page can't be
+ *  compared. */
+export type UnpublishedChanges = 'changes' | 'none' | 'unsure';
+
+/** An answer to whether a series has something new to publish, kept with the
+ *  publication so that it needn't be worked out again until the series is
+ *  edited. */
+export interface PublicationCheck {
+  /** The series version it answers for. */
+  version: number;
+  /** The publication's content hash when it was checked: with any other, the
+   *  answer is about pages that have since been replaced. */
+  contentHash: string;
+  result: UnpublishedChanges;
+}
+
+/** Every page of a series and where it stands, and what that was worked out
+ *  from. An edit saved while it was being worked out may show in it, but the
+ *  version is always one the answer covers in full. */
+export interface PageStates {
+  /** The series version the pages were built from. */
+  version: number;
+  /** When the publication they were compared with was published; null when
+   *  the series isn't published. */
+  publishedAt: number | null;
+  pages: PublishPageStatus[];
+}
+
 export interface PublicationStatus {
   workspaceSlug: string;
   suggestedSlug: string;          // kebab(series name) — default for first publish
@@ -1925,6 +1957,12 @@ export interface PublicationStatus {
   /** The season the dialog defaults to: the series' start-date year, or the
    *  current year for an undated series. */
   suggestedSeason: string;
+  /** The series' version, which moves with every edit, whoever made it. */
+  seriesVersion: number;
+  /** The last answer to whether there is something new to publish, and the
+   *  series version it is for. Null when nobody has asked since the
+   *  publication last changed. */
+  checked: { version: number; result: UnpublishedChanges } | null;
 }
 
 /**

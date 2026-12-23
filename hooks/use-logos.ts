@@ -10,6 +10,7 @@ import {
 import type { Logo, LogoDefaults } from '@/lib/types';
 
 import { queryKeys } from './query-keys';
+import { forgetPublications } from './use-published';
 
 export function useLogos(enabled = true) {
   return useQuery<Logo[]>({
@@ -50,6 +51,7 @@ export function useDeleteLogo() {
     mutationFn: (id: string) => logoRepo.delete(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.logos.list() });
+      forgetPublications(qc);
     },
   });
 }
@@ -112,6 +114,7 @@ export function useSetLogoDefaults() {
     },
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.logos.defaults(), data);
+      forgetPublications(qc);
     },
   });
 }

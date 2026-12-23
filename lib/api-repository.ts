@@ -63,7 +63,7 @@ import type {
   Series,
   SubSeries,
   TcfRecord,
-  PublishPageStatus,
+  PageStates,
   PublishResult,
   PublishedListItem,
   PublicationStatus,
@@ -940,8 +940,8 @@ export function getPublication(seriesId: string): Promise<PublicationStatus> {
 /** Every page of this series and whether publishing would change it,
  *  including live pages a publish no longer rebuilds — what the Publishing
  *  tab and the Publish dialog list. */
-export function getPageStates(seriesId: string): Promise<PublishPageStatus[]> {
-  return apiFetch<PublishPageStatus[]>(`/api/v1/series/${seriesId}/publish/pages`);
+export function getPageStates(seriesId: string): Promise<PageStates> {
+  return apiFetch<PageStates>(`/api/v1/series/${seriesId}/publish/page-states`);
 }
 
 /** Unpublish this series' live publication (the publish dialog's convenience

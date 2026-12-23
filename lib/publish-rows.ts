@@ -12,7 +12,13 @@
  */
 
 import { type PublishPage } from './publish-pages';
-import type { PublishedPageState, PublishPageStatus, PublishResult, UnscoredRaceNote } from './types';
+import type {
+  PublishedPageState,
+  PublishPageStatus,
+  PublishResult,
+  UnpublishedChanges,
+  UnscoredRaceNote,
+} from './types';
 
 /** The key of the lone default page's row. Its name can be synthetic
  *  ("Default", "Unknown"), so it is known by its place instead. */
@@ -169,6 +175,21 @@ export function startsTicked(
   if (row.state === 'not-published') return !row.leftOut;
   // Just added, and the server hasn't been asked about it yet.
   return !row.live;
+}
+
+/**
+ * Whether a published series has something new to publish: a page publishing
+ * would change, put up for the first time or take down. A page the scorer
+ * left out isn't counted, being off on purpose. Pages this can't be said of
+ * leave it unsure: one published before its content hash was kept, and one the
+ * series no longer has, which stays online as it was.
+ */
+export function unpublishedChanges(pages: Pick<PublishPageStatus, 'state' | 'leftOut'>[]): UnpublishedChanges {
+  const due = pages.some(
+    (p) => p.state === 'changed' || p.state === 'retracting' || (p.state === 'not-published' && !p.leftOut),
+  );
+  if (due) return 'changes';
+  return pages.some((p) => p.state === 'unknown' || p.state === 'leftover') ? 'unsure' : 'none';
 }
 
 /** Said of a live page whose results have changed and weren't published. */

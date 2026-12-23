@@ -23,6 +23,7 @@ import * as categories from '@/lib/api-handlers/categories';
 import * as competitors from '@/lib/api-handlers/competitors';
 import * as identities from '@/lib/api-handlers/competitor-identity';
 import { setWorkspaceLogo } from '@/lib/api-handlers/logos';
+import { getPageStates, getPublication, publishSeries } from '@/lib/api-handlers/publish';
 import { createRanking, deleteRanking, putRanking } from '@/lib/api-handlers/rankings';
 import * as seasons from '@/lib/api-handlers/seasons';
 import * as series from '@/lib/api-handlers/series';
@@ -195,6 +196,25 @@ describe.skipIf(!DATABASE_URL)('writers purge the public cache', () => {
     await publish(ctx, id);
     await series.putSeries(ctx, id, sampleSeries(id, 'Renamed after publishing'));
     expectPurged(ctx);
+  });
+
+  test('asking whether there is anything new to publish purges nothing', async () => {
+    const ctx = await newWorkspace();
+    const id = await newSeries(ctx);
+    const boat = uuid();
+    await competitors.putCompetitor(ctx, id, boat, {
+      id: boat, seriesId: id, fleetIds: [], sailNumber: '1', names: ['Alice'], clubs: [],
+      gender: '' as const, age: null, createdAt: Date.now(),
+    });
+    await publishSeries(ctx, id, {});
+    deleteByTag.mockReset();
+    await getPageStates(ctx, id);
+    expect((await getPublication(ctx, id)).checked?.result).toBe('none');
+    expect(deleteByTag).not.toHaveBeenCalled();
+
+    // A change of feature can change the pages without touching the series.
+    await setWorkspaceFeature(ctx, { feature: 'csv-finish-import', enabled: true });
+    expect((await getPublication(ctx, id)).checked).toBeNull();
   });
 
   test("a published series' placement, order and deletion", async () => {

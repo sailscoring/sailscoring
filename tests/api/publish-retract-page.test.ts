@@ -214,7 +214,7 @@ describe.skipIf(skip)('publish handler — retracting one page', () => {
     expect(await readPublishedHtml(moved.blobUrl)).not.toBeNull();
     expect(after.publishedAt).toBe(before.publishedAt);
 
-    const state = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Whitesails')!;
+    const state = (await getPageStates(ctx, seriesId)).pages.find((p) => p.fleetName === 'Whitesails')!;
     expect(state.state).toBe('up-to-date');
     expect(state.url?.endsWith('/ws')).toBe(true);
     // And the next publish leaves it there.

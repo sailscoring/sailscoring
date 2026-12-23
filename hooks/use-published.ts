@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { getPublication, listPublished, unpublishById } from '@/lib/api-repository';
 import type { PublicationStatus, PublishedListItem } from '@/lib/types';
@@ -26,6 +26,14 @@ export function usePublicationStatus(seriesId: string | null) {
   });
 }
 
+/** Drop what is known of every series' published pages, after a change made
+ *  outside the series that can alter them: they are asked about afresh when
+ *  one is next opened. */
+export function forgetPublications(qc: QueryClient) {
+  qc.removeQueries({ queryKey: ['published', 'status'] });
+  qc.removeQueries({ queryKey: ['published', 'pageStates'] });
+}
+
 /** Unpublish by publication id, then refresh the listing. */
 export function useUnpublish() {
   const qc = useQueryClient();
@@ -33,6 +41,7 @@ export function useUnpublish() {
     mutationFn: (id: string) => unpublishById(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.published.list() });
+      forgetPublications(qc);
     },
   });
 }

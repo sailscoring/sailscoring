@@ -7,6 +7,7 @@ import {
   describePageSettings,
   pageAfterPublish,
   startsTicked,
+  unpublishedChanges,
   type PageRow,
   type PageRowsInput,
 } from '@/lib/publish-rows';
@@ -137,6 +138,38 @@ describe('startsTicked', () => {
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'loading' })).toBe(false);
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'failed' })).toBe(true);
     expect(startsTicked(row({ live: false }), { isPublished: true, states: 'failed' })).toBe(false);
+  });
+});
+
+describe('unpublishedChanges', () => {
+  const upToDate = status('IRC', 'up-to-date');
+
+  it('counts a page that changed, is new, or is to come down', () => {
+    expect(unpublishedChanges([upToDate, status('ECHO', 'changed')])).toBe('changes');
+    expect(unpublishedChanges([upToDate, status('ECHO', 'not-published')])).toBe('changes');
+    expect(unpublishedChanges([upToDate, status('ECHO', 'retracting')])).toBe('changes');
+    expect(unpublishedChanges([status('ECHO', 'unknown'), status('IRC', 'changed')])).toBe('changes');
+  });
+
+  it('leaves out a page the scorer left out', () => {
+    expect(unpublishedChanges([upToDate, status('ECHO', 'not-published', { leftOut: true })])).toBe('none');
+    expect(unpublishedChanges([upToDate])).toBe('none');
+  });
+
+  it("is unsure of a page it can't compare, and of one that stays online as it was", () => {
+    expect(unpublishedChanges([upToDate, status('ECHO', 'unknown')])).toBe('unsure');
+    expect(unpublishedChanges([upToDate, status('Old', 'leftover')])).toBe('unsure');
+  });
+
+  it('says there are changes exactly when the dialog starts with a page ticked', () => {
+    const states: PublishPageStatus['state'][] = ['changed', 'up-to-date', 'not-published'];
+    for (const state of states) {
+      for (const leftOut of [true, false]) {
+        const s = status('IRC', state, state === 'not-published' ? { leftOut } : {});
+        const [row] = rowsOf({ pages: [page('IRC')], states: [s], statesCurrent: true, published: [] });
+        expect(startsTicked(row, { isPublished: true, states: 'ready' })).toBe(unpublishedChanges([s]) === 'changes');
+      }
+    }
   });
 });
 

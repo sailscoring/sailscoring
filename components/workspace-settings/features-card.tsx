@@ -8,6 +8,7 @@ import { Loader2 } from 'lucide-react';
 import { useFeatures } from '@/components/features-provider';
 import { Switch } from '@/components/ui/switch';
 import { queryKeys } from '@/hooks/query-keys';
+import { forgetPublications } from '@/hooks/use-published';
 import { setWorkspaceFeature } from '@/lib/api-repository';
 import { FEATURES, SELF_SERVICE_FEATURES, type FeatureKey } from '@/lib/features';
 
@@ -38,6 +39,8 @@ export function FeaturesCard() {
       // category) server-side, which live in the client query cache.
       await queryClient.invalidateQueries({ queryKey: queryKeys.series.all });
       await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all });
+      // Some features decide which pages a series publishes.
+      forgetPublications(queryClient);
       router.refresh();
     } finally {
       setPending(null);

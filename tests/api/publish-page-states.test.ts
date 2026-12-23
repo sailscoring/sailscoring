@@ -9,7 +9,7 @@
  *
  * Skipped when DATABASE_URL is unset.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { eq } from 'drizzle-orm';
 import postgres, { type Sql } from 'postgres';
@@ -22,8 +22,8 @@ import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import * as subSeries from '@/lib/api-handlers/sub-series';
-import { getPageStates, publishSeries, retractPage, unpublishBySeries } from '@/lib/api-handlers/publish';
-import { getPublishedBySeries, savePublished } from '@/lib/published-repository';
+import { getPageStates, getPublication, publishSeries, retractPage, unpublishBySeries } from '@/lib/api-handlers/publish';
+import { getPublishedBySeries, keepPublicationCheck, savePublished } from '@/lib/published-repository';
 import { createRepos } from '@/lib/postgres-repository';
 import type { Finish, PublishingGroup } from '@/lib/types';
 
@@ -117,10 +117,10 @@ describe.skipIf(skip)('publish handler — page states', () => {
   }
 
   const stateOf = async () =>
-    Object.fromEntries((await getPageStates(ctx, seriesId)).map((p) => [p.fleetName, p.state]));
+    Object.fromEntries((await getPageStates(ctx, seriesId)).pages.map((p) => [p.fleetName, p.state]));
 
   test('a series never published has every page not published, with no URL yet', async () => {
-    const states = await getPageStates(ctx, seriesId);
+    const { pages: states } = await getPageStates(ctx, seriesId);
     expect(states.map((p) => [p.fleetName, p.state, p.url])).toEqual([
       ['Cruisers', 'not-published', null],
       ['Whitesails', 'not-published', null],
@@ -129,7 +129,7 @@ describe.skipIf(skip)('publish handler — page states', () => {
 
   test('a publication of every page reads up to date, at its URLs', async () => {
     await publishSeries(ctx, seriesId, {});
-    const states = await getPageStates(ctx, seriesId);
+    const { pages: states } = await getPageStates(ctx, seriesId);
     expect(states.map((p) => p.state)).toEqual(['up-to-date', 'up-to-date']);
     expect(states[0].url?.endsWith('/cruisers')).toBe(true);
     expect(states.every((p) => p.held.length === 0)).toBe(true);
@@ -151,6 +151,90 @@ describe.skipIf(skip)('publish handler — page states', () => {
     expect(await stateOf()).toEqual({ Cruisers: 'up-to-date', Whitesails: 'up-to-date' });
   });
 
+  test('asking keeps the answer, and counts as no edit and no publish', async () => {
+    const repos = createRepos({ workspaceId });
+    const trace = async () => ({
+      series: await repos.series.get(seriesId),
+      publication: { ...(await getPublishedBySeries(seriesId))!, checked: null },
+      activity: (await db.select().from(schema.activityLog).where(eq(schema.activityLog.seriesId, seriesId))).length,
+      revisions: (await db.select({ id: schema.seriesRevision.id }).from(schema.seriesRevision)
+        .where(eq(schema.seriesRevision.seriesId, seriesId))).length,
+    });
+    await publishSeries(ctx, seriesId, {});
+    // Edits before this one capture their revisions after they return.
+    await vi.waitFor(async () => {
+      const { revisions } = await trace();
+      await new Promise((r) => setTimeout(r, 200));
+      expect((await trace()).revisions).toBe(revisions);
+    });
+    const before = await trace();
+    const { version, publishedAt } = await getPageStates(ctx, seriesId);
+    expect(version).toBe(before.series!.version);
+    expect(publishedAt).toBe(before.publication.publishedAt);
+    expect((await getPublication(ctx, seriesId)).checked).toEqual({ version, result: 'none' });
+    expect(await trace()).toEqual(before);
+  });
+
+  test('an edit leaves the answer behind, and undoing it brings it back', async () => {
+    const dnf = { ...cruiserFinish, resultCode: 'DNF' as const };
+    await finishes.putFinish(ctx, cruiserFinish.raceId, cruiserFinish.id, cruiserFinish);
+    const edited = await getPublication(ctx, seriesId);
+    expect(edited.seriesVersion).toBeGreaterThan(edited.checked!.version);
+    await getPageStates(ctx, seriesId);
+    expect((await getPublication(ctx, seriesId)).checked).toEqual({ version: edited.seriesVersion, result: 'changes' });
+
+    await finishes.putFinish(ctx, cruiserFinish.raceId, cruiserFinish.id, dnf);
+    await getPageStates(ctx, seriesId);
+    expect((await getPublication(ctx, seriesId)).checked!.result).toBe('none');
+  });
+
+  test('a changed page held back is still to be published, though the versions match', async () => {
+    const repos = createRepos({ workspaceId });
+    const current = (await repos.series.get(seriesId))!;
+    await repos.series.save({ ...current, venue: 'Lambay' });
+    const result = await publishSeries(ctx, seriesId, { fleets: ['Cruisers'] });
+    const after = await getPublication(ctx, seriesId);
+    expect(after.checked).toBeNull();
+    expect(result.publishedVersion).toBe(after.seriesVersion);
+    await getPageStates(ctx, seriesId);
+    expect((await getPublication(ctx, seriesId)).checked!.result).toBe('changes');
+    await publishSeries(ctx, seriesId, {});
+  });
+
+  test('an answer about a publication since replaced is neither kept nor used', async () => {
+    await getPageStates(ctx, seriesId);
+    const old = (await getPublishedBySeries(seriesId))!;
+    const version = old.checked!.version;
+
+    // Published again while the pages were being compared with the old ones.
+    const repos = createRepos({ workspaceId });
+    await repos.series.save({ ...(await repos.series.get(seriesId))!, venue: 'Skerries' });
+    await publishSeries(ctx, seriesId, {});
+    expect(await keepPublicationCheck(old, version, 'none')).toBe(false);
+    expect((await getPublication(ctx, seriesId)).checked).toBeNull();
+
+    // An earlier version's answer doesn't replace a later one's.
+    const now = (await getPublishedBySeries(seriesId))!;
+    expect(await keepPublicationCheck(now, version + 5, 'changes')).toBe(true);
+    expect(await keepPublicationCheck(now, version, 'none')).toBe(true);
+    expect((await getPublication(ctx, seriesId)).checked).toEqual({ version: version + 5, result: 'changes' });
+
+    // A writer that doesn't know about the answer leaves it on the row.
+    await db.update(schema.publishedSeries).set({ contentHash: 'replaced' })
+      .where(eq(schema.publishedSeries.seriesId, seriesId));
+    expect((await getPublication(ctx, seriesId)).checked).toBeNull();
+    await publishSeries(ctx, seriesId, {});
+  });
+
+  test('a page left out by a publish that puts up nothing new is not still to be published', async () => {
+    const live = (await getPublishedBySeries(seriesId))!;
+    const withNew = { ...live, leftOut: [{ fleetName: 'Entries' }] };
+    expect(await keepPublicationCheck(withNew, live.publishedVersion, 'changes')).toBe(false);
+    await savePublished(withNew);
+    expect(await keepPublicationCheck(withNew, live.publishedVersion, 'none')).toBe(true);
+    await savePublished(live);
+  });
+
   test('a page published before pages carried a hash is unknown', async () => {
     const live = (await getPublishedBySeries(seriesId))!;
     await savePublished({
@@ -162,6 +246,7 @@ describe.skipIf(skip)('publish handler — page states', () => {
       }),
     });
     expect((await stateOf()).Whitesails).toBe('unknown');
+    expect((await getPublication(ctx, seriesId)).checked!.result).toBe('unsure');
     await publishSeries(ctx, seriesId, { fleets: ['Whitesails'] });
     expect((await stateOf()).Whitesails).toBe('up-to-date');
   });
@@ -170,14 +255,14 @@ describe.skipIf(skip)('publish handler — page states', () => {
     await setGroups([{
       id: uuid(), name: 'Overall', fleetMode: 'all', fleetIds: [], detail: 'standings',
     }]);
-    const overall = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Overall')!;
+    const overall = (await getPageStates(ctx, seriesId)).pages.find((p) => p.fleetName === 'Overall')!;
     expect(overall.state).toBe('not-published');
     expect(overall.url?.endsWith('/overall')).toBe(true);
   });
 
   test('a page left unticked is reported left out, and one added since is not', async () => {
     const leftOut = async () =>
-      (await getPageStates(ctx, seriesId)).filter((p) => p.leftOut).map((p) => p.fleetName);
+      (await getPageStates(ctx, seriesId)).pages.filter((p) => p.leftOut).map((p) => p.fleetName);
     // Overall was defined after the last publish.
     expect(await leftOut()).toEqual([]);
     await publishSeries(ctx, seriesId, { fleets: ['Cruisers', 'Whitesails'] });
@@ -190,7 +275,9 @@ describe.skipIf(skip)('publish handler — page states', () => {
     expect(await leftOut()).toEqual([]);
     // Unpublishing one page leaves it out.
     await retractPage(ctx, seriesId, 'overall');
+    expect((await getPublication(ctx, seriesId)).checked).toBeNull();
     expect(await leftOut()).toEqual(['Overall']);
+    expect((await getPublication(ctx, seriesId)).checked!.result).toBe('none');
 
     // A publication from before this was recorded offers no page as new.
     await savePublished({ ...(await getPublishedBySeries(seriesId))!, leftOut: null });
@@ -209,7 +296,7 @@ describe.skipIf(skip)('publish handler — page states', () => {
     expect(live.pages.map((p) => p.fleetName)).toContain('Overall');
 
     // …and it is reported as left over, with the URL it is served at.
-    const leftover = (await getPageStates(ctx, seriesId)).find((p) => p.fleetName === 'Overall')!;
+    const leftover = (await getPageStates(ctx, seriesId)).pages.find((p) => p.fleetName === 'Overall')!;
     expect(leftover.state).toBe('leftover');
     expect(leftover.url?.endsWith('/overall')).toBe(true);
 
@@ -251,7 +338,7 @@ describe.skipIf(skip)('publish handler — page states', () => {
     await subSeries.createSubSeries(ctx, seriesId, { name: 'Winter', raceIds });
     await unpublishBySeries(ctx, seriesId);
     await publishSeries(ctx, seriesId, {});
-    const states = await getPageStates(ctx, seriesId);
+    const { pages: states } = await getPageStates(ctx, seriesId);
     expect(states.length).toBeGreaterThan(0);
     expect(states.map((p) => [p.subSeriesName, p.state])).toEqual(states.map(() => ['Winter', 'up-to-date']));
   });

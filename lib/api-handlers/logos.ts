@@ -23,6 +23,7 @@ import {
   sha256Hex,
 } from '@/lib/flag-locker-storage';
 import { createRepos } from '@/lib/postgres-repository';
+import { forgetPublicationChecks } from '@/lib/published-repository';
 import {
   logoCopySchema,
   logoCreateSchema,
@@ -146,6 +147,7 @@ export async function deleteLogoEntry(
   await repos.logos.delete(id);
   // A workspace default pointing at this logo would now dangle — clear it.
   await repos.logos.clearDefaultsReferencingLogo(id);
+  await forgetPublicationChecks(workspace.workspaceId);
   if (stored) {
     const stillUsed = await repos.logos.locatorReferencedElsewhere(
       stored.locator,
@@ -170,10 +172,12 @@ export async function setLogoDefaults(
   requireFeature(workspace, 'logo-library');
   const input = logoDefaultsSchema.parse(body);
   const repos = createRepos({ workspaceId: workspace.workspaceId });
-  return repos.logos.setDefaults(
+  const saved = await repos.logos.setDefaults(
     { venueLogoUrl: input.venueLogoUrl.trim(), eventLogoUrl: input.eventLogoUrl.trim() },
     { updatedBy: workspace.userId },
   );
+  await forgetPublicationChecks(workspace.workspaceId);
+  return saved;
 }
 
 /**

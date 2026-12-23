@@ -186,7 +186,7 @@ describe.skipIf(skip)('publish handler — a race the fleet cannot score (#554)'
   test('the page states name the race holding each page, with its start', async () => {
     // What the dialog marks, from whichever tab it is opened: the ORC page is
     // held by its own race, the HPH page by nothing.
-    const states = await getPageStates(ctx, seriesId);
+    const { pages: states } = await getPageStates(ctx, seriesId);
     const held = Object.fromEntries(states.map((p) => [p.fleetName, p.held]));
     expect(held['Class 1 ORC results']).toEqual([
       {

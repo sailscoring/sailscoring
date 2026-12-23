@@ -39,6 +39,7 @@ import type {
   Fleet,
   FtpPublishOutcome,
   PublicationStatus,
+  PageStates,
   PublishingGroup,
   PublishPageStatus,
   PublishResult,
@@ -216,7 +217,7 @@ export function usePublication({
 
   // Every page and whether publishing would change it. Asked for on its own,
   // because the server builds every page to answer.
-  const statesQuery = useQuery<PublishPageStatus[]>({
+  const statesQuery = useQuery<PageStates>({
     queryKey: statesKey,
     queryFn: () => getPageStates(seriesId),
     enabled: open,
@@ -224,7 +225,7 @@ export function usePublication({
     retry: 1,
   });
   const answered = openedAt !== null && statesQuery.data !== undefined && statesQuery.dataUpdatedAt >= openedAt;
-  const states = answered ? statesQuery.data! : null;
+  const states = answered ? statesQuery.data!.pages : null;
   const statesPhase: 'loading' | 'ready' | 'failed' = answered
     ? 'ready'
     : statesQuery.isError && !statesQuery.isFetching
@@ -234,12 +235,17 @@ export function usePublication({
     () => queryClient.invalidateQueries({ queryKey: queryKeys.published.pageStates(seriesId) }),
     [queryClient, seriesId],
   );
-  /** Say at once what an action did to the pages, then ask the server. */
+  /** Say at once what an action did to the pages, then ask the server.
+   *  `publishedAt` is the publication's time when the action changed it. */
   const patchStates = useCallback(
-    async (patch: (pages: PublishPageStatus[]) => PublishPageStatus[]) => {
+    async (patch: (pages: PublishPageStatus[]) => PublishPageStatus[], publishedAt?: number | null) => {
       const key = queryKeys.published.pageStates(seriesId);
       await queryClient.cancelQueries({ queryKey: key });
-      queryClient.setQueryData<PublishPageStatus[]>(key, (prev) => (prev ? patch(prev) : prev));
+      queryClient.setQueryData<PageStates>(key, (prev) =>
+        prev
+          ? { ...prev, pages: patch(prev.pages), ...(publishedAt === undefined ? {} : { publishedAt }) }
+          : prev,
+      );
       void refreshStates();
     },
     [queryClient, seriesId, refreshStates],
@@ -247,7 +253,8 @@ export function usePublication({
   const setPublished = useCallback(
     (published: PublishResult | null) =>
       queryClient.setQueryData<PublicationStatus>(queryKeys.published.status(seriesId), (s) =>
-        s ? { ...s, published } : s,
+        // An answer about the publication as it was is no answer now.
+        s ? { ...s, published, checked: null } : s,
       ),
     [queryClient, seriesId],
   );
@@ -573,6 +580,7 @@ export function usePublication({
                   ? { ...p, leftOut: true }
                   : p,
           ),
+        result.publishedAt,
       );
       // Every tick starts over, except on a page the club's site missed:
       // publishing it again is the retry.
@@ -710,7 +718,7 @@ export function usePublication({
     setPublished(null);
     setChoices({});
     setPathEdits({});
-    void patchStates(() => []);
+    void patchStates(() => [], null);
   }
 
   async function handleUnpublishSeries() {
