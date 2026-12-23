@@ -13,8 +13,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { useCompetitorsBySeries } from '@/hooks/use-competitors';
 import { useFleetsBySeries } from '@/hooks/use-fleets';
+import { useMediaQuery } from '@/hooks/use-media-query';
 import { subdivisionAxes, subdivisionAxisLabel } from '@/lib/competitor-fields';
-import { PAGE_NOTE_MAX_LENGTH, pageNoteFor, pageNoteKey, type NotePageRef } from '@/lib/page-note';
+import { PAGE_NOTE_MAX_LENGTH, pageNoteFor, pageNoteKey, withPageNote, type NotePageRef } from '@/lib/page-note';
 import {
   draftOfPage,
   pageOfDraft,
@@ -24,6 +25,7 @@ import {
 } from '@/lib/publishing-groups';
 import { pickableFleets } from '@/lib/split-fleets';
 import type { Fleet, PublishingGroup, Series } from '@/lib/types';
+import { PagePreview, type PreviewDraft } from './page-preview';
 import { publishedAtLabel } from './publish-format';
 
 export interface PageDialogProps {
@@ -46,6 +48,9 @@ export interface PageDialogProps {
  * how much of the results it shows (#255, #390), and the note on it (#511).
  * A page the series makes itself has only the note. Nothing is saved until
  * the button is pressed.
+ *
+ * On a wide screen the page itself shows below the choices and follows them;
+ * on a narrow one the dialog is the choices alone.
  */
 export function PageDialog({ series, label, group, noteRef, canDefine, onSave, onClose }: PageDialogProps) {
   const adding = label === null;
@@ -90,6 +95,25 @@ export function PageDialog({ series, label, group, noteRef, canDefine, onSave, o
     onClose();
   }
 
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const preview = previewOf();
+  function previewOf(): PreviewDraft | null {
+    const withNote = (page: NotePageRef) => (noteRef ? { pageNotes: withPageNote(series.pageNotes, page, note) } : {});
+    if (!defines) {
+      return noteRef ? { page: noteRef, changes: { ...withNote(noteRef), publishingGroups: [] } } : null;
+    }
+    if (candidate.fleetMode === 'chosen' && candidate.fleetIds.length === 0) return null;
+    const page = { ...candidate, name: candidate.name || 'New page' };
+    return {
+      page: { fleetName: page.name },
+      changes: {
+        ...withNote({ fleetName: page.name }),
+        publishingGroups: [page],
+        publishIndividualFleetPages: false,
+      },
+    };
+  }
+
   const fields = (
     <>
       {defines && (
@@ -103,7 +127,7 @@ export function PageDialog({ series, label, group, noteRef, canDefine, onSave, o
         />
       )}
       {noteRef && (
-        <Field label="Note" htmlFor="page-note" className="min-w-0">
+        <Field label="Note" htmlFor="page-note" className="min-w-0 lg:basis-full">
           <textarea
             id="page-note"
             value={note}
@@ -122,14 +146,18 @@ export function PageDialog({ series, label, group, noteRef, canDefine, onSave, o
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent aria-describedby={undefined} data-testid="page-dialog">
+      <DialogContent
+        aria-describedby={undefined}
+        className={wide ? 'h-[90dvh] sm:max-w-5xl' : ''}
+        data-testid="page-dialog"
+      >
         <DialogHeader>
           <DialogTitle>{adding ? 'Add page' : `Edit ${label}`}</DialogTitle>
         </DialogHeader>
-        <DialogBody>
+        <DialogBody className="lg:flex lg:flex-col lg:gap-4">
           <form
             id="page-form"
-            className="space-y-5 py-1"
+            className="space-y-5 py-1 lg:-mx-1 lg:flex lg:max-h-[45%] lg:shrink-0 lg:flex-wrap lg:items-start lg:gap-x-8 lg:gap-y-4 lg:space-y-0 lg:overflow-y-auto lg:px-1"
             onSubmit={(e) => {
               e.preventDefault();
               save();
@@ -137,6 +165,11 @@ export function PageDialog({ series, label, group, noteRef, canDefine, onSave, o
           >
             {fields}
           </form>
+          {wide && (
+            <div className="min-h-0 flex-1">
+              <PagePreview seriesId={series.id} draft={preview} prompt="Choose a fleet to see the page." />
+            </div>
+          )}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
@@ -206,7 +239,7 @@ function PageFields({
   const racesOnly = series.publishDetail === 'races';
   return (
     <>
-      <Field label="Page name" htmlFor="page-name">
+      <Field label="Page name" htmlFor="page-name" className="lg:w-56">
         <Input
           id="page-name"
           value={draft.name}
@@ -222,7 +255,7 @@ function PageFields({
       {fleets.length > 1 && (
         <Field
           label="Fleets"
-         
+          className="lg:min-w-64 lg:flex-1"
           action={
             <button
               type="button"
@@ -233,9 +266,11 @@ function PageFields({
             </button>
           }
         >
-          <div className="grid max-h-56 grid-cols-2 gap-x-4 gap-y-2 overflow-y-auto">
+          {/* Down the columns on a wide screen, so fleets that go together
+              stay together. */}
+          <div className="grid max-h-56 grid-cols-2 gap-x-4 gap-y-2 overflow-y-auto lg:block lg:max-h-none lg:columns-3">
             {fleets.map((f) => (
-              <label key={f.id} className={`${CHOICE} min-w-0`}>
+              <label key={f.id} className={`${CHOICE} min-w-0 lg:mb-2 lg:break-inside-avoid`}>
                 <input
                   type="checkbox"
                   checked={draft.fleetIds.includes(f.id)}
