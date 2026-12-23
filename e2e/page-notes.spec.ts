@@ -1,5 +1,14 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createSeriesQuick, enableFeatures, publishFirstTime, openPublishingTab } from './helpers';
+import {
+  addCompetitor,
+  createSeriesQuick,
+  enableFeatures,
+  publishFirstTime,
+  openPublishingTab,
+  publishButton,
+  publicationLink,
+  choosePageAction,
+} from './helpers';
 
 /**
  * A note on a published page (#511).
@@ -63,7 +72,7 @@ test('a note written in Preview lands on the published page and in its data file
   // ── Published ────────────────────────────────────────────────────────────
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
   await page.keyboard.press('Escape');
@@ -85,12 +94,12 @@ test('a note written in Preview lands on the published page and in its data file
   expect(exported.series.pageNotes[0].text).toBe(NOTE);
 
   // ── Survives a re-publish without being retyped ──────────────────────────
-  await page.goto(`/series/${seriesId}/standings`);
+  await page.goto(`/series/${seriesId}/competitors`);
+  await addCompetitor(page, { sailNumber: '43', name: 'Bob' });
   await page.getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await dialog.getByRole('checkbox', { name: 'Publish Standings' }).check();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: /\/p\// })).toBeVisible();
+  await publishButton(dialog).click();
+  await expect(dialog.getByTestId('just-published')).toBeVisible();
   await page.goto(path);
   await expect(page.locator('.pagenotes')).toContainText('Race 3 was abandoned and resailed');
 });
@@ -105,25 +114,26 @@ test('the Publishing tab writes a note on the page whose row it is on', async ({
   const tab = await openPublishingTab(page);
 
   // The note that goes on every page of the publication.
-  await tab.getByTestId('page-note-button-every-page').click();
-  await tab.getByTestId('page-note-text').fill('Corrected 16:40.');
-  await tab.getByRole('button', { name: 'Save' }).click();
-  await expect(tab.getByTestId('page-note-editor')).toBeHidden();
-  await expect(tab.getByText('Corrected 16:40.')).toBeVisible();
+  const settings = tab.getByTestId('page-settings');
+  await settings.getByRole('button', { name: 'Edit settings…' }).click();
+  await settings.getByLabel('Note on every page').fill('Corrected 16:40.');
+  await settings.getByRole('button', { name: 'Done' }).click();
+  await expect(settings.getByText('Corrected 16:40.')).toBeVisible();
 
-  // And this page's own, from its row. Its save is held up, so Publish is
+  // And this page's own, from its row's menu. Its save is held up, so Publish is
   // pressed while it is still under way: the note must go out all the same.
   await page.route('**/api/v1/series/*/notes', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     await route.continue();
   });
-  await tab.getByTestId('page-note-button-@default').click();
-  await tab.getByTestId('page-note-text').fill('Sailed in fog.');
-  await tab.getByRole('button', { name: 'Save' }).click();
-  await expect(tab.getByTestId('page-note-editor')).toBeHidden();
+  await choosePageAction(tab, 'Standings', 'Edit page…');
+  const dialog = page.getByRole('dialog', { name: 'Edit Standings' });
+  await dialog.getByLabel('Note').fill('Sailed in fog.');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = tab.getByRole('link', { name: /\/p\// });
+  await publishButton(tab).click();
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
 
@@ -145,7 +155,11 @@ test('without the feature there is no note to write and none is published', asyn
   await page.keyboard.press('Escape');
 
   const tab = await openPublishingTab(page);
-  await expect(tab.getByTestId('page-note-button-every-page')).toHaveCount(0);
+  await tab.getByRole('button', { name: 'Edit settings…' }).click();
+  await expect(tab.getByLabel('Note on every page')).toHaveCount(0);
+  await tab.getByRole('button', { name: 'Actions for Standings' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Preview' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Edit page…' })).toHaveCount(0);
 });
 
 /**

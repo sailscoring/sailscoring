@@ -170,3 +170,32 @@ export function startsTicked(
   // Just added, and the server hasn't been asked about it yet.
   return !row.live;
 }
+
+/** The settings every page shares, as far as the series has them: one left
+ *  out isn't mentioned. */
+export interface PageSettings {
+  /** The note on every page; '' for none. */
+  note?: string;
+  racesOnly?: boolean;
+  fleetPages?: boolean;
+  dataExport: boolean;
+  trackData?: boolean;
+  ratingCalculations?: boolean;
+  perRaceRatings?: boolean;
+}
+
+/** What the settings are, in a line: values, not headings. */
+export function describePageSettings(s: PageSettings): string {
+  const note = s.note?.trim();
+  const parts = [
+    ...(s.note === undefined ? [] : [note ? `note “${note.length > 60 ? `${note.slice(0, 57).trimEnd()}…` : note}”` : 'no note']),
+    ...(s.racesOnly === undefined ? [] : [s.racesOnly ? 'race results only' : 'standings and race results']),
+    ...(s.fleetPages === undefined ? [] : [s.fleetPages ? 'a page for each fleet' : 'no fleet pages']),
+    s.dataExport ? 'data export' : 'no data export',
+    ...(s.trackData ? ['RaceSense track data'] : []),
+    ...(s.ratingCalculations ? ['rating calculations'] : []),
+    ...(s.perRaceRatings ? ['each race’s rating'] : []),
+  ];
+  const line = parts.join(', ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}

@@ -3,6 +3,7 @@ import type { PublishPage } from '@/lib/publish-pages';
 import {
   buildPageRows,
   DEFAULT_PAGE_KEY,
+  describePageSettings,
   startsTicked,
   type PageRow,
   type PageRowsInput,
@@ -134,5 +135,23 @@ describe('startsTicked', () => {
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'loading' })).toBe(false);
     expect(startsTicked(row({ live: true }), { isPublished: true, states: 'failed' })).toBe(true);
     expect(startsTicked(row({ live: false }), { isPublished: true, states: 'failed' })).toBe(false);
+  });
+});
+
+describe('describePageSettings', () => {
+  it('names each setting’s value, leaving out the ones that don’t apply', () => {
+    expect(describePageSettings({ dataExport: false })).toBe('No data export');
+    expect(
+      describePageSettings({ note: ' ', racesOnly: false, fleetPages: false, dataExport: true, ratingCalculations: true }),
+    ).toBe('No note, standings and race results, no fleet pages, data export, rating calculations');
+  });
+
+  it('quotes the note, cut short when it is long', () => {
+    expect(describePageSettings({ note: 'Corrected at 16:40', dataExport: true })).toBe(
+      'Note “Corrected at 16:40”, data export',
+    );
+    const line = describePageSettings({ note: 'x'.repeat(200), dataExport: true });
+    expect(line).toContain('x…”');
+    expect(line.length).toBeLessThan(90);
   });
 });

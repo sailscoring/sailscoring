@@ -341,15 +341,14 @@ test('a single-race event previews the race result alone (#347)', async ({ page 
 
   // Switch the series to race results only.
   await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const publishing = page.getByTestId('on-every-page');
-  await expect(publishing.getByRole('button', { name: 'Edit ▸' })).toBeVisible();
-  await publishing.getByRole('button', { name: 'Edit ▸' }).click();
+  const settings = page.getByTestId('page-settings');
+  await settings.getByRole('button', { name: 'Edit settings…' }).click();
   // The control auto-saves: the click round-trips through the series PATCH
   // before the checked state lands, so poll rather than check().
   await page.getByRole('radio', { name: 'Race results only' }).click();
   await expect(page.getByRole('radio', { name: 'Race results only' })).toBeChecked();
-  await publishing.getByRole('button', { name: 'Done' }).click();
-  await expect(publishing.getByText('race results only')).toBeVisible();
+  await settings.getByRole('button', { name: 'Done' }).click();
+  await expect(settings.getByText(/race results only/i)).toBeVisible();
 
   await page.getByRole('link', { name: 'Standings' }).click();
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeVisible();

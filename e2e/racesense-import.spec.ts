@@ -199,15 +199,15 @@ test('publish the track data the import recorded, behind the series opt-in', asy
 
   // The opt-in lives on the Publishing tab, shown only under the feature.
   await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const publishing = page.getByTestId('on-every-page');
-  await publishing.getByRole('button', { name: 'Edit ▸' }).click();
+  const settings = page.getByTestId('page-settings');
+  await settings.getByRole('button', { name: 'Edit settings…' }).click();
   // The control auto-saves: the click round-trips through the series PATCH
   // before the checked state lands, so poll rather than check().
-  const toggle = page.getByRole('checkbox', { name: 'Publish RaceSense track data on race results' });
+  const toggle = page.getByRole('checkbox', { name: 'Publish RaceSense track data' });
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await publishing.getByRole('button', { name: 'Done' }).click();
-  await expect(publishing.getByText('track data published')).toBeVisible();
+  await settings.getByRole('button', { name: 'Done' }).click();
+  await expect(settings.getByText(/RaceSense track data/)).toBeVisible();
 
   // Now the per-race tables carry the columns — values as the device wrote
   // them, average speed derived (1.188 km in 500.83 s is 4.61 kn).
@@ -268,9 +268,9 @@ test('the scorer can see what the device recorded, without publishing it', async
 
   // ── The publish toggle knows how much data it is about ───────────────────
   await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
-  const publishing = page.getByTestId('on-every-page');
-  await publishing.getByRole('button', { name: 'Edit ▸' }).click();
-  await expect(page.getByTestId('track-data-coverage')).toHaveText('2 races carry track data.');
+  const settings = page.getByTestId('page-settings');
+  await settings.getByRole('button', { name: 'Edit settings…' }).click();
+  await expect(page.getByTestId('track-data-coverage')).toHaveText('2 races have track data.');
 });
 
 test('the import remembers where each race went, and counts on from there', async ({ page }) => {

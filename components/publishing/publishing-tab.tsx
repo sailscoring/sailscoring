@@ -7,7 +7,7 @@ import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
 import type { Fleet, Series } from '@/lib/types';
 import { DisabledFeatureHint } from '@/components/series-settings/disabled-feature-hint';
 import { disabledConfigFeatures } from '@/lib/series-feature-hints';
-import { OnEveryPageCard } from './on-every-page';
+import { PageSettingsCard } from './page-settings';
 import { PagesCard } from './pages-card';
 import { usePublication } from './use-publication';
 import { YourWebsiteCard } from './your-website-card';
@@ -61,7 +61,7 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
 
       <YourWebsiteCard pub={pub} />
 
-      <OnEveryPageCard pub={pub} editable={settingsEditable} />
+      <PageSettingsCard pub={pub} editable={settingsEditable} />
 
       {pub.isPublished && canPublish && (
         <Button

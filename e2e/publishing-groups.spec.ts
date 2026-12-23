@@ -1,11 +1,20 @@
 import { signedInTest as test, expect } from './fixtures';
-import { type Page } from '@playwright/test';
-import { createFleets, createSeriesQuick, enableFeatures, publishFirstTime, openPublishingTab } from './helpers';
+import { type Locator, type Page } from '@playwright/test';
+import {
+  createFleets,
+  createSeriesQuick,
+  enableFeatures,
+  publishFirstTime,
+  openPublishingTab,
+  publishButton,
+  pageLink,
+  choosePageAction,
+  publicationLink,
+} from './helpers';
 
 /**
  * E2E for combined published pages (#255, gated `combined-pages`): define a
- * publishing group on the Publishing tab, publish it from the Publish dialog,
- * and read the combined public page. Covers the two headline layouts —
+ * page on the Publishing tab, publish it, and read the combined public page. Covers the two headline layouts —
  * an all-fleets standings-only "Overall" page alongside the fleet pages,
  * and a full-detail page that replaces its members' standalone pages
  * (retracting the previously-published ones).
@@ -44,33 +53,64 @@ async function createTwoFleetSeries(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'IRC' })).toBeVisible();
 }
 
+/** Add a page from the Publishing tab with Add page. */
+async function addPage(
+  tab: Locator,
+  { name, fleets, races }: { name: string; fleets: string[]; races?: (dialog: Locator) => Promise<void> },
+): Promise<void> {
+  await tab.getByRole('button', { name: '+ Add page' }).click();
+  const dialog = tab.page().getByRole('dialog', { name: 'Add page' });
+  await dialog.getByLabel('Page name').fill(name);
+  for (const fleet of fleets) await dialog.getByRole('checkbox', { name: fleet }).check();
+  if (races) {
+    await dialog.getByRole('radio', { name: 'Standings and race results' }).check();
+    await races(dialog);
+  }
+  await dialog.getByRole('button', { name: 'Add page' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(tab.getByRole('checkbox', { name: `Publish ${name}`, exact: true })).toBeChecked();
+}
+
 test('Overall page: all fleets, standings only, alongside the fleet pages', async ({ page, signedInEmail }) => {
   await enableFeatures(page, signedInEmail, ['combined-pages']);
   await createTwoFleetSeries(page, 'Overall League 2026');
 
-  // Define the combined page: the Add default is exactly the Overall layout
-  // (all fleets · standings only · members still published individually).
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await expect(row.getByLabel('Combined page name')).toHaveValue('Overall');
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByText('all fleets · standings only')).toBeVisible();
-
-  // The Publish dialog reflects it: a combined-page row above the fleets.
-  await page.getByRole('link', { name: 'Standings' }).click();
-  await expect(page.getByTestId('publishing-tab')).toHaveCount(0);
+  // A new page starts blank: it can't be added until it has a name and a
+  // fleet, and a name a fleet has is refused.
   const tab = await openPublishingTab(page);
-  await expect(tab.getByText('all fleets · standings only')).toBeVisible();
-  await expect(tab.getByRole('checkbox', { name: 'Publish Overall' })).toBeChecked();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByRole('button', { name: '+ Add page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add page' });
+  const add = dialog.getByRole('button', { name: 'Add page' });
+  await expect(add).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'IRC' }).check();
+  await dialog.getByLabel('Page name').fill('Cruiser');
+  await expect(dialog.getByText('A fleet has this name. Give the page its own.')).toBeVisible();
+  await expect(add).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(tab.getByTestId('page-row-Cruiser')).toHaveCount(1);
+
+  // The page shows as it is put together, before anything is added.
+  await tab.getByRole('button', { name: '+ Add page' }).click();
+  const preview = dialog.getByTestId('page-preview');
+  await expect(preview).toHaveText('Choose a fleet to see the page.');
+  await dialog.getByRole('checkbox', { name: 'IRC' }).check();
+  const shown = dialog.frameLocator('iframe[title="Page preview"]');
+  await expect(shown.getByRole('heading', { name: 'IRC', exact: true })).toBeVisible();
+  await expect(shown.locator('table.summarytable')).toHaveCount(1);
+  await dialog.getByRole('checkbox', { name: 'Cruiser' }).check();
+  await expect(shown.locator('table.summarytable')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // Standings of both fleets, listed above the fleets' own pages and ticked.
+  await addPage(tab, { name: 'Overall', fleets: ['IRC', 'Cruiser'] });
+  await expect(tab.getByTestId('page-list').getByRole('listitem').first()).toContainText('Overall');
+  await publishButton(tab).click();
 
   // Three live pages: the combined page first, then the fleets.
-  const overallLink = tab.getByRole('link', { name: /\/overall$/ });
+  const overallLink = pageLink(tab, /\/overall$/);
   await expect(overallLink).toBeVisible();
-  await expect(tab.getByRole('link', { name: /\/irc$/ })).toBeVisible();
-  await expect(tab.getByRole('link', { name: /\/cruiser$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/irc$/)).toBeVisible();
+  await expect(pageLink(tab, /\/cruiser$/)).toBeVisible();
   const overallPath = new URL((await overallLink.getAttribute('href')) ?? '').pathname;
 
   // The public combined page: both fleets' standings sections, no race tables.
@@ -92,49 +132,39 @@ test('replace-members page: full detail, standalone fleet pages retracted', asyn
   // First publish with no groups: two standalone fleet pages go live.
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const ircLink = tab.getByRole('link', { name: /\/irc$/ });
+  const ircLink = pageLink(tab, /\/irc$/);
   await expect(ircLink).toBeVisible();
   const ircPath = new URL((await ircLink.getAttribute('href')) ?? '').pathname;
-  const cruiserLink = tab.getByRole('link', { name: /\/cruiser$/ });
+  const cruiserLink = pageLink(tab, /\/cruiser$/);
   const cruiserPath = new URL((await cruiserLink.getAttribute('href')) ?? '').pathname;
 
-  // Define a full-detail combined page that replaces both fleets' pages.
-  const card = tab;
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await row.getByLabel('Combined page name').fill('Both Fleets');
-  await row.getByLabel('Combined page name').press('Enter');
-  // These controls auto-save: each click round-trips through the series
-  // PATCH before the checked state lands, so click + poll rather than
-  // check()/uncheck() (which assert an immediate flip).
-  await row.getByRole('button', { name: 'Choose fleets' }).click();
-  await row.getByRole('checkbox', { name: 'IRC' }).click();
-  await expect(row.getByRole('checkbox', { name: 'IRC' })).toBeChecked();
-  await row.getByRole('checkbox', { name: 'Cruiser' }).click();
-  await expect(row.getByRole('checkbox', { name: 'Cruiser' })).toBeChecked();
-  await row.getByRole('radio', { name: 'Full per-race detail' }).click();
-  await expect(row.getByRole('radio', { name: 'Full per-race detail' })).toBeChecked();
-  // The single series-level toggle: publish only the combined pages.
-  await card.getByRole('checkbox', { name: 'Publish individual per-fleet pages' }).click();
-  await expect(
-    card.getByRole('checkbox', { name: 'Publish individual per-fleet pages' }),
-  ).not.toBeChecked();
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByText('IRC + Cruiser · full detail')).toBeVisible();
+  // Define a full-detail combined page that replaces both fleets' pages, by
+  // turning off the setting that gives each fleet its own.
+  await addPage(tab, { name: 'Both Fleets', fleets: ['IRC', 'Cruiser'], races: async () => {} });
+  const settings = tab.getByTestId('page-settings');
+  await settings.getByRole('button', { name: 'Edit settings…' }).click();
+  // The setting saves as it is clicked, so click and poll rather than
+  // uncheck(), which expects it to change at once.
+  const fleetPages = settings.getByRole('checkbox', { name: 'Publish a page for each fleet' });
+  await fleetPages.click();
+  await expect(fleetPages).not.toBeChecked();
+  await settings.getByRole('button', { name: 'Done' }).click();
 
-  // The dialog shows where each fleet went; the fleets are no longer
-  // selectable rows. A newly-defined page is unticked (nothing publishes
-  // silently) — server-side, the old fleet pages only come down once the
-  // combined page is live.
+  // The list says where each fleet's results are instead, and that its own
+  // page is to come down.
+  await expect(tab.getByTestId('suppressed-fleet-IRC')).toContainText('On Both Fleets');
+  await expect(tab.getByTestId('page-state-IRC')).toHaveText('Will be unpublished');
+  await expect(tab.getByTestId('suppressed-fleet-Cruiser')).toBeVisible();
+
+  // The race-day dialog publishes the new page, and says what goes with it.
   await page.goto(seriesUrl);
   await page.getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByTestId('suppressed-fleet-IRC')).toContainText('→ in Both Fleets');
-  await expect(dialog.getByTestId('suppressed-fleet-Cruiser')).toBeVisible();
-  await dialog.getByRole('checkbox', { name: 'Publish Both Fleets' }).check();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Publish Both Fleets' })).toBeChecked();
+  await expect(dialog.getByText('2 fleet pages will be unpublished.')).toBeVisible();
+  await publishButton(dialog).click();
 
-  const bothLink = dialog.getByRole('link', { name: /\/both-fleets$/ });
+  const bothLink = publicationLink(dialog);
   await expect(bothLink).toBeVisible();
   const bothPath = new URL((await bothLink.getAttribute('href')) ?? '').pathname;
 
@@ -163,7 +193,6 @@ test('replace-members page: full detail, standalone fleet pages retracted', asyn
 test('full-detail page: only the last N races’ results are published', async ({ page, signedInEmail }) => {
   await enableFeatures(page, signedInEmail, ['combined-pages']);
   await createTwoFleetSeries(page, 'Trimmed League 2026');
-  const seriesUrl = page.url();
 
   // A second race, so a limit of one has something to trim.
   await page.getByRole('link', { name: 'Races' }).click();
@@ -178,29 +207,21 @@ test('full-detail page: only the last N races’ results are published', async (
   }
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await row.getByLabel('Combined page name').fill('Recent');
-  await row.getByLabel('Combined page name').press('Enter');
-  await row.getByRole('radio', { name: 'Full per-race detail' }).click();
-  await expect(row.getByRole('radio', { name: 'Full per-race detail' })).toBeChecked();
-  // The limit box is inert until the box beside it is ticked.
-  const limitBox = row.getByLabel('Races of detail to publish');
-  await expect(limitBox).toBeDisabled();
-  await row.getByRole('checkbox', { name: 'Show only the last' }).click();
-  await expect(limitBox).toBeEnabled();
-  await limitBox.fill('1');
-  await limitBox.press('Enter');
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByRole('button', { name: 'Edit Recent' })).toBeVisible();
-
-  await page.goto(seriesUrl);
   const tab = await openPublishingTab(page);
-  await tab.getByRole('checkbox', { name: 'Publish Recent' }).check();
-  await tab.getByRole('button', { name: /^(Publish|Re-publish)$/ }).click();
-  const link = tab.getByRole('link', { name: /\/recent$/ });
+  await addPage(tab, {
+    name: 'Recent',
+    fleets: ['IRC', 'Cruiser'],
+    races: async (dialog) => {
+      // The number is inert until the box beside it is ticked.
+      const limitBox = dialog.getByLabel('How many races');
+      await expect(limitBox).toBeDisabled();
+      await dialog.getByRole('checkbox', { name: 'Only the last' }).check();
+      await expect(limitBox).toBeEnabled();
+      await limitBox.fill('1');
+    },
+  });
+  await publishButton(tab).click();
+  const link = pageLink(tab, /\/recent$/);
   await expect(link).toBeVisible();
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
 
@@ -215,36 +236,21 @@ test('full-detail page: only the last N races’ results are published', async (
 test('full-detail page: a race grid opens one fleet’s race at a time', async ({ page, signedInEmail }) => {
   await enableFeatures(page, signedInEmail, ['combined-pages']);
   await createTwoFleetSeries(page, 'Gridded League 2026');
-  const seriesUrl = page.url();
 
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await row.getByLabel('Combined page name').fill('Overall');
-  await row.getByLabel('Combined page name').press('Enter');
-
-  // Standings-only has no race tables to choose between, so the option is
-  // offered but inert until the page carries them.
-  const gridBox = row.getByRole('checkbox', { name: 'Show a race grid' });
-  await expect(gridBox).toBeDisabled();
-  await row.getByRole('radio', { name: 'Full per-race detail' }).click();
-  await expect(row.getByRole('radio', { name: 'Full per-race detail' })).toBeChecked();
-  await expect(gridBox).toBeEnabled();
-  // One click, then wait for the round-trip: `check()` re-clicks when the
-  // state hasn't caught up yet, and each click toggles the box back off.
-  await gridBox.click();
-  await expect(gridBox).toBeChecked();
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByText('all fleets · full detail · race grid')).toBeVisible();
-
-  await page.goto(seriesUrl);
+  // Added with standings only, which has no race tables to choose between,
+  // then edited to have them, and a grid.
   const tab = await openPublishingTab(page);
-  // The dialog says what the page will be, the grid included.
-  await expect(tab.getByText('all fleets · full detail · race grid')).toBeVisible();
-  await tab.getByRole('checkbox', { name: 'Publish Overall' }).check();
-  await tab.getByRole('button', { name: /^(Publish|Re-publish)$/ }).click();
-  const link = tab.getByRole('link', { name: /\/overall$/ });
+  await addPage(tab, { name: 'Overall', fleets: ['IRC', 'Cruiser'] });
+  await choosePageAction(tab, 'Overall', 'Edit page…');
+  const dialog = page.getByRole('dialog', { name: 'Edit Overall' });
+  await expect(dialog.getByRole('checkbox', { name: 'IRC' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Show a race grid' })).toHaveCount(0);
+  await dialog.getByRole('radio', { name: 'Standings and race results' }).check();
+  await dialog.getByRole('checkbox', { name: 'Show a race grid' }).check();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await publishButton(tab).click();
+  const link = pageLink(tab, /\/overall$/);
   await expect(link).toBeVisible();
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
 
@@ -329,25 +335,17 @@ test('block series: each sub-series gets its own combined page', async ({ page, 
   await enterRace('Race 1');
   await enterRace('Race 2');
 
-  // Define an Overall combined page (the Add default).
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await expect(row.getByLabel('Combined page name')).toHaveValue('Overall');
-  await card.getByRole('button', { name: 'Done' }).click();
-
-  // Publish: the group row reads like a fleet row on a block series —
-  // one page per sub-series, no per-page URL editor.
-  await page.getByRole('link', { name: 'Standings' }).click();
-  await expect(page.getByTestId('publishing-tab')).toHaveCount(0);
+  // The added page reads like a fleet's on a series with sub-series: one
+  // page for each of them.
   const tab = await openPublishingTab(page);
-  await expect(tab.getByRole('checkbox', { name: 'Publish Overall' })).toBeChecked();
-  await expect(tab.getByText('one page per sub-series').first()).toBeVisible();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await addPage(tab, { name: 'Overall', fleets: ['IRC', 'Cruiser'] });
+  await expect(tab.getByTestId('page-row-Overall')).toContainText('One page per sub-series');
+  // Three rows for each of two sub-series.
+  await expect(publishButton(tab)).toHaveText('Publish 6 pages');
+  await publishButton(tab).click();
 
   // Each block serves its own combined page at {block}/overall.
-  const indexLink = tab.getByRole('link', { name: "The event's folder" });
+  const indexLink = publicationLink(tab);
   await expect(indexLink).toBeVisible();
   const base = new URL((await indexLink.getAttribute('href')) ?? '').pathname;
   for (const block of ['winter', 'spring']) {
@@ -400,27 +398,20 @@ test('per-division page: one table per division from a single fleet', async ({ p
   }
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 
-  // Section an extra page by Division. The fleet picker and detail radios
-  // don't apply here — one fleet, standings only.
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  const row = card.getByTestId('combined-page-row');
-  await row.getByLabel('Combined page name').fill('By division');
-  await row.getByLabel('Combined page name').press('Enter');
-  await row.getByRole('button', { name: 'One per Division' }).click();
-  await expect(row.getByText(/A table each for Bronze, Gold, Silver/)).toBeVisible();
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByText('one section per Division · standings only')).toBeVisible();
-
-  await page.getByRole('link', { name: 'Standings' }).click();
-  await expect(page.getByTestId('publishing-tab')).toHaveCount(0);
+  // Add a page by Division, the only way to add one here: one fleet, so no
+  // fleets to choose, and standings only.
   const tab = await openPublishingTab(page);
-  await expect(tab.getByText('one section per Division · standings only')).toBeVisible();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  // Two links point at it once live: the publication's page list and the
-  // row's own frozen URL.
-  const link = tab.getByRole('link', { name: /\/by-division$/ }).first();
+  await expect(tab.getByText('e.g. a table for each Division')).toBeVisible();
+  await tab.getByRole('button', { name: '+ Add page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add page' });
+  await dialog.getByLabel('Page name').fill('By division');
+  await expect(dialog.getByRole('radio', { name: 'One per Division' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Default' })).toHaveCount(0);
+  await expect(dialog.getByText(/A table each for Bronze, Gold, Silver/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add page' }).click();
+  await expect(dialog).toBeHidden();
+  await publishButton(tab).click();
+  const link = pageLink(tab, /\/by-division$/);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -440,56 +431,67 @@ test('per-division page: one table per division from a single fleet', async ({ p
   await expect(gold.locator('tr.summaryrow').nth(1).locator('td').first()).toHaveText('2nd');
 });
 
-test('a deleted extra page stays live until it is taken down from the Publishing tab', async ({ page, signedInEmail }) => {
-  await enableFeatures(page, signedInEmail, ['combined-pages']);
+test('a renamed page leaves its old one live until it is unpublished', async ({ page, signedInEmail }) => {
+  await enableFeatures(page, signedInEmail, ['combined-pages', 'page-notes']);
   await createTwoFleetSeries(page, 'Leftover League 2026');
-  const seriesUrl = page.url();
 
   // Publish an Overall page alongside the fleet pages.
-  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
-  const card = page.getByTestId('publishing-tab');
-  await card.getByRole('button', { name: '+ Add page' }).click();
-  await card.getByRole('button', { name: 'Done' }).click();
-  await expect(card.getByText('all fleets · standings only')).toBeVisible();
-
+  const tab = await openPublishingTab(page);
+  await addPage(tab, { name: 'Overall', fleets: ['IRC', 'Cruiser'] });
   await publishFirstTime(page);
-  const overallLink = card.getByRole('link', { name: /\/overall$/ });
-  await expect(overallLink).toBeVisible();
-  const overallPath = new URL((await overallLink.getAttribute('href')) ?? '').pathname;
-  const ircPath = new URL(
-    (await card.getByRole('link', { name: /\/irc$/ }).getAttribute('href')) ?? '',
-  ).pathname;
-  await expect(card.getByTestId('leftover-pages')).toHaveCount(0);
+  const overallPath = new URL((await pageLink(tab, /\/overall$/).getAttribute('href')) ?? '').pathname;
+  const ircPath = new URL((await pageLink(tab, /\/irc$/).getAttribute('href')) ?? '').pathname;
+  await expect(tab.getByTestId('leftover-page')).toHaveCount(0);
 
-  // Delete the extra page: its page is still live, and no longer part of
-  // the series.
-  await card.getByRole('button', { name: 'Edit Overall' }).click();
-  await card.getByRole('button', { name: 'Remove Overall' }).click();
-  await expect(card.getByRole('button', { name: 'Edit Overall' })).toHaveCount(0);
-  const leftovers = card.getByTestId('leftover-pages');
-  await expect(leftovers).toContainText('No longer part of this series');
-  await expect(leftovers.getByRole('link', { name: /\/overall$/ })).toBeVisible();
+  // Give it another name: that is a new page to publish, and the old one is
+  // still live, listed as no longer updated.
+  await choosePageAction(tab, 'Overall', 'Edit page…');
+  const edit = page.getByRole('dialog', { name: 'Edit Overall' });
+  await edit.getByLabel('Page name').fill('All classes');
+  await edit.getByLabel('Note').fill('Sailed in fog.');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toBeHidden();
+  await expect(tab.getByRole('checkbox', { name: 'Publish All classes' })).toBeChecked();
+  const leftover = tab.getByTestId('leftover-page');
+  await expect(leftover).toContainText('No longer updated');
 
-  // The race-day dialog says so in a line, and publishing leaves it up.
-  await page.goto(seriesUrl);
-  await page.getByRole('button', { name: 'Publish…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByTestId('leftover-pages')).toContainText('A page no longer part of this series is still live.');
-  await dialog.getByRole('checkbox', { name: 'Publish IRC' }).check();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Publish', exact: true })).toBeEnabled();
+  // Publishing the new one leaves the old one up.
+  await publishButton(tab).click();
+  await expect(tab.getByTestId('just-published')).toHaveText('Published All classes');
   expect((await page.request.get(overallPath)).status()).toBe(200);
+  const renamed = await page.request.get(overallPath.replace(/overall$/, 'all-classes'));
+  expect(await renamed.text()).toContain('Sailed in fog.');
 
-  // Take it down from the Publishing tab, which the line links to: it goes,
-  // and the fleet pages stop linking to it.
-  await dialog.getByRole('link', { name: 'Take it down on the Publishing tab' }).click();
-  await card.getByTestId('leftover-pages').getByRole('button', { name: 'Take down Overall' }).click();
-  const confirmTakeDown = page.getByRole('dialog', { name: 'Take “Overall” down?' });
-  await confirmTakeDown.getByRole('button', { name: 'Take the page down' }).click();
-  await expect(confirmTakeDown).toBeHidden();
-  await expect(page.getByTestId('leftover-pages')).toHaveCount(0);
+  // Unpublish it: it goes, and the fleet pages stop linking to it.
+  await leftover.getByRole('button', { name: 'Actions for Overall' }).click();
+  await page.getByRole('menuitem', { name: 'Unpublish page…' }).click();
+  await page.getByRole('dialog', { name: 'Unpublish Overall?' })
+    .getByRole('button', { name: 'Unpublish page' }).click();
+  await expect(leftover).toHaveCount(0);
   expect((await page.request.get(overallPath)).status()).toBe(404);
   const irc = await page.request.get(ircPath);
   expect(irc.status()).toBe(200);
   expect(await irc.text()).not.toContain(overallPath);
+});
+
+test('an added page can be unpublished, then deleted', async ({ page, signedInEmail }) => {
+  await enableFeatures(page, signedInEmail, ['combined-pages']);
+  await createTwoFleetSeries(page, 'Deleted Page League 2026');
+  const tab = await openPublishingTab(page);
+  await addPage(tab, { name: 'Overall', fleets: ['IRC'] });
+  await publishFirstTime(page);
+
+  // A live page has no Delete: it is unpublished first.
+  await tab.getByRole('button', { name: 'Actions for Overall' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Unpublish page…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Delete page…' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Unpublish page…' }).click();
+  await page.getByRole('dialog', { name: 'Unpublish Overall?' })
+    .getByRole('button', { name: 'Unpublish page' }).click();
+  await expect(tab.getByTestId('page-state-Overall')).toHaveText('Not published');
+
+  await choosePageAction(tab, 'Overall', 'Delete page…');
+  await page.getByRole('dialog', { name: 'Delete Overall?' })
+    .getByRole('button', { name: 'Delete page' }).click();
+  await expect(tab.getByTestId('page-row-Overall')).toHaveCount(0);
 });
