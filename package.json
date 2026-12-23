@@ -98,7 +98,9 @@
     "screenshots": "tsx scripts/screenshots.ts",
     "feature-shots": "tsx scripts/feature-shots.ts",
     "feature-shots:local": "./scripts/local-env.sh --local-db tsx scripts/feature-shots.ts --local",
-    "ux-packets": "./scripts/local-env.sh --local-db tsx scripts/ux-packets.ts"
+    "ux-packets": "./scripts/local-env.sh --local-db tsx scripts/ux/packets.ts",
+    "ux-mockup": "./scripts/local-env.sh --local-db tsx scripts/ux/mockup.ts",
+    "ux-gallery": "tsx scripts/ux/gallery.ts"
   },
   "dependencies": {
     "@better-auth/api-key": "^1.7.30",

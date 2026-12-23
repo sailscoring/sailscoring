@@ -9,7 +9,7 @@ only in a scenario that is about it, because a review follows whatever its
 goal mentions.
 
 **The text under a scenario's heading is given to the `ux-critic` word for
-word** (`scripts/ux-packets.ts` copies it into the packet's `task.md`). So it
+word** (`scripts/ux/packets.ts` copies it into the packet's `task.md`). So it
 says what the scorer wants and never how the app does it: no names of the
 app's features or controls beyond the screen the scorer starts on. Notes for
 us go under *Setting up and checking*, which the critic doesn't see.
@@ -240,7 +240,7 @@ handing it to another scorer.
 
 ## Setting up and checking
 
-`pnpm ux-packets <number>…` sets a scenario up against a local server,
+`pnpm ux-packets publish-results <number>…` sets a scenario up against a local server,
 walks through it at desktop and phone width, and writes the packet to
 `.ux-review/`. The script's header says how to run it. Scenarios 1, 7 and 9
 are captured so far, and are the first to be reviewed.
