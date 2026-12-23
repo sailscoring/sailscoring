@@ -28,7 +28,7 @@ import {
   savePublished,
   upsertPublishedFolder,
 } from '@/lib/published-repository';
-import { seasonLikeSlug, sharedFolderSegment } from '@/lib/published-tree';
+import { eventFolderOf, seasonLikeSlug } from '@/lib/published-tree';
 import { groupApplies, producesPage, resolvePublishingGroups } from '@/lib/publishing-groups';
 import { coverageOf, followPages, groupCoverage } from '@/lib/published-placings';
 import { CHAMPIONSHIP_PAGE, RACE_RESULTS_PAGE, SCORING_NOTES_PAGE } from '@/lib/publish-pages';
@@ -227,7 +227,7 @@ async function resolvePublicationTarget(
   // first publish the folder comes from the request; on re-publish it derives
   // from the frozen pages, so the breadcrumb never moves.
   const breadcrumbFolder = existing
-    ? sharedFolderSegment(existing.pages.map((p) => p.subPath))
+    ? eventFolderOf(existing.pages)
     : (input.folder?.trim() || null);
 
   // Other publications sharing this slug (the slug is a shared namespace), with

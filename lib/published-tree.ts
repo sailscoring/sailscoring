@@ -68,6 +68,13 @@ export function sharedFolderSegment(subPaths: string[]): string | null {
   return [...segments][0];
 }
 
+/** A publication's event folder, or null where it sits at its slug. A
+ *  sub-series page's folder is its sub-series', not the event's — which a
+ *  publication with a single sub-series would otherwise be taken for. */
+export function eventFolderOf(pages: { subPath: string; subSeriesName?: string }[]): string | null {
+  return sharedFolderSegment(pages.filter((p) => !p.subSeriesName).map((p) => p.subPath));
+}
+
 /**
  * Where a publication's own index lives — the target for a link that names
  * *that event*, such as a competitor timeline's rows.

@@ -21,7 +21,8 @@ import * as fleets from '@/lib/api-handlers/fleets';
 import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
-import { getPageStates, publishSeries, retractPage } from '@/lib/api-handlers/publish';
+import * as subSeries from '@/lib/api-handlers/sub-series';
+import { getPageStates, publishSeries, retractPage, unpublishBySeries } from '@/lib/api-handlers/publish';
 import { getPublishedBySeries, savePublished } from '@/lib/published-repository';
 import { createRepos } from '@/lib/postgres-repository';
 import type { Finish, PublishingGroup } from '@/lib/types';
@@ -243,6 +244,16 @@ describe.skipIf(skip)('publish handler — page states', () => {
     const states = await stateOf();
     expect(states.Whitesails).toBe('leftover');
     expect(states['White Sails']).toBe('up-to-date');
+  });
+
+  test('pages in a lone sub-series are up to date once published', async () => {
+    const raceIds = (await createRepos({ workspaceId }).races.listBySeries(seriesId)).map((r) => r.id);
+    await subSeries.createSubSeries(ctx, seriesId, { name: 'Winter', raceIds });
+    await unpublishBySeries(ctx, seriesId);
+    await publishSeries(ctx, seriesId, {});
+    const states = await getPageStates(ctx, seriesId);
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.map((p) => [p.subSeriesName, p.state])).toEqual(states.map(() => ['Winter', 'up-to-date']));
   });
 
   test('another workspace cannot ask', async () => {

@@ -13,6 +13,7 @@ import {
   renderSeasonIndexHtml,
   renderTreeNav,
   rootPages,
+  eventFolderOf,
   sharedFolderSegment,
   slugFolders,
   type TreePage,
@@ -65,6 +66,12 @@ describe('tree derivation', () => {
     expect(sharedFolderSegment(['winter/standings', 'spring/standings'])).toBeNull();
     expect(sharedFolderSegment(['standings'])).toBeNull();
     expect(sharedFolderSegment(['a/b', 'standings'])).toBeNull();
+  });
+
+  it('does not take a lone sub-series for the event folder', () => {
+    expect(eventFolderOf([{ subPath: 'masters/ilca-7' }, { subPath: 'masters/ilca-6' }])).toBe('masters');
+    expect(eventFolderOf([{ subPath: 'winter/ilca-7', subSeriesName: 'Winter' }])).toBeNull();
+    expect(eventFolderOf([{ subPath: 'winter/ilca-7', subSeriesName: 'Winter' }, { subPath: 'entries' }])).toBeNull();
   });
 
   it('partitions root pages from folder pages', () => {
