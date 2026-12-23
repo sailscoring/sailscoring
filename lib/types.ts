@@ -1912,11 +1912,6 @@ export interface FtpPublishOutcome {
   unmapped: { fleetName: string; subSeriesName?: string }[];
 }
 
-/**
- * The publish dialog's view of a series on open: the workspace's slug (for the
- * URL preview), the default slug to offer on first publish, and the current
- * publication if any.
- */
 /** Whether a published series has something new to publish: `changes` when
  *  it has, `none` when every page is up to date, `unsure` when a page can't be
  *  compared. */
@@ -1946,6 +1941,11 @@ export interface PageStates {
   pages: PublishPageStatus[];
 }
 
+/**
+ * The publish dialog's view of a series on open: the workspace's slug (for the
+ * URL preview), the default slug to offer on first publish, and the current
+ * publication if any.
+ */
 export interface PublicationStatus {
   workspaceSlug: string;
   suggestedSlug: string;          // kebab(series name) — default for first publish
