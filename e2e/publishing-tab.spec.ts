@@ -51,6 +51,20 @@ test('a first publish from the tab, then an edit marks only the pages that show 
   await expect(tab.getByTestId('page-state-Cruiser')).toHaveText('Up to date');
   await expect(pageLink(tab, /\/tab-league\/irc$/)).toBeVisible();
 
+  // The ticks choose what to publish next: with both pages just published
+  // there is nothing to choose, and both are still linked.
+  const choice = tab.getByRole('group', { name: 'Select pages to publish' });
+  const all = choice.getByRole('checkbox', { name: 'Publish all pages' });
+  await expect(choice.getByRole('checkbox', { name: 'Publish IRC' })).not.toBeChecked();
+  await expect(choice.getByRole('checkbox', { name: 'Publish Cruiser' })).not.toBeChecked();
+  await expect(pageLink(tab, /\/tab-league\/cruiser$/)).toBeVisible();
+  await all.check();
+  await expect(choice.getByRole('checkbox', { name: 'Publish IRC' })).toBeChecked();
+  await expect(choice.getByRole('checkbox', { name: 'Publish Cruiser' })).toBeChecked();
+  await expect(publishButton(tab)).toHaveText('Publish 2 pages');
+  await all.uncheck();
+  await expect(publishButton(tab)).toBeDisabled();
+
   // A second IRC boat, who didn't sail race 1: IRC's page changes,
   // Cruiser's does not.
   await page.getByRole('link', { name: 'Competitors' }).click();
@@ -70,6 +84,19 @@ test('a first publish from the tab, then an edit marks only the pages that show 
   // Nothing is left to publish, and this is the only Publish button here.
   await expect(tab.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Publish…' })).toHaveCount(0);
+});
+
+test('with nothing to publish on any page, no box can be ticked', async ({ page }) => {
+  // Two fleets and no competitors.
+  await createSeriesQuick(page, { name: 'Tab Empty 2026' });
+  await createFleets(page, ['IRC', 'Cruiser']);
+  await page.getByRole('link', { name: 'Publishing', exact: true }).click();
+  const tab = page.getByTestId('publishing-tab');
+  await expect(tab.getByTestId('page-state-IRC')).toHaveText('Nothing to publish yet');
+  await expect(tab.getByTestId('page-state-Cruiser')).toHaveText('Nothing to publish yet');
+  await expect(tab.getByRole('checkbox', { name: 'Publish IRC' })).toBeDisabled();
+  await expect(tab.getByRole('checkbox', { name: 'Publish all pages' })).toBeDisabled();
+  await expect(publishButton(tab)).toBeDisabled();
 });
 
 test('an unpublished page stays unpublished until it is ticked', async ({ page, signedInEmail }) => {

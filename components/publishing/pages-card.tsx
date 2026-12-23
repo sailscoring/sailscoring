@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { MoreHorizontalIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -45,6 +45,7 @@ export function PagesCard({
   const extra = useExtraPages(series);
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
+  const headingId = useId();
 
   return (
     <section className="min-w-0 space-y-4 rounded-lg border bg-card p-5" data-testid="pages-card">
@@ -85,8 +86,8 @@ export function PagesCard({
             }
           />
           <HeldRacesNotice pub={pub} />
-          <div>
-            {canPublish && <TickHeading pub={pub} />}
+          <div {...(canPublish ? { role: 'group', 'aria-labelledby': headingId } : {})}>
+            {canPublish && <TickHeading id={headingId} pub={pub} />}
             <ul className="border-t" data-testid="page-list">
               {rows.map((row) => (
                 <Row
@@ -152,25 +153,32 @@ export function publishLabel(isPublishing: boolean, count: number): string {
   return count > 0 ? `Publish ${plural(count, 'page')}` : 'Publish';
 }
 
-/** Says what the ticks are for, with one tick for them all. */
-function TickHeading({ pub }: { pub: Publication }) {
+/** Says that the ticks are a choice of what to publish, not which pages are
+ *  published, with one tick for them all. */
+function TickHeading({ id, pub }: { id: string; pub: Publication }) {
   const { rows, allTicked, someTicked, toggleAll, busy } = pub;
-  if (rows.length < 2) return <p className="pb-2 text-xs text-muted-foreground">Publish</p>;
   return (
-    <label className="inline-flex cursor-pointer items-center gap-3 pb-2 text-xs text-muted-foreground">
-      <input
-        type="checkbox"
-        aria-label="Publish all pages"
-        checked={allTicked}
-        ref={(el) => {
-          if (el) el.indeterminate = someTicked && !allTicked;
-        }}
-        disabled={busy}
-        onChange={toggleAll}
-        className="h-4 w-4 shrink-0"
-      />
-      Publish
-    </label>
+    <div className="flex items-center gap-3 pb-2">
+      {rows.length > 1 && (
+        // The label is only room to tap: the box is small on a phone.
+        <label className="-m-2 cursor-pointer p-2">
+          <input
+            type="checkbox"
+            aria-label="Publish all pages"
+            checked={allTicked}
+            ref={(el) => {
+              if (el) el.indeterminate = someTicked && !allTicked;
+            }}
+            disabled={busy || rows.every((r) => r.state === 'empty')}
+            onChange={toggleAll}
+            className="block h-4 w-4 shrink-0"
+          />
+        </label>
+      )}
+      <p id={id} className="text-[13px] text-muted-foreground">
+        Select pages to publish
+      </p>
+    </div>
   );
 }
 
