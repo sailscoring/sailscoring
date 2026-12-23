@@ -4,9 +4,10 @@ import { sweepExpiredSupportGrants } from '@/lib/support-grants';
 export const dynamic = 'force-dynamic';
 
 /**
- * Hourly Vercel cron closing support grants whose time is up, so that
- * `support join --hours 24` means 24 hours whether or not anyone remembers
- * to leave. Schedule lives in `vercel.json`. Vercel injects
+ * Vercel cron closing support grants whose time is up, so that access ends
+ * whether or not anyone remembers to leave. It runs every 12 hours, not more
+ * often, because each run wakes the database; a grant can therefore outlast
+ * its `--hours` by up to 12. Schedule lives in `vercel.json`. Vercel injects
  * `Authorization: Bearer ${CRON_SECRET}` on scheduled invocations; any other
  * caller is rejected so the endpoint can't be used to force DB load from
  * outside.

@@ -14,7 +14,9 @@ import postgres, { type Sql } from 'postgres';
 import * as schema from '@/lib/db/schema';
 import {
   DEFAULT_SUPPORT_HOURS,
+  expectedSupportEnd,
   findWorkspacesForEmail,
+  formatUtcTime,
   joinAsSupport,
   leaveSupport,
   listSupportGrants,
@@ -137,7 +139,7 @@ describe.skipIf(skip)('support grants', () => {
     expect(activity[0].actorUserId).toBe(support.id);
     expect(activity[0].seriesId).toBeNull();
     expect(activity[0].summary).toBe(
-      'support person joined as support (read-only) for 24 hours: standings query',
+      `support person joined as support (read-only); access expected to end by ${formatUtcTime(expectedSupportEnd(grant.expiresAt))}: standings query`,
     );
     expect(activity[0].metadata).toMatchObject({ grantId: grant.id, role: 'member' });
 
@@ -197,7 +199,9 @@ describe.skipIf(skip)('support grants', () => {
     expect(grant.expiresAt.getTime()).toBe(now.getTime() + 2 * HOUR_MS);
     expect(await memberRows(org.id, support.id)).toEqual([{ id: grant.memberId, role: 'admin' }]);
     const [entry] = await activityRows(org.id);
-    expect(entry.summary).toBe('support person joined as support (admin) for 2 hours');
+    expect(entry.summary).toBe(
+      `support person joined as support (admin); access expected to end by ${formatUtcTime(expectedSupportEnd(grant.expiresAt))}`,
+    );
   });
 
   test('leave removes exactly the row join inserted and logs support.left', async () => {

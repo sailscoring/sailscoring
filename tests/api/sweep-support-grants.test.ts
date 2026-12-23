@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 /**
- * The hourly support-grant sweep route: locked to Vercel's cron secret, and
+ * The support-grant sweep route: locked to Vercel's cron secret, and
  * when it runs it closes exactly the grants whose time is up. The lifecycle
  * itself is covered in tests/db/support-grants.test.ts; this exercises the
  * route around it.

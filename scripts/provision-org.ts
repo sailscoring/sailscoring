@@ -28,7 +28,7 @@
  *   pnpm tsx scripts/provision-org.ts remove-member hyc bob@example.com
  *   pnpm tsx scripts/provision-org.ts delete-org hyc --force
  *   pnpm tsx scripts/provision-org.ts support find alice@example.com
- *   pnpm tsx scripts/provision-org.ts support join hyc mark@example.com --hours 24 --reason "standings query"
+ *   pnpm tsx scripts/provision-org.ts support join hyc mark@example.com --reason "standings query"
  *   pnpm tsx scripts/provision-org.ts support list
  *   pnpm tsx scripts/provision-org.ts support leave hyc mark@example.com
  *
@@ -59,10 +59,13 @@ import {
 import { seedFeatureSample, seedSampleSeries } from '@/lib/sample-series/seed';
 import {
   DEFAULT_SUPPORT_HOURS,
+  expectedSupportEnd,
   findWorkspacesForEmail,
+  formatUtcTime,
   joinAsSupport,
   leaveSupport,
   listSupportGrants,
+  SUPPORT_SWEEP_HOURS_UTC,
   type SupportGrantRow,
 } from '@/lib/support-grants';
 
@@ -994,22 +997,30 @@ support is the paved path into a workspace you are not a member of, for
 a support request (see docs/workspace-provisioning.md, "Support access").
 find maps the requester's email to their workspaces. join adds <email> as
 a read-only member for --hours (default ${DEFAULT_SUPPORT_HOURS}), records --reason, and writes a
-support.joined entry in that workspace's activity log; the hourly sweep
-removes the membership when the time is up, and leave is the early undo.
+support.joined entry in that workspace's activity log. Run leave as soon as
+you are finished. The sweep that removes the membership once the time is up
+runs only at ${SUPPORT_SWEEP_HOURS_UTC.map((h) => `${String(h).padStart(2, '0')}:00`).join(' and ')} UTC, so access can outlast --hours by up to 12
+hours. If you agreed a period over 24 hours, pass 13 fewer.
 list shows every active grant (--all includes released ones) — review it.
 
 Members must already exist (signed in once, or seeded via pre-create-user).
 Reads DATABASE_URL.`;
 }
 
-function formatGrant(g: SupportGrantRow, now: Date): string {
+/** One `support list` line. Exported for tests. */
+export function formatGrant(g: SupportGrantRow, now: Date): string {
   const age = Math.max(0, now.getTime() - g.grantedAt.getTime()) / 3_600_000;
   const left = (g.expiresAt.getTime() - now.getTime()) / 3_600_000;
+  // Being past its time is ordinary until the next sweep; only a grant that
+  // outlived the sweep means one was missed. A cron can start at any point in
+  // its minute, so allow it that long.
+  const end = expectedSupportEnd(g.expiresAt);
+  const missed = now.getTime() >= end.getTime() + 60_000;
   const state = g.releasedAt
     ? `released ${g.releasedAt.toISOString().slice(0, 16)} (${g.releasedBy})`
-    : left >= 0
-      ? `expires in ${left.toFixed(1)}h`
-      : `overdue by ${(-left).toFixed(1)}h — the sweep has not run`;
+    : missed
+      ? `overdue: the sweep due at ${formatUtcTime(end)} has not ended it`
+      : `${left > 0 ? `time up in ${left.toFixed(1)}h` : `time up ${(-left).toFixed(1)}h ago`}, expected to end by ${formatUtcTime(end)}`;
   // Releasing a grant removes its member row, so only an active grant can be
   // missing one — that is the Members card having removed it underneath.
   const membership = g.memberId || g.releasedAt ? g.role : `${g.role}, member row gone`;
@@ -1065,11 +1076,12 @@ async function runSupport(
         now,
       });
       console.log(
-        `joined ${g.org.slug} as ${g.user.email} (${g.role}) until ${g.expiresAt.toISOString()}${
-          g.reason ? ` — ${g.reason}` : ''
-        }`,
+        `joined ${g.org.slug} as ${g.user.email} (${g.role})${g.reason ? ` — ${g.reason}` : ''}`,
       );
-      console.log(`  logged as support.joined in "${g.org.name}"; undo early with: support leave ${g.org.slug} ${g.user.email}`);
+      console.log(
+        `  time is up at ${formatUtcTime(g.expiresAt)}; access is expected to end by ${formatUtcTime(expectedSupportEnd(g.expiresAt))}, when the next sweep runs`,
+      );
+      console.log(`  logged as support.joined in "${g.org.name}"; when you are finished: support leave ${g.org.slug} ${g.user.email}`);
       return 0;
     }
     case 'list': {

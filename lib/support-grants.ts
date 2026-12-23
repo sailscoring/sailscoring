@@ -1,7 +1,7 @@
 /**
  * Support grants — time-boxed, logged access to a workspace the operator is
  * not a member of. The lifecycle behind `provision-org support …` and the
- * hourly expiry sweep.
+ * twice-daily expiry sweep.
  *
  * A grant is two rows written together: an ordinary `member` row, which is
  * what actually confers access (every membership lookup in the app stays as
@@ -31,8 +31,50 @@ import type { SailScoringDb } from '@/lib/db/client';
 import { member, organization, supportGrant, user } from '@/lib/db/schema/auth';
 import { activityLog, series } from '@/lib/db/schema/series';
 
-/** Without `--hours`, a grant lasts one day. */
-export const DEFAULT_SUPPORT_HOURS = 24;
+/**
+ * The UTC hours at which the expiry sweep runs. Must match the
+ * `sweep-support-grants` schedule in `vercel.json`; a test holds them
+ * together.
+ */
+export const SUPPORT_SWEEP_HOURS_UTC = [4, 16] as const;
+
+/**
+ * Without `--hours`, a grant's time is up after 11 hours. Access ends at the
+ * first sweep after that, up to 12 hours later, and the privacy policy says
+ * 24 hours at most. Twelve would just miss it: a cron can start at any point
+ * in its minute.
+ */
+export const DEFAULT_SUPPORT_HOURS = 11;
+
+/**
+ * When a grant that expires at `expiresAt` is expected to end: the first
+ * sweep at or after it. Expected, not promised. Vercel doesn't retry a failed
+ * cron and can occasionally miss one, which leaves the grant for the sweep
+ * after.
+ */
+export function expectedSupportEnd(expiresAt: Date): Date {
+  const [year, month, day] = [
+    expiresAt.getUTCFullYear(),
+    expiresAt.getUTCMonth(),
+    expiresAt.getUTCDate(),
+  ];
+  const today = SUPPORT_SWEEP_HOURS_UTC.map((hour) => new Date(Date.UTC(year, month, day, hour)));
+  return (
+    today.find((sweep) => sweep >= expiresAt) ??
+    new Date(Date.UTC(year, month, day + 1, SUPPORT_SWEEP_HOURS_UTC[0]))
+  );
+}
+
+/** A time as the activity log and the CLI give it: "04:00 UTC on 24 December". */
+export function formatUtcTime(when: Date): string {
+  const time = when.toISOString().slice(11, 16);
+  const date = when.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+  return `${time} UTC on ${date}`;
+}
 
 /** How a grant ended. */
 export type SupportGrantRelease = 'left' | 'expired' | 'member-removed';
@@ -162,12 +204,6 @@ function describeRole(role: string): string {
   return role === 'member' ? 'read-only' : role;
 }
 
-function formatHours(ms: number): string {
-  const hours = ms / (60 * 60 * 1000);
-  const rounded = Math.round(hours * 10) / 10;
-  return `${rounded} hour${rounded === 1 ? '' : 's'}`;
-}
-
 /**
  * The workspaces a person belongs to, personal one included — the lookup a
  * support request starts with, since it arrives as an email address.
@@ -278,7 +314,7 @@ export async function joinAsSupport(
       seriesId: null,
       actorUserId: u.id,
       action: 'support.joined',
-      summary: `${u.name} joined as support (${describeRole(role)}) for ${formatHours(expiresAt.getTime() - now.getTime())}${reason ? `: ${reason}` : ''}`,
+      summary: `${u.name} joined as support (${describeRole(role)}); access expected to end by ${formatUtcTime(expectedSupportEnd(expiresAt))}${reason ? `: ${reason}` : ''}`,
       metadata: { count: 1, grantId, role, reason, expiresAt: expiresAt.toISOString() },
       createdAt: now,
     });
@@ -390,8 +426,9 @@ export async function listSupportGrants(
 
 /**
  * Close every active grant whose time is up, and any whose member row has
- * already gone underneath it. Run hourly by the cron route; returns what it
- * closed so the operator can see the sweep working.
+ * already gone underneath it. Run by the cron route at
+ * `SUPPORT_SWEEP_HOURS_UTC`; returns what it closed so the operator can see
+ * the sweep working.
  */
 export async function sweepExpiredSupportGrants(
   db: SailScoringDb,

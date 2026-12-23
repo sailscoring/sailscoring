@@ -188,7 +188,7 @@ with an audit trail, not a mechanism for standing access.
 
 ```bash
 pnpm provision-org:prod support find alice@example.com
-pnpm provision-org:prod support join hyc mark@example.com --hours 24 --reason "standings query"
+pnpm provision-org:prod support join hyc mark@example.com --reason "standings query"
 pnpm provision-org:prod support list
 pnpm provision-org:prod support leave hyc mark@example.com
 ```
@@ -198,19 +198,28 @@ role, series count — which is step one of every support interaction.
 `join` inserts a real `member` row for you (read-only unless you pass
 `--role`, which you should have a reason for) together with a
 `support_grant` row that records the reason and the expiry, and writes a
-`support.joined` entry in that workspace's activity log. An hourly cron
-(`/api/cron/sweep-support-grants`) removes the membership when the time
-is up and logs `support.left`; `leave` does the same early. `list` is the
-question "am I still sitting in anyone's workspace?" — review it
-periodically, and `--all` shows the history.
+`support.joined` entry in that workspace's activity log. A cron
+(`/api/cron/sweep-support-grants`) runs at 04:00 and 16:00 UTC, removes
+the membership of any grant whose time is up and logs `support.left`;
+`leave` does the same at once. `list` is the question "am I still sitting
+in anyone's workspace?" — review it periodically, and `--all` shows the
+history.
+
+**Run `leave` when you are finished; don't rely on expiry.** Access ends at
+the first sweep after the time is up, so a grant can outlast its `--hours`
+by up to 12 hours, and by 12 more if Vercel misses a run. The default of 11
+hours keeps a grant inside the 24 hours the privacy policy gives. If you
+agreed a longer period with the workspace, pass `--hours` 13 below it; if
+you agreed a shorter one, only `leave` will keep to it. `join` prints when
+access is expected to end, and the activity entry says the same.
 
 The practice, in order of importance:
 
 - **Read-only by default, time-boxed, and logged.** Every grant expires
-  (24 hours unless you say otherwise) and every join and leave is visible
-  in the target workspace's activity log. That visibility is what
-  separates support access from the maintainer quietly adding himself,
-  and it is what the privacy policy discloses.
+  (at the first sweep after 11 hours, unless you say otherwise) and every
+  join and leave is visible in the target workspace's activity log. That
+  visibility is what separates support access from the maintainer quietly
+  adding himself, and it is what the privacy policy discloses.
 - **A grant only ever owns the row it created.** `join` refuses if you are
   already a member, however you got there; `leave` refuses to touch an
   ordinary membership (use `remove-member`). If the workspace's owner
