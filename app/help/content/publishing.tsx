@@ -13,57 +13,56 @@ export default function Publishing() {
       <Section id="publishing-results" title="Publishing results">
         <HelpShot
           src="/help/shots/publishing-tab.webp"
-          alt="The Publishing tab: where the pages go, each page with its state, and Publish."
-          caption="The Publishing tab: every page the series publishes, and whether publishing would change it."
+          alt="The Publishing tab: the public address, then each page with a tick, its state and a menu of actions, and Publish."
+          caption="The Publishing tab: every page of the series, and whether publishing would change it."
         />
         <p>
           Everything about a series’ published pages is on its{' '}
           <strong className="text-foreground">Publishing</strong> tab (press{' '}
-          <strong className="text-foreground">g u</strong>): where the pages go, which pages
-          there are, whether each one is up to date, the notes on them, what goes on every
-          page{has('ftp-upload') ? ', your club’s own website' : ''}, and Unpublish. Published
-          pages are read-only and need no sign-in to view.
+          <strong className="text-foreground">g u</strong>): the public address, every page with its state, the
+          settings for all pages{has('ftp-upload') ? ', your club’s own website' : ''}, and Unpublish.
+          Published pages are read-only and need no sign-in to view.
         </p>
         <p>
-          <strong className="text-foreground">The first publish:</strong> on the Publishing
-          tab, choose the <strong className="text-foreground">Season</strong> (derived from the
-          series date) and the <strong className="text-foreground">Folder</strong> the pages go
-          in, check the pages and their URLs, and click{' '}
-          <strong className="text-foreground">Publish</strong>. Sail Scoring renders the
-          current standings and hosts them under your workspace at a public URL like{' '}
-          <code className="text-foreground text-sm">app.sailscoring.ie/p/hyc/2026/autumn-league/standings</code>.
-          A series scored as multiple fleets produces one page per fleet (e.g.{' '}
-          <code className="text-foreground text-sm">…/autumn-league/irc-1</code>). Once
-          published, the URLs are fixed, so they stay put. Until the first publish, the{' '}
-          <strong className="text-foreground">Publish…</strong> button in the series header
-          (and <strong className="text-foreground">p</strong>) takes you to the tab.
+          <strong className="text-foreground">The first publish:</strong> the Publishing tab lists
+          the pages your series will have, all ticked, under the address they will go to. Click{' '}
+          <strong className="text-foreground">Publish</strong>. Sail Scoring renders the current standings and
+          puts them at a public URL like{' '}
+          <code className="text-foreground text-sm">app.sailscoring.ie/p/hyc/2026/autumn-league/standings</code>,
+          ready to copy and send out. A series scored as multiple fleets has one page per fleet (e.g.{' '}
+          <code className="text-foreground text-sm">…/autumn-league/irc-1</code>). To put
+          the pages somewhere else, click <strong className="text-foreground">Change…</strong> beside the
+          address first and choose the <strong className="text-foreground">Season</strong> and{' '}
+          <strong className="text-foreground">Folder</strong>. <strong className="text-foreground">Publish…</strong>{' '}
+          in the series header (or <strong className="text-foreground">p</strong>) does the same from any other
+          tab.
         </p>
         <HelpShot
           src="/help/shots/publish-dialog.webp"
-          alt="The Publish dialog: the pages with their states, the changed one ticked, and Publish."
+          alt="The Publish dialog: the pages, the changed one ticked, the others marked Up to date, and Publish."
           caption="Publishing on race day: the dialog ticks the pages that have changed."
         />
         <p>
           <strong className="text-foreground">Publishing on race day:</strong> once a series is
           published, <strong className="text-foreground">Publish…</strong> in the series header
-          opens a short dialog from every tab, so you can publish from the race you have just
-          finished entering without leaving it. It lists the pages, each marked{' '}
-          <strong className="text-foreground">Changed</strong> or{' '}
-          <strong className="text-foreground">Up to date</strong>, and ticks the changed ones:
-          a page whose results haven’t moved keeps its “provisional as of” time. Publishing is
-          an explicit, point-in-time action — editing the series afterwards does not change the
-          published page until you publish again.
+          opens a short dialog from every other tab, so you can publish from the race you have just
+          finished entering without leaving it. It ticks the pages that have changed and marks the
+          others <strong className="text-foreground">Up to date</strong>: a page whose results haven’t moved
+          keeps its “provisional as of” time. Once they are published it shows the link, ready to
+          copy. <strong className="text-foreground">Add or change pages…</strong> goes to the Publishing tab.
+          Publishing is an explicit, point-in-time action — editing the series afterwards does not
+          change the published page until you publish again.
         </p>
         <p>
           <strong className="text-foreground">Is a page up to date?</strong> Each page on the
-          tab and in the dialog says where it stands:{' '}
+          tab says where it stands:{' '}
           <strong className="text-foreground">Changed</strong> (publishing would change it),{' '}
           <strong className="text-foreground">Up to date</strong>,{' '}
           <strong className="text-foreground">Not published</strong>, or{' '}
           <strong className="text-foreground">Published</strong> for a page published before
           Sail Scoring kept track, which reads as up to date once you publish it again. Only a
           change that shows on a page changes it: a result in Class 1’s race changes Class 1’s
-          page and any extra page carrying Class 1, and leaves Class 2’s alone.
+          page and any page you added that carries Class 1, and leaves Class 2’s alone.
         </p>
         <p>
           <strong className="text-foreground">Before the first race:</strong> you can publish as
@@ -74,16 +73,13 @@ export default function Publishing() {
           carries the standings.
         </p>
         <p>
-          <strong className="text-foreground">Choosing pages and URLs:</strong> every page has
-          a checkbox — only the ticked pages are published or updated when you click Publish.
-          Untick a fleet you’re still working on to leave it out this round; if it was already
-          published, its current page stays live and simply isn’t updated until you tick it
-          again. On the Publishing tab each page not yet published shows the last segment of its
-          URL, which you can edit — handy when you want a clean fleet name like{' '}
-          <em>Puppeteers HPH</em> to live at a disambiguated URL such as{' '}
-          <code className="text-foreground text-sm">tuesday-puppeteers-hph</code>. A page added
-          after the first publish (a new fleet, an extra page) reads{' '}
-          <strong className="text-foreground">Not published</strong> until you tick it.
+          <strong className="text-foreground">Choosing which pages to publish:</strong> only the
+          ticked pages are published. Untick a fleet you’re still working on to leave it out: if it
+          was already published, its current page stays live and simply isn’t updated until you tick
+          it again. A page that has never been published stays unticked next time if you left it out,
+          so publishing doesn’t put it up unasked. A page that is new since the last publish (a new
+          fleet, a page you added) comes up ticked, reading{' '}
+          <strong className="text-foreground">Not published</strong>.
         </p>
         <p>
           Published pages form a tree: every series publishes as{' '}
@@ -146,10 +142,10 @@ export default function Publishing() {
           <strong className="text-foreground">Single-race events:</strong> some events are one
           race — a trophy race, a one-off open. Published as a series, such an event comes out
           as a standings table with a single race column, a total equal to that race’s
-          score, and discard columns that mean nothing. On the Publishing tab, under{' '}
-          <strong className="text-foreground">On every page</strong>, set{' '}
-          <strong className="text-foreground">Publish detail</strong> to{' '}
-          <strong className="text-foreground">Race results only</strong> and the page becomes
+          score, and discard columns that mean nothing. On the Publishing tab, click{' '}
+          <strong className="text-foreground">Edit settings…</strong> under{' '}
+          <strong className="text-foreground">Settings for all pages</strong>, choose{' '}
+          <strong className="text-foreground">Race results only</strong>, and the page becomes
           just the race table: finish times, corrected times and places, with no series summary
           above it. The page is called <em>Results</em> rather than <em>Standings</em>, and a
           new one is published at{' '}
@@ -158,7 +154,7 @@ export default function Publishing() {
         <p>
           This is a deliberate choice, never guessed from the number of races — a league in its
           first week has one race and is still a league, so leave the setting alone there. It
-          applies to every page the series publishes, including combined pages. If you set it
+          applies to every page the series publishes, including the ones you added. If you set it
           on a series that is already published, the pages keep the URLs they announced; only
           what is on them changes.
         </p>
@@ -168,45 +164,39 @@ export default function Publishing() {
           handy when an event is scored as separate series, e.g. publishing both{' '}
           <em>Lambay Races Cruisers</em> and <em>Lambay Races One Designs</em> to{' '}
           <code className="text-foreground text-sm">…/2026-lambay-races</code>. Type the existing
-          folder when you publish the second series; Sail Scoring asks you to confirm joining the
+          folder for the second series, under <strong className="text-foreground">Change…</strong>{' '}
+          beside the address; Sail Scoring asks you to confirm joining the
           existing folder, then the listing page lists every series under it, each with its own
           fleets. Each series keeps publishing and unpublishing independently — unpublishing one
           removes only its fleets and leaves the others live. Every fleet URL must be distinct
-          across the series sharing a slug; if two clash, edit one fleet’s URL segment on the
-          Publishing tab.
+          across the series sharing a folder; if two clash, change one of them with{' '}
+          <strong className="text-foreground">Change URL…</strong> on that page’s menu.
         </p>
         <p>
-          <strong className="text-foreground">Changing a page’s URL:</strong>{' '}
-          a page’s URL is fixed once it is published — people bookmark it and clubs link to
-          it, so it must not move under them by accident. To change one anyway, click the
-          pencil beside the page on the Publishing tab. That page comes down straight away and its URL segment becomes editable
-          again, filled in with what it had; edit it and publish, and the page returns at the
-          new URL. Every other page of the series stays live throughout — only the page you
-          are moving is offline, and only until you publish again. The old URL stops working
-          for good, so this is worth doing promptly, while the address is still fresh, rather
-          than months into a season. If the page is the only one the series has published,
-          there is nothing to leave live: use{' '}
-          <strong className="text-foreground">Unpublish</strong> instead, then publish again at
-          the URL you want.
+          <strong className="text-foreground">Changing a page’s URL:</strong> open the page’s
+          menu (…) on the Publishing tab and choose{' '}
+          <strong className="text-foreground">Change URL…</strong>. Only the last part of the address changes —
+          handy when a fleet called <em>Puppeteers HPH</em> should live at{' '}
+          <code className="text-foreground text-sm">…/puppeteers</code>. A page that is
+          already published moves straight away, with the results it has now, and the old link stops
+          working: people bookmark these pages and clubs link to them, so do it early in a season
+          rather than months in. The series’ other pages stay where they are.
         </p>
         <p>
-          <strong className="text-foreground">Taking a page down:</strong>{' '}
-          every live page on the Publishing tab has a{' '}
-          <strong className="text-foreground">Take down</strong> button. The page goes offline
-          straight away and drops out of the links on the series’ other pages; every other page
-          stays live. A page the series still has goes back to{' '}
-          <strong className="text-foreground">Not published</strong>, unticked, so publishing
-          leaves it down until you tick it again. The last page of a publication can’t be taken
-          down on its own: that is Unpublish.
+          <strong className="text-foreground">Unpublishing one page:</strong> choose{' '}
+          <strong className="text-foreground">Unpublish page…</strong> from the page’s menu. The page
+          goes offline straight away and drops out of the links on the series’ other pages, which
+          stay live. If the series still has the page it goes back to{' '}
+          <strong className="text-foreground">Not published</strong>, unticked, so it stays unpublished until
+          you tick it again. <strong className="text-foreground">Unpublish…</strong> at the foot of the tab
+          does the same for every page of the series.
         </p>
         <p>
           <strong className="text-foreground">Pages the series no longer has:</strong>{' '}
-          deleting an extra page, or renaming or deleting a fleet, doesn’t take its published
-          page down — publishing leaves alone any live page it isn’t updating. The Publishing
-          tab lists such pages under{' '}
-          <strong className="text-foreground">No longer part of this series</strong>, each with
-          its <strong className="text-foreground">Take down</strong> button, and the Publish
-          dialog says when there are any.
+          renaming or deleting a fleet doesn’t unpublish the page it had. The page stays live as it
+          was last published, and the Publishing tab lists it below the others as{' '}
+          <strong className="text-foreground">No longer updated</strong>, with{' '}
+          <strong className="text-foreground">Unpublish page…</strong> on its menu.
         </p>
         <p>
           <strong className="text-foreground">Managing published pages:</strong>{' '}
@@ -222,7 +212,7 @@ export default function Publishing() {
           <strong className="text-foreground">Unpublish</strong> takes a page down: the public URL
           stops working and the slug frees up for reuse (or, if the URL is shared, only that
           series’ fleets are removed and the page stays live for the rest).
-          You can also unpublish a series from the foot of its Publishing tab. If you delete a series whose results were published,
+          If you delete a series whose results were published,
           the page stays live as an orphaned snapshot, listed on the Published tab under{' '}
           <strong className="text-foreground">Series deleted</strong> — that’s where you remove
           it.
@@ -231,7 +221,7 @@ export default function Publishing() {
           <>
             <HelpShot
               src="/help/shots/ftp-upload.webp"
-              alt="The Publishing tab's Your website section, and a remote path on each page's row."
+              alt="The Publishing tab's Your website card: the server, and a remote path for each page."
               caption="Where each page goes on your own web server: set once, used by every publish."
             />
             <p>
@@ -253,13 +243,13 @@ export default function Publishing() {
             <p>
               <strong className="text-foreground">Where each page goes:</strong> on the
               Publishing tab, pick the server under{' '}
-              <strong className="text-foreground">Your website</strong>, and give each page, on
-              its row, the remote path it should go to (e.g.{' '}
+              <strong className="text-foreground">Your website</strong>, and give each page there
+              the remote path it should go to (e.g.{' '}
               <code className="text-foreground text-sm">/public_html/results/fleet-a.html</code>).
               A page with no path stays off your website. Paths save as you type them and are
               remembered per series, so this is done once, not every week. Setting them needs a
               workspace manager, since it uses the server’s credentials; once they are set,
-              anyone who can publish sends the pages there, and sees on each row where it goes.
+              anyone who can publish sends the pages there, and is told so before publishing.
             </p>
             <p>
               <strong className="text-foreground">Publishing:</strong> publish as usual, from the
@@ -272,7 +262,7 @@ export default function Publishing() {
               If an upload fails, Sail Scoring tries it again a couple of times before giving up.
               The results stay published here either way, and you are shown the raw FTP error
               from the server — usually enough to diagnose a wrong path, bad credentials, or a
-              permission problem. Publish again to retry.
+              permission problem. To retry, publish the page again from the Publishing tab.
             </p>
           </>
         )}
@@ -354,50 +344,55 @@ export default function Publishing() {
         </p>
       </Section>
       {has('combined-pages') && (
-        <Section id="combined-pages" title="Extra pages">
+        <Section id="combined-pages" title="Adding pages of your own">
           <HelpShot
             src="/help/shots/combined-pages.webp"
             alt="A combined Overall page carrying every fleet."
             caption="A combined Overall page carrying every fleet."
           />
           <p>
-            An extra page publishes alongside the per-fleet ones, made of sections you choose.
-            Three common uses: an <strong className="text-foreground">Overall</strong> page
+            Besides the pages a series has for its fleets, you can add pages that put several fleets
+            together. Three common uses: an <strong className="text-foreground">Overall</strong> page
             carrying every fleet’s standings, so a multi-class event has a single link to
             hand out; a single class page covering all the ways that class is scored — say
-            one <em>Puppeteer</em> page with its Scratch and HPH fleets — instead of separate
-            per-fleet pages; and a{' '}
-            <strong className="text-foreground">per-division page</strong>, one table per
+            one <em>Puppeteer</em> page with its Scratch and HPH fleets — instead of a page for
+            each; and a{' '}
+            <strong className="text-foreground">page of divisions</strong>, one table per
             Gold / Silver / Bronze, beside the overall standings.
           </p>
           <p>
-            Define extra pages on the series’{' '}
-            <strong className="text-foreground">Publishing</strong> tab:{' '}
-            <strong className="text-foreground">+ Add page</strong> below the page rows adds one
-            and opens its definition in place, and <strong className="text-foreground">Edit</strong>{' '}
-            on an extra page’s row opens it again (↑ and ↓ there move it among the other extra
-            pages; × removes it). Each has a name (which
-            becomes the page title and its URL segment), a fleet selection —{' '}
-            <strong className="text-foreground">All fleets</strong> keeps up with fleets you add
-            later, or <strong className="text-foreground">Choose fleets</strong> picks a subset —
-            and a detail level: <strong className="text-foreground">Standings only</strong> shows
-            each fleet’s summary table without the per-race tables (the usual choice for an
-            Overall page), while <strong className="text-foreground">Full per-race detail</strong>{' '}
-            keeps everything a standalone fleet page shows.
+            Click <strong className="text-foreground">+ Add page</strong> on the series’{' '}
+            <strong className="text-foreground">Publishing</strong> tab. Give the page a name, which becomes its
+            title and the last part of its URL, tick the fleets on it, and choose between{' '}
+            <strong className="text-foreground">Standings</strong>, each fleet’s summary table alone (the usual
+            choice for an Overall page), and{' '}
+            <strong className="text-foreground">Standings and race results</strong>, everything a fleet’s own
+            page shows. On a computer the page itself appears below the choices and follows them as
+            you make them. With every fleet ticked, a fleet you add to the series later goes on the
+            page too.
           </p>
+          <HelpShot
+            src="/help/shots/add-page.webp"
+            alt="The Add page dialog: a page name, the fleets ticked, standings chosen, and the page itself below."
+            caption="Adding a page: the page shows below as you choose what goes on it."
+          />
           <p>
-            Fleets appear in the order they sit in the{' '}
-            <strong className="text-foreground">Fleets</strong> card on the same tab — drag them
-            there to change the order on every combined page at once. A full-detail page reads
-            standings first: each fleet’s summary table one after another, then each fleet’s race
-            results in its own section, headed{' '}
-            <em>fleet name — race results</em> and separated by a rule so it’s clear where one
-            fleet’s races end and the next begin. Clicking a race column in a summary table jumps
+            The page joins the others on the tab, ticked for the next publish. Its menu (…) has{' '}
+            <strong className="text-foreground">Edit page…</strong>,{' '}
+            <strong className="text-foreground">Move up</strong> and{' '}
+            <strong className="text-foreground">Move down</strong> to order the pages you added, and{' '}
+            <strong className="text-foreground">Delete page…</strong> while it isn’t published. Fleets appear on it in the
+            order they have in the <strong className="text-foreground">Fleets</strong> card on the{' '}
+            <strong className="text-foreground">Settings</strong> tab — drag them there to change the order on
+            every page at once. A page with race results reads standings first: each fleet’s summary
+            table one after another, then each fleet’s race results in its own section, headed{' '}
+            <em>fleet name — race results</em>. Clicking a race column in a summary table jumps
             to that race below.
           </p>
           <p>
-            A full-detail page can also{' '}
-            <strong className="text-foreground">show only the last N races’ results</strong>. This
+            A page with race results can{' '}
+            <strong className="text-foreground">show only the last few races’ results</strong>: tick{' '}
+            <strong className="text-foreground">Only the last</strong> and say how many. This
             is for pages embedded in a fixed-height frame on a club website, where a long series
             runs past the space and gets cut off — the race tables are what make the page tall.
             The standings always cover the whole series, so only the per-race tables are trimmed;
@@ -411,7 +406,7 @@ export default function Publishing() {
           />
           <p>
             <strong className="text-foreground">Show a race grid.</strong> By the end of a
-            league a full-detail page carrying several fleets is a long scroll — every fleet’s
+            league a page of race results for several fleets is a long scroll — every fleet’s
             standings, then every fleet’s race tables. Tick{' '}
             <strong className="text-foreground">Show a race grid</strong> and the page gains a
             grid at the top: a row per fleet, a{' '}
@@ -425,9 +420,8 @@ export default function Publishing() {
             A cell is an ordinary link, so you can copy one and send it to a class captain and
             it opens on that race. A fleet that didn’t sail a race gets a dot rather than a
             link. Each fleet numbers its own races, so when the fleets on a page count them
-            differently the grid’s columns are headed by date instead. The grid needs more than one fleet to be worth drawing, and a page it can’t
-            help — standings only, or a series publishing race results alone — greys the option
-            out.
+            differently the grid’s columns are headed by date instead. The grid needs more than
+            one fleet and race results to show, so the option appears only where there are both.
           </p>
           <HelpShot
             src="/help/shots/per-division-pages.webp"
@@ -438,7 +432,7 @@ export default function Publishing() {
             <strong className="text-foreground">One table per division.</strong> Where a class
             races as one fleet but is split into divisions — Gold, Silver and Bronze, or an age
             category — set the page’s{' '}
-            <strong className="text-foreground">Sections</strong> to{' '}
+            <strong className="text-foreground">Tables</strong> to{' '}
             <strong className="text-foreground">One per Division</strong> instead of{' '}
             <strong className="text-foreground">One per fleet</strong>. The page then carries a
             table per division: the same racing and the same scores as the overall standings,
@@ -452,22 +446,20 @@ export default function Publishing() {
             <strong className="text-foreground">Competitor fields</strong> if your event calls
             it something else — a Category page works the same way). The division with the
             leading boat comes first, and boats tied in the series stay tied in their division.
-            Anyone with no division set appears on no table, so the card tells you how many
-            that is before you publish. These pages carry standings only: the race results stay
+            Anyone with no division set appears on no table, so the dialog tells you how many
+            that is. These pages carry standings only: the race results stay
             on the fleet’s own page, since every division sailed the same races.
           </p>
           <p>
-            By default every fleet still publishes its own page and the extra pages are
-            additions. Untick{' '}
-            <strong className="text-foreground">Publish individual per-fleet pages</strong>{' '}
-            to publish <em>only</em> the extra pages — the standalone fleet pages are taken
-            down on the next publish, and the Publishing tab and the Publish dialog show each
-            fleet with a note pointing at the page(s) it appears on. A fleet on none of them
-            isn’t published at all while the toggle is off. Extra pages appear with the other
-            pages on the Publishing tab and in the Publish dialog, on the series listing page,
-            and in Preview. On a series with sub-series, each sub-series gets its own copy
+            Every fleet still has its own page beside the ones you add. To publish <em>only</em> the
+            pages you added, untick{' '}
+            <strong className="text-foreground">Publish a page for each fleet</strong> under{' '}
+            <strong className="text-foreground">Settings for all pages</strong>. Fleet pages already published
+            are unpublished at the next publish, and the Publishing tab says which page each fleet is
+            on; a fleet on none of them isn’t published at all. On a series with sub-series, each
+            sub-series gets its own copy of a page
             (e.g. <code className="text-foreground text-sm">…/winter/overall</code>)
-            covering the fleets it scores — an extra page always shows one set of races.
+            covering the fleets it scores — a page always shows one set of races.
           </p>
         </Section>
       )}
@@ -536,7 +528,7 @@ export default function Publishing() {
               page and nowhere else. A note about the fleet split has no business on the entry list.
             </li>
             <li>
-              A <strong className="text-foreground">note on every page</strong> — the standing
+              A <strong className="text-foreground">note on all pages</strong> — the standing
               sentence for the whole publication, printed above the page’s own note.
             </li>
           </ul>
@@ -545,12 +537,11 @@ export default function Publishing() {
             front of you: pick the page in the dropdown, use{' '}
             <strong className="text-foreground">Add a note</strong> in the strip above it, and the
             preview rebuilds so you can read the note in place before anyone else does. You can
-            also write one on the <strong className="text-foreground">Publishing</strong> tab or in
-            the <strong className="text-foreground">Publish</strong> dialog — each page’s row has a
-            note button, and a page that already carries one shows it filled,
-            with the note itself as the button’s tooltip. That is how a note written three days ago
-            gets noticed before it goes out again. The note on every page is on the Publishing
-            tab, under <strong className="text-foreground">On every page</strong>.
+            also write one on the <strong className="text-foreground">Publishing</strong> tab, with{' '}
+            <strong className="text-foreground">Edit page…</strong> on the page’s menu. The note
+            on all pages is there too, under{' '}
+            <strong className="text-foreground">Settings for all pages</strong>, whose summary line
+            quotes it, so a note written three days ago gets noticed before it goes out again.
           </p>
           <p>
             Notes are plain text. Blank lines and line breaks start new paragraphs, a bare web
@@ -565,7 +556,8 @@ export default function Publishing() {
             <strong className="text-foreground">Changed</strong> as soon as it is saved, ready to
             publish. Clear a note by emptying it and
             saving. Renaming a fleet leaves its note behind, because the page it was written for no
-            longer exists; the Publishing tab lists any such note once, so you can remove it.
+            longer exists; Settings for all pages lists any such note, so you can remove it. Renaming a
+            page you added takes its note with it.
           </p>
         </Section>
       )}
@@ -618,7 +610,7 @@ export default function Publishing() {
               in race results the finish, elapsed, rating and corrected times, Points and the rest —
               keep their places, so the arithmetic still reads left to right. Each can be hidden or
               retitled, except Points. While a series has its own columns, the rating-calculation and
-              per-race-rating settings live here rather than under On every page on the Publishing
+              per-race-rating settings live here rather than under Settings for all pages on the Publishing
               tab.
             </li>
             <li>
@@ -915,7 +907,7 @@ export default function Publishing() {
           <p>
             When you publish, the prize sheet appears as its own{' '}
             <strong className="text-foreground">Prizes</strong> page alongside the fleet pages —
-            tick or untick it on the Publishing tab or in the Publish dialog, and edit its URL on
+            tick or untick it on the Publishing tab or in the Publish dialog, and change its URL on
             the tab until it is first published. It’s
             linked from the series’ published index, ready for the prize-giving.
           </p>

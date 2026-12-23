@@ -125,10 +125,8 @@ export default function RatingSystems() {
         <p>
           Whether to publish the rating calculations is a per-series setting on the{' '}
           <strong className="text-foreground">Publishing</strong> tab — under{' '}
-          <strong className="text-foreground">On every page</strong>, uncheck{' '}
-          <strong className="text-foreground">
-            Publish progressive rating calculations alongside results
-          </strong>{' '}
+          <strong className="text-foreground">Settings for all pages</strong>, untick{' '}
+          <strong className="text-foreground">Publish rating calculations</strong>{' '}
           to omit the toggle and its columns from the published page. The setting is on
           by default and shows up whenever the series has at least one NHC or ECHO fleet.
         </p>

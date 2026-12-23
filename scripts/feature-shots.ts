@@ -344,7 +344,8 @@ const SHOTS: Shot[] = [
         await page.getByRole('button', { name: 'Publish…', exact: true }).click();
         const dialog = page.getByRole('dialog');
         await dialog.waitFor();
-        // The ticks follow the page states, which arrive after the dialog.
+        // The ticks follow the page states, which arrive after the dialog;
+        // the pages with nothing to publish then say so.
         await dialog.getByTestId(/^page-state-/).first().waitFor();
         await settle(page);
         await shot('publish-dialog.png');
@@ -1035,7 +1036,7 @@ const SHOTS: Shot[] = [
       await tab.getByTestId('your-website').getByRole('combobox').click();
       await page.getByRole('option', { name: new RegExp(host.replace('.', '\\.')) }).click();
 
-      // A path on each page's row, named the way a club site would name them —
+      // A path for each page, named the way a club site would name them —
       // the page's own label, which is what the row is offering to send.
       const paths = tab.locator('input[aria-label$=" path"]');
       await paths.first().waitFor({ timeout: 10_000 });
@@ -1049,7 +1050,8 @@ const SHOTS: Shot[] = [
       // the list, not of a field being edited.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await settle(page);
-      // The whole tab: the paths on the page rows, and the server below them.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      // The whole tab: the pages, and below them the server and their paths.
       await shot('ftp-upload.png', { fullPage: true });
 
       // Leave the series as it was found: no page bound for the club site.
@@ -1837,14 +1839,38 @@ const SHOTS: Shot[] = [
     async capture({ page, anon, seriesId, shot }) {
       await ensureFeature(page, 'combined-pages');
       const card = await openPublishingTab(page, await seriesId());
-      await card.getByRole('button', { name: '+ Add page' }).click();
-      await card.getByRole('button', { name: 'Done' }).click();
+      await describePage(page, card, 'Overall', async (dialog) => {
+        const all = dialog.getByRole('button', { name: 'Select all' });
+        if (await all.isVisible()) await all.click();
+      });
       const href = await publishPageOnTab(page, card, 'Overall', /\/overall$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
       await settle(pub);
       await shot('combined-pages.png', { fullPage: true, page: pub });
       await pub.close();
+    },
+  },
+  {
+    // Inventory: Added pages — the Add page dialog, every IRC fleet on one
+    // page, with the page below the choices. Escapes without adding it.
+    slug: 'add-page',
+    group: 'Publishing',
+    async capture({ page, seriesId, shot }) {
+      await ensureFeature(page, 'combined-pages');
+      const tab = await openPublishingTab(page, await seriesId());
+      await tab.getByRole('button', { name: '+ Add page' }).click();
+      const dialog = page.getByTestId('page-dialog');
+      await dialog.getByLabel('Page name').fill('All classes IRC');
+      for (const box of await dialog.getByRole('group', { name: 'Fleets' }).getByRole('checkbox', { name: /IRC$/ }).all()) {
+        await box.check();
+      }
+      await dialog.frameLocator('iframe[title="Page preview"]').getByText('Class 3 IRC').first().waitFor({ state: 'attached' });
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await settle(page);
+      await shot('add-page.png');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' }).catch(() => {});
     },
   },
   {
@@ -1859,20 +1885,13 @@ const SHOTS: Shot[] = [
       const id = await seriesId();
 
       const card = await openPublishingTab(page, id);
-      await card.getByRole('button', { name: '+ Add page' }).click();
-      const row = card.getByTestId('combined-page-row').last();
-      await row.getByRole('textbox').first().fill('Overall');
-      await row.getByRole('textbox').first().press('Enter');
-      // The grid switches between race tables, so the page needs them.
-      await row.getByRole('radio', { name: 'Full per-race detail' }).click();
-      await settle(page);
-      const gridBox = row.getByRole('checkbox', { name: 'Show a race grid' });
-      await gridBox.click();
-      for (let i = 0; i < 20 && !(await gridBox.isChecked()); i++) {
-        await page.waitForTimeout(250);
-      }
-      await settle(page);
-      await card.getByRole('button', { name: 'Done' }).click();
+      await describePage(page, card, 'Overall', async (dialog) => {
+        const all = dialog.getByRole('button', { name: 'Select all' });
+        if (await all.isVisible()) await all.click();
+        // The grid switches between race tables, so the page needs them.
+        await dialog.getByRole('radio', { name: 'Standings and race results' }).check();
+        await dialog.getByRole('checkbox', { name: 'Show a race grid' }).check();
+      });
       const href = await publishPageOnTab(page, card, 'Overall', /\/overall$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
@@ -1961,25 +1980,12 @@ const SHOTS: Shot[] = [
       for (const [value, sails] of tiers) await setDivision(value, sails);
 
       const card = await openPublishingTab(page, id);
-      await card.getByRole('button', { name: '+ Add page' }).click();
-      const row = card.getByTestId('combined-page-row').last();
-      await row.getByRole('textbox').first().fill('By division');
-      await row.getByRole('textbox').first().press('Enter');
-      await row.getByRole('button', { name: 'One per Division' }).click();
-      await settle(page);
-      // Scope it to the first fleet: the shot is about the division split, and
+      // Scoped to the first fleet: the shot is about the division split, and
       // a page spanning six fleets would be ten sections of "fleet — value".
-      await row.getByRole('button', { name: 'Choose fleets' }).click();
-      await settle(page);
-      // One click, then wait for the round-trip: `check()` re-clicks when the
-      // state hasn't caught up yet, and each click toggles the member back off.
-      const memberBox = row.getByRole('checkbox').first();
-      await memberBox.click();
-      for (let i = 0; i < 20 && !(await memberBox.isChecked()); i++) {
-        await page.waitForTimeout(250);
-      }
-      await settle(page);
-      await card.getByRole('button', { name: 'Done' }).click();
+      await describePage(page, card, 'By division', async (dialog) => {
+        await dialog.getByRole('group', { name: 'Fleets' }).getByRole('checkbox').first().check();
+        await dialog.getByRole('radio', { name: 'One per Division' }).check();
+      });
       const href = await publishPageOnTab(page, card, 'By division', /\/by-division$/);
       const pub = await anon.newPage();
       await pub.goto(new URL(href!, BASE).toString());
@@ -3137,14 +3143,44 @@ async function openPublishingTab(page: Page, seriesId: string): Promise<Locator>
   return tab;
 }
 
+/** Publish, on the Publishing tab: the button counts the ticked pages. */
+const PUBLISH = /^Publish( \d+ pages?)?$/;
+
+/** LOCAL-mode prep only: add a page to the series, or change it if an earlier
+ *  shot in the run added it. */
+async function describePage(
+  page: Page,
+  tab: Locator,
+  name: string,
+  fill: (dialog: Locator) => Promise<void>,
+): Promise<void> {
+  if (!LOCAL) throw new Error('describePage is local-mode prep only');
+  const actions = tab.getByRole('button', { name: `Actions for ${name}`, exact: true });
+  const adding = !(await actions.isVisible());
+  if (adding) {
+    await tab.getByRole('button', { name: '+ Add page' }).click();
+  } else {
+    await actions.click();
+    await page.getByRole('menuitem', { name: 'Edit page…' }).click();
+  }
+  const dialog = page.getByTestId('page-dialog');
+  await dialog.getByLabel('Page name').fill(name);
+  await fill(dialog);
+  await dialog.getByRole('button', { name: adding ? 'Add page' : 'Save', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await actions.waitFor();
+  await settle(page);
+}
+
 /** LOCAL-mode prep only: tick one page on the Publishing tab, publish, and
  *  return the URL the page went to. */
 async function publishPageOnTab(page: Page, tab: Locator, name: string, url: RegExp): Promise<string> {
   if (!LOCAL) throw new Error('publishPageOnTab is local-mode prep only');
   const box = tab.getByRole('checkbox', { name: `Publish ${name}`, exact: true });
   if (!(await box.isChecked())) await box.check();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = tab.getByRole('link', { name: url });
+  await tab.getByRole('button', { name: PUBLISH }).click();
+  await tab.getByTestId('just-published').waitFor({ timeout: 30_000 });
+  const link = tab.getByTestId('page-list').getByRole('link', { name: url });
   await link.waitFor({ timeout: 30_000 });
   const href = await link.getAttribute('href');
   if (!href) throw new Error(`no ${url} link after publishing`);
@@ -3171,8 +3207,8 @@ async function seriesIdByName(page: Page, name: string): Promise<string> {
 async function publishSeries(page: Page, name: string) {
   if (!LOCAL) throw new Error('publishSeries is local-mode prep only');
   const tab = await openPublishingTab(page, await seriesIdByName(page, name));
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await tab.getByTestId('publication-status').filter({ hasText: 'Published to' }).waitFor({ timeout: 30_000 });
+  await tab.getByRole('button', { name: PUBLISH }).click();
+  await tab.getByTestId('just-published').waitFor({ timeout: 30_000 });
 }
 
 /** LOCAL-mode prep only: publish a series — by id, or by name — unless an
@@ -3183,8 +3219,8 @@ async function publishSeriesOnce(page: Page, idOrName: string) {
   const tab = await openPublishingTab(page, id);
   const status = tab.getByTestId('publication-status');
   if ((await status.innerText()).includes('Not published yet')) {
-    await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-    await status.filter({ hasText: 'Published to' }).waitFor({ timeout: 30_000 });
+    await tab.getByRole('button', { name: PUBLISH }).click();
+    await tab.getByTestId('just-published').waitFor({ timeout: 30_000 });
   }
 }
 
@@ -3368,11 +3404,12 @@ async function main() {
             for (let n = walker.nextNode(); n; n = walker.nextNode()) {
               const text = n.textContent;
               if (!text) continue;
-              if (/\/p\/u-[A-Za-z0-9]+/.test(text) || /@sailscoring\.test/.test(text)) {
-                n.textContent = text
-                  .replace(/\/p\/u-[A-Za-z0-9]+/g, '/p/my-club')
-                  .replace(/[\w.-]+@sailscoring\.test/g, 'scorer@example.ie');
-              }
+              // An address may be split at its slashes, so that it wraps there.
+              const shown = text
+                .replace(/\blocalhost:\d+/g, 'app.sailscoring.ie')
+                .replace(/\bu-[A-Za-z0-9]{16}\b/g, 'my-club')
+                .replace(/[\w.-]+@sailscoring\.test/g, 'scorer@example.ie');
+              if (shown !== text) n.textContent = shown;
             }
           });
         }
