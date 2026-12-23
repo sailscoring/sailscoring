@@ -22,6 +22,7 @@ from?", start here.
 | `pnpm test:e2e`          | Playwright, full-stack build (`retries: 2`, so flaky-but-passed exits 0) | Yes — run `pnpm db:up` first   |
 | `pnpm test:e2e:mobile`   | `test:e2e` at phone size (390×664), failing any test whose page breaks *On a phone* in `docs/design/ux/conventions.md`. CI runs it on every push beside the desktop run | Yes — run `pnpm db:up` first   |
 | `pnpm phone-sheet`       | `test:e2e:mobile` capturing each page and dialog it reaches into `screenshots/phone/index.html`. CI's mobile job runs it and uploads the sheet as the `phone-sheet` artifact | Yes — run `pnpm db:up` first   |
+| `pnpm ux-packets`        | Write `ux-critic` review packets to `.ux-review/` for the scenarios in `docs/design/ux/flows/publish-results.md`; name scenario numbers to capture just those | Yes, plus a hand-started `E2E_DISABLE_RATE_LIMIT=1 pnpm start:test` |
 | `pnpm test:e2e:triage`   | `test:e2e` then file each flaky test as a `flake` GitHub issue (pre-push run) | Yes — run `pnpm db:up` first   |
 | `pnpm test:e2e:stress`   | `test:e2e` with CPU burners on half the cores (flake stress test; no triage — read results as an aggregate signal) | Yes — run `pnpm db:up` first   |
 | `pnpm flake:triage`      | Triage the last run's `test-results/report.json` into `flake` issues; `--dry-run` to preview, `--ignore-environmental` to file suspend / network-change ones anyway | No (needs `gh` auth) |
