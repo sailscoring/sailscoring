@@ -42,6 +42,12 @@ Sentences count too: text that repeats what a title, list or button already
 says is something to read past. A confirmation needs little more than what
 will happen, what it will happen to, and the button.
 
+A screen keeps its shape as the work moves on, so that a user who has read it
+once needn't read it again. The same thing has the same name and place
+before, during and after, and with one item or many. A list with one row is
+fine when it is the list the user will see next week. Judge the screenshots
+as a sequence for this, not one at a time.
+
 - **1:** the user faces a wall of options and information and can't tell
   where to start, or which parts matter for what they came to do.
 - **3:** the way forward can be found, but only after reading past things
