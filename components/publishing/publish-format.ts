@@ -42,6 +42,18 @@ export function publishedAtLabel(at: number, now = new Date()): string {
   return `${day}, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
+/** The same, with the time alone for something published today. */
+export function publishedTimeLabel(at: number, now = new Date()): string {
+  const d = new Date(at);
+  return d.toDateString() === now.toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : publishedAtLabel(at, now);
+}
+
+/** The line that says whether there are changes to publish, for the Publish
+ *  button it describes. */
+export const PUBLISH_LINE_ID = 'publish-line';
+
 /** Join names as `A`, `A and B`, or `A, B and C` for prose. */
 export function formatNameList(names: string[]): string {
   if (names.length === 0) return 'another series';

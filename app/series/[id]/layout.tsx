@@ -10,6 +10,7 @@ import { useChordShortcut, useShortcuts } from '@/hooks/use-keyboard-shortcut';
 import { usePublicationStatus } from '@/hooks/use-published';
 import { useConfirm } from '@/components/confirm-dialog';
 import { KeyboardHelp } from '@/components/keyboard-help';
+import { PublishLine } from '@/components/publishing/publish-line';
 import { SeriesActionsMenu } from '@/components/series-actions-menu';
 import {
   SeriesPreviewButton,
@@ -241,6 +242,7 @@ export default function SeriesLayout({
           <SeriesPreviewButton />
           <SeriesPublishButton />
           {!isSpectator && <SeriesActionsMenu series={series} />}
+          <PublishLine series={series} />
         </div>
       </div>
 

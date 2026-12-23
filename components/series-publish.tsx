@@ -24,6 +24,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 
 import { PreviewDialog } from '@/components/preview-dialog';
 import { PublishDialog } from '@/components/publish-dialog';
+import { PUBLISH_LINE_ID } from '@/components/publishing/publish-format';
 import { Button } from '@/components/ui/button';
 import { useFeatures } from '@/components/features-provider';
 import { useFleetsBySeries } from '@/hooks/use-fleets';
@@ -42,6 +43,8 @@ interface SeriesPublishValue {
    *  seed it from no fleets and leave it with nothing to publish. */
   ready: boolean;
   open: () => void;
+  /** Whether the header says beside Publish… when the series was published. */
+  hasLine: boolean;
   /** Whether this series has pages to preview — false for a spectator view
    *  and an as-published archive, which leaves the header button off. */
   previewAvailable: boolean;
@@ -121,11 +124,13 @@ export function SeriesPublishProvider({
     },
   ]);
 
+  const hasLine = available && !series.archived && !!status?.published;
   const value = useMemo<SeriesPublishValue>(
     () => ({
       available,
       ready,
       open: openPublish,
+      hasLine,
       previewAvailable,
       openPreview: (page) => {
         setPreviewPage(page ?? null);
@@ -133,7 +138,7 @@ export function SeriesPublishProvider({
       },
       fleets: fleets === undefined ? undefined : dialogFleets,
     }),
-    [available, ready, previewAvailable, fleets, dialogFleets, openPublish],
+    [available, ready, hasLine, previewAvailable, fleets, dialogFleets, openPublish],
   );
 
   return (
@@ -193,6 +198,7 @@ export function SeriesPublishButton() {
       onClick={onClick}
       disabled={!publish.ready}
       title="Publish (p)"
+      aria-describedby={publish.hasLine ? PUBLISH_LINE_ID : undefined}
     >
       Publish…
     </Button>
