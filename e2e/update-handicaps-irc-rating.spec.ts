@@ -1,5 +1,13 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createFleets, createSeriesQuick, enableFeatures, setScoringMode, openPublishingTab } from './helpers';
+import {
+  createFleets,
+  createSeriesQuick,
+  enableFeatures,
+  setScoringMode,
+  openPublishingTab,
+  publishButton,
+  publicationLink,
+} from './helpers';
 
 /**
  * E2E for the "IRC TCC (international)" source in the Update Handicaps dialog
@@ -334,8 +342,8 @@ test('an applied rating records the certificate it came from, and publishes wher
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 
   const tab = await openPublishingTab(page);
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const href = (await tab.getByRole('link', { name: /\/p\// }).getAttribute('href')) ?? '';
+  await publishButton(tab).click();
+  const href = (await publicationLink(tab).getAttribute('href')) ?? '';
   const html = await (await page.request.get(new URL(href).pathname)).text();
 
   // The page says where the ratings came from, and when that list was

@@ -11,7 +11,8 @@ import { useUpdateSeries } from '@/hooks/use-series';
 import { useSplitFleetState } from '@/hooks/use-split-fleets';
 import { hasTrackData } from '@/lib/track-data';
 import { scoringColumnShown } from '@/lib/results-columns';
-import { SeriesNoteRows } from './publish-page-rows';
+import { PageNoteEditor } from '@/components/page-note-editor';
+import { describePageNoteKey } from '@/lib/page-note';
 import type { Publication } from './use-publication';
 
 /**
@@ -83,6 +84,22 @@ export function OnEveryPageCard({ pub, editable }: { pub: Publication; editable:
         )}
       </div>
       <SeriesNoteRows pub={pub} />
+      {editable && (series.publishingGroups?.length ?? 0) > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={series.publishIndividualFleetPages ?? true}
+            onChange={(e) =>
+              updateSeries.mutate({
+                id: seriesId,
+                patch: { publishIndividualFleetPages: e.target.checked, lastModifiedAt: Date.now() },
+              })
+            }
+            className="h-4 w-4"
+          />
+          Publish a page for each fleet
+        </label>
+      )}
       {!expanded || !editable ? (
         <p className="text-sm text-muted-foreground">{summary}</p>
       ) : (
@@ -256,5 +273,41 @@ export function OnEveryPageCard({ pub, editable }: { pub: Publication; editable:
         .
       </p>
     </section>
+  );
+}
+
+/** The note that goes on every page, and any left by a page the series no
+ *  longer has. */
+function SeriesNoteRows({ pub }: { pub: Publication }) {
+  const { canNote, orphanNotes, series } = pub;
+  const [editing, setEditing] = useState(false);
+  if (!canNote) return null;
+  if (editing) {
+    return (
+      <PageNoteEditor
+        value={series.seriesNote ?? ''}
+        label="every page"
+        onSave={(text) => {
+          pub.saveSeriesNote(text);
+          setEditing(false);
+        }}
+        onCancel={() => setEditing(false)}
+      />
+    );
+  }
+  return (
+    <div className="space-y-1 text-sm">
+      <button type="button" className="underline" onClick={() => setEditing(true)}>
+        {series.seriesNote?.trim() || 'No note on every page'}
+      </button>
+      {orphanNotes.map((note) => (
+        <p key={note.page} className="text-muted-foreground">
+          {describePageNoteKey(note.page)}: {note.text}{' '}
+          <button type="button" className="underline" onClick={() => pub.removeNote(note.page)}>
+            Remove
+          </button>
+        </p>
+      ))}
+    </div>
   );
 }

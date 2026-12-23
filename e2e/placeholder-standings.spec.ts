@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createSeriesQuick } from './helpers';
+import { addCompetitor, createSeriesQuick, publishButton, publicationLink } from './helpers';
 
 /**
  * Placeholder standings: a series with entrants and no race sailed can
@@ -25,9 +25,8 @@ test('standings publish as a placeholder before any race is sailed', async ({ pa
 
   // ── Published, from the Publishing tab Preview hands over to ────────────
   const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByLabel('Folder')).toBeVisible();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = tab.getByRole('link', { name: /\/p\// }).first();
+  await publishButton(tab).click();
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 

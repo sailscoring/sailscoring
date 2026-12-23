@@ -8,7 +8,13 @@ import {
   onPhone,
   openSeriesActionsMenu,
   showSailingInstructions,
-  showStageSettings, openPublishingTab } from './helpers';
+  showStageSettings,
+  openPublishingTab,
+  publishButton,
+  pageLink,
+  changeLocation,
+  changePageUrl,
+} from './helpers';
 
 /**
  * Split Fleets smoke (also the demo script): enable the feature, create a
@@ -364,15 +370,15 @@ test('split fleets: publish lands the championship + race + assignments pages in
   await page.goBack();
   await expect(page.getByText('1 of 2 Preliminary series races count')).toBeVisible();
 
-  // Publish through the Season + Folder dialog.
+  // Publish from the Publishing tab.
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('Season')).toHaveValue('2026');
-  await tab.getByLabel('Folder').fill('worlds-26');
-  // Before publishing, the dialog names every page it is about to put out.
+  await expect(tab.getByTestId('publication-address')).toContainText('/2026/');
+  await changeLocation(tab, { folder: 'worlds-26' });
+  // Before publishing, the tab names every page it is about to put out.
   // The championship is the lone results page — called "Championship" here as
   // it is in Preview, not the generic "Standings" — and the per-race results
   // rolling assignments and scoring notes pages ride with it.
-  await expect(tab.getByText('Championship')).toBeVisible();
+  await expect(tab.getByText('Championship', { exact: true })).toBeVisible();
   await expect(tab.getByText('Race results')).toBeVisible();
   await expect(tab.getByText('Fleet assignments')).toBeVisible();
   await expect(tab.getByText('Scoring notes')).toBeVisible();
@@ -381,20 +387,19 @@ test('split fleets: publish lands the championship + race + assignments pages in
   await expect(tab.getByRole('checkbox', { name: 'Publish Race results' })).toBeChecked();
   await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
   await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeEnabled();
-  await expect(tab.getByLabel('URL for Race results')).toHaveValue('race-results');
-  const assignmentsUrl = tab.getByLabel('URL for Fleet assignments');
-  await expect(assignmentsUrl).toHaveValue('fleet-assignments');
-  await assignmentsUrl.fill('who-is-in-what-fleet');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('page-row-Race results')).toContainText('/race-results');
+  await expect(tab.getByTestId('page-row-Fleet assignments')).toContainText('/fleet-assignments');
+  await changePageUrl(tab, 'Fleet assignments', 'who-is-in-what-fleet');
+  await publishButton(tab).click();
 
   // Every page gets a URL under /p/{ws}/2026/worlds-26/.
-  const champLink = tab.getByRole('link', { name: /worlds-26\/standings$/ });
+  const champLink = pageLink(tab, /worlds-26\/standings$/);
   await expect(champLink).toBeVisible();
   // Exactly one row per page: the extra pages are listed by the extra-pages
   // block, not also as results pages.
-  await expect(tab.getByRole('link', { name: /worlds-26\/race-results$/ })).toHaveCount(1);
-  await expect(tab.getByRole('link', { name: /worlds-26\/who-is-in-what-fleet$/ })).toHaveCount(1);
-  await expect(tab.getByRole('link', { name: /worlds-26\/scoring-notes$/ })).toHaveCount(1);
+  await expect(pageLink(tab, /worlds-26\/race-results$/)).toHaveCount(1);
+  await expect(pageLink(tab, /worlds-26\/who-is-in-what-fleet$/)).toHaveCount(1);
+  await expect(pageLink(tab, /worlds-26\/scoring-notes$/)).toHaveCount(1);
   const champPath = new URL((await champLink.getAttribute('href')) ?? '').pathname;
 
   // The public championship page renders the combined qualifying table, in the
@@ -492,15 +497,15 @@ test('split fleets: the fleet assignments publish before race one', async ({
   await expect(page.getByText('Round 1 · QP1 onward')).toBeVisible();
 
   const tab = await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('early-worlds');
+  await changeLocation(tab, { folder: 'early-worlds' });
   // The assignments are the one page on offer; nothing scored is.
   await expect(tab.getByRole('checkbox', { name: 'Publish Fleet assignments' })).toBeChecked();
   await expect(tab.getByText('Championship')).toHaveCount(0);
   await expect(tab.getByText('Race results')).toHaveCount(0);
   await expect(tab.getByText('Scoring notes')).toHaveCount(0);
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
-  const link = tab.getByRole('link', { name: /early-worlds\/fleet-assignments$/ });
+  const link = pageLink(tab, /early-worlds\/fleet-assignments$/);
   await expect(link).toHaveCount(1);
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
   await expect(page.getByText(/Preliminary series round 1/)).toBeVisible();

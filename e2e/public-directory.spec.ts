@@ -3,7 +3,10 @@ import {
   addMemberByEmail,
   createOrgWorkspace,
   createSeriesQuick,
-  setActiveWorkspace, publishFirstTime } from './helpers';
+  setActiveWorkspace,
+  publishFirstTime,
+  publicationLink,
+} from './helpers';
 
 /**
  * The public directory of club workspaces at `/p` (#670): a club that has
@@ -40,7 +43,7 @@ test('a club that publishes appears in the directory until it opts out', async (
   await page.getByRole('link', { name: 'Standings' }).click();
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByRole('link', { name: /\/p\// })).toBeVisible();
+  await expect(publicationLink(tab)).toBeVisible();
 
   // Listed by default; give it a line under its name.
   await page.goto('/workspace');

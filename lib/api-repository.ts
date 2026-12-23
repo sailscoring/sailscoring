@@ -971,7 +971,7 @@ export function movePublishedPage(
 ): Promise<PublishResult> {
   return apiFetch<PublishResult>(publishedPagePath(seriesId, subPath), {
     method: 'PATCH',
-    body: JSON.stringify({ segment }),
+    body: { segment },
   });
 }
 

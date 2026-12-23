@@ -3,7 +3,15 @@ import path from 'node:path';
 
 import type { Page } from '@playwright/test';
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures } from './helpers';
+import {
+  addCompetitor,
+  createFleets,
+  createSeriesQuick,
+  enableFeatures,
+  publishButton,
+  pageLink,
+  openPublishingTab,
+} from './helpers';
 
 /**
  * E2E tests for publishing to a club's own web server.
@@ -73,14 +81,6 @@ async function createSailedSeries(page: Page, name: string, fleets?: string[]) {
   }
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
   await page.getByRole('link', { name: 'Standings' }).click();
-}
-
-/** The Publishing tab, where the server and the paths are set. */
-async function openPublishingTab(page: Page) {
-  await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
-  const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByTestId('publication-status')).toBeVisible();
-  return tab;
 }
 
 /** Back to a series by name, from wherever the test is. */
@@ -172,16 +172,16 @@ test('Publishing tab · Your website: settings only, with no way to publish to F
   await addServer(page, testHost());
   await reopenSeries(page, 'FTP Tab Series');
 
-  // With one: a path on the page's row, and still nothing that uploads by
-  // itself.
+  // With one: a path for the page, and still nothing that uploads by itself.
   tab = await openPublishingTab(page);
   await expect(tab.getByLabel('Standings path')).toBeVisible();
   await expect(tab.getByRole('button', { name: 'Upload' })).toHaveCount(0);
 
   // Once published, the Publish dialog has no website tab of its own any
   // more.
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+  await publishButton(tab).click();
+  await expect(tab.getByTestId('just-published')).toBeVisible();
+  await page.getByRole('link', { name: 'Standings', exact: true }).click();
   const dialog = await openPublish(page);
   await expect(dialog.getByRole('tab', { name: 'Your website (FTP)' })).toHaveCount(0);
 });
@@ -221,7 +221,7 @@ test('Publishing tab · Your website: the server choice is remembered', async ({
   await expect(tab.getByTestId('your-website').getByRole('combobox')).toContainText(second);
 });
 
-test('Publishing tab · Your website: a path on each page\'s row, saved as typed', async ({ page, signedInEmail }) => {
+test('Publishing tab · Your website: a path for each page, saved as typed', async ({ page, signedInEmail }) => {
   await enableFeatures(page, signedInEmail, ['ftp-upload', 'entry-list']);
   const host = testHost();
   await addServer(page, host);
@@ -289,10 +289,10 @@ test('publishing a page also uploads it to the club site', async ({ page }) => {
   await tab.getByLabel('Fast path').fill('/public_html/results/fast.html');
   await tab.getByLabel('Fast path').blur();
   await saved;
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
   // Both pages are live here; Fast went to the club site too.
-  await expect(tab.getByRole('link', { name: /\/fast$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/fast$/)).toBeVisible();
   const outcome = tab.getByTestId('ftp-outcome');
   await expect(outcome).toContainText(`Uploaded Fast to ${host}.`);
   await expect(outcome).toContainText('No path on your website for Slow, so it stays here only.');
@@ -302,8 +302,9 @@ test('publishing a page also uploads it to the club site', async ({ page }) => {
   expect(uploads[0].html).toContain('Alice');
   expect(uploads[0].html).not.toContain('Bob');
 
-  // Publishing again with nothing changed still sends it: that is the retry.
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  // Publishing it again with nothing changed still sends it.
+  await tab.getByRole('checkbox', { name: 'Publish Fast' }).check();
+  await publishButton(tab).click();
   await expect.poll(async () => (await uploadsTo(host)).length).toBe(2);
   await expect(tab.getByTestId('ftp-outcome')).toContainText(`Uploaded Fast to ${host}.`);
 
@@ -324,11 +325,13 @@ test('a failed upload leaves the results published here, and says so', async ({ 
   await tab.getByLabel('Standings path').fill('/public_html/results/standings.html');
   await tab.getByLabel('Standings path').blur();
   await saved;
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
   const outcome = tab.getByTestId('ftp-outcome');
   await expect(outcome).toContainText(`Couldn't upload Standings to ${host}: FTP error: 530 Login incorrect`);
-  await expect(outcome).toContainText('Publish again to retry.');
+  await expect(outcome).toContainText('publish it again from the Publishing tab.');
   // Published on Sail Scoring all the same.
-  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+  await expect(tab.getByTestId('just-published')).toBeVisible();
+  // …with the page ticked again, so that Publish is the retry.
+  await expect(tab.getByRole('checkbox', { name: 'Publish Standings' })).toBeChecked();
 });

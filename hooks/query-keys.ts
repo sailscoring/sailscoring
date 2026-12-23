@@ -97,6 +97,7 @@ export const queryKeys = {
     all: ['published'] as const,
     list: () => ['published', 'list'] as const,
     status: (seriesId: string) => ['published', 'status', seriesId] as const,
+    pageStates: (seriesId: string) => ['published', 'pageStates', seriesId] as const,
   },
   trash: {
     all: ['trash'] as const,

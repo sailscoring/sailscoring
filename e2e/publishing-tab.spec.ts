@@ -1,5 +1,15 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, publishFirstTime } from './helpers';
+import {
+  addCompetitor,
+  createFleets,
+  createSeriesQuick,
+  enableFeatures,
+  publishFirstTime,
+  publishButton,
+  pageLink,
+  publicationLink,
+  choosePageAction,
+} from './helpers';
 
 /**
  * The Publishing tab: a series' published pages in one place, each with
@@ -34,12 +44,12 @@ test('a first publish from the tab, then an edit marks only the pages that show 
   await expect(tab.getByTestId('page-state-Cruiser')).toHaveText('Not published');
 
   await publishFirstTime(page, { folder: 'tab-league' });
-  await expect(tab.getByTestId('publication-status')).toContainText('/tab-league');
+  await expect(tab.getByTestId('just-published')).toHaveText('Published 2 pages');
+  await expect(publicationLink(tab)).toHaveAttribute('href', /\/2026\/tab-league$/);
+  await expect(tab.getByTestId('publication-status')).toContainText('Last published');
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
   await expect(tab.getByTestId('page-state-Cruiser')).toHaveText('Up to date');
-  // Published pages keep their URL: a link, no longer a field.
-  await expect(tab.getByLabel('URL for IRC', { exact: true })).toHaveCount(0);
-  await expect(tab.getByRole('link', { name: /\/tab-league\/irc$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/tab-league\/irc$/)).toBeVisible();
 
   // A second IRC boat, who didn't sail race 1: IRC's page changes,
   // Cruiser's does not.
@@ -49,42 +59,48 @@ test('a first publish from the tab, then an edit marks only the pages that show 
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Changed');
   await expect(tab.getByTestId('page-state-Cruiser')).toHaveText('Up to date');
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  // Only the changed page starts ticked, and publishing it on its own gives
+  // out its own URL.
+  await expect(tab.getByRole('checkbox', { name: 'Publish IRC' })).toBeChecked();
+  await expect(tab.getByRole('checkbox', { name: 'Publish Cruiser' })).not.toBeChecked();
+  await tab.getByRole('button', { name: 'Publish 1 page', exact: true }).click();
+  await expect(tab.getByTestId('just-published')).toHaveText('Published IRC');
+  await expect(publicationLink(tab)).toHaveAttribute('href', /\/tab-league\/irc$/);
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
 });
 
-test('a live page taken down reads not published, and the next publish leaves it down unless it is ticked', async ({ page, signedInEmail }) => {
+test('an unpublished page stays unpublished until it is ticked', async ({ page, signedInEmail }) => {
   await enableFeatures(page, signedInEmail, ['entry-list']);
-  await createTwoFleetSeries(page, 'Tab Take Down 2026');
+  await createTwoFleetSeries(page, 'Tab Unpublish 2026');
   await publishFirstTime(page, { folder: 'take-down' });
   const tab = page.getByTestId('publishing-tab');
   await expect(tab.getByTestId('page-state-Entries')).toHaveText('Up to date');
 
-  await tab.getByRole('button', { name: 'Take down Entries' }).click();
-  await page.getByRole('button', { name: 'Take the page down' }).click();
+  await choosePageAction(tab, 'Entries', 'Unpublish page…');
+  const confirm = page.getByRole('dialog', { name: 'Unpublish Entries?' });
+  await confirm.getByRole('button', { name: 'Unpublish page' }).click();
   await expect(tab.getByTestId('page-state-Entries')).toHaveText('Not published');
   await expect(tab.getByRole('checkbox', { name: 'Publish Entries' })).not.toBeChecked();
-  // Its old URL is back in the field, in case it is ticked again.
-  await expect(tab.getByLabel('URL for Entries', { exact: true })).toHaveValue('entries');
 
-  // Publishing leaves it down…
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+  // Publishing leaves it out…
+  await tab.getByRole('checkbox', { name: 'Publish IRC' }).check();
+  await publishButton(tab).click();
+  await expect(tab.getByTestId('just-published')).toHaveText('Published IRC');
   await expect(tab.getByTestId('page-state-Entries')).toHaveText('Not published');
   await expect(tab.getByTestId('page-state-IRC')).toHaveText('Up to date');
 
   // …until it is ticked.
   await tab.getByRole('checkbox', { name: 'Publish Entries' }).check();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
   await expect(tab.getByTestId('page-state-Entries')).toHaveText('Up to date');
-  await expect(tab.getByRole('link', { name: /\/take-down\/entries$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/take-down\/entries$/)).toBeVisible();
 });
 
 test("a row's Preview opens on that row's page", async ({ page }) => {
   await createTwoFleetSeries(page, 'Tab Preview 2026');
   await page.getByRole('link', { name: 'Publishing', exact: true }).click();
   const tab = page.getByTestId('publishing-tab');
-  await tab.getByRole('button', { name: 'Preview Cruiser' }).click();
+  await choosePageAction(tab, 'Cruiser', 'Preview');
   const preview = page.getByRole('dialog', { name: /Preview/ });
   await expect(preview).toBeVisible();
   await expect(preview.locator('iframe')).toBeVisible();

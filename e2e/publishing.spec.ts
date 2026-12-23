@@ -1,6 +1,18 @@
 import { signedInTest as test, expect } from './fixtures';
 import { type Page } from '@playwright/test';
-import { addCompetitor, createFleets, createSeriesQuick, openPublishingTab, publishFirstTime } from './helpers';
+import {
+  addCompetitor,
+  createFleets,
+  createSeriesQuick,
+  openPublishingTab,
+  publishFirstTime,
+  publishButton,
+  pageLink,
+  publicationLink,
+  changeLocation,
+  changePageUrl,
+  choosePageAction,
+} from './helpers';
 
 /**
  * E2E for in-app results publishing (ADR-008 Phase 9/10, the bilge
@@ -92,15 +104,16 @@ test('publish into Season + Folder → public page renders → the folder lists 
   // The season derives from the series date; the folder is seeded from the
   // series name, less the season it sits under, and editable before
   // publishing.
-  await expect(tab.getByLabel('Season')).toHaveValue('2026');
-  const folderInput = tab.getByLabel('Folder');
-  await expect(folderInput).toHaveValue('hyc-autumn-league');
-  await folderInput.fill('autumn-26');
+  await expect(tab.getByTestId('publication-address')).toContainText(
+    '/2026/hyc-autumn-league/standings',
+  );
+  await changeLocation(tab, { folder: 'autumn-26' });
+  await expect(tab.getByTestId('publication-address')).toContainText('/2026/autumn-26/standings');
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
   // Published: a /p/{ws}/{season}/{folder}/standings link appears.
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const href = (await link.getAttribute('href')) ?? '';
   expect(href).toMatch(/\/p\/[^/]+\/2026\/autumn-26\/standings$/);
@@ -121,18 +134,17 @@ test('publish into Season + Folder → public page renders → the folder lists 
   await expect(page).toHaveURL(/\/autumn-26\/standings$/);
   await expect(page.getByRole('cell', { name: '42' }).first()).toBeVisible();
 
-  // Now Publish… opens the race-day dialog: the destination is frozen (no
-  // inputs), the page is up to date, and publishing keeps the URL.
+  // Now Publish… opens the race-day dialog, which has nothing to publish and
+  // gives the link again.
   await page.goto(`/series/${seriesId}/standings`);
   await page.getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Folder')).toHaveCount(0);
-  await expect(dialog.getByRole('link', { name: /\/autumn-26\/standings$/ })).toBeVisible();
-  await expect(dialog.getByTestId('page-state-default')).toHaveText('Up to date');
-  await dialog.getByRole('checkbox', { name: 'Publish Standings' }).check();
-  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(dialog.getByRole('link', { name: /\/autumn-26\/standings$/ })).toBeVisible();
+  await expect(dialog.getByText(/^No changes since /)).toBeVisible();
+  await expect(publicationLink(dialog)).toHaveAttribute('href', href);
+  await expect(publishButton(dialog)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await expect(dialog).toBeHidden();
 });
 
 test('the suggested folder leaves out the season, and follows a change of season until typed in', async ({ page }) => {
@@ -145,8 +157,10 @@ test('the suggested folder leaves out the season, and follows a change of season
 
   await createSeriesWithData(page, { name: 'Winter League 2025-26', date: '2026-01-10' });
   const tab = await openPublishingTab(page);
-  const season = tab.getByLabel('Season');
-  const folder = tab.getByLabel('Folder');
+  await tab.getByRole('button', { name: 'Change URL…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change URL' });
+  const season = dialog.getByLabel('Season');
+  const folder = dialog.getByLabel('Folder');
 
   // Under 2026 (the series date's year) the name keeps its season.
   await expect(season).toHaveValue('2026');
@@ -160,6 +174,7 @@ test('the suggested folder leaves out the season, and follows a change of season
   await folder.fill('frostbites');
   await season.selectOption('2026');
   await expect(folder).toHaveValue('frostbites');
+  await expect(dialog.getByTestId('new-url')).toContainText('/2026/frostbites');
 });
 
 test('a published page carries a share card, and /favicon.ico is a real icon', async ({ page }) => {
@@ -170,7 +185,7 @@ test('a published page carries a share card, and /favicon.ico is a real icon', a
   await createSeriesWithData(page, { name: 'Share Card Series 2026' });
   await publishFirstTime(page, { folder: 'share-card-26' });
   const tab = page.getByTestId('publishing-tab');
-  const href = (await tab.getByRole('link', { name: /\/p\// }).getAttribute('href')) ?? '';
+  const href = (await publicationLink(tab).getAttribute('href')) ?? '';
   const path = new URL(href).pathname;
 
   const html = await (await page.request.get(path)).text();
@@ -197,7 +212,7 @@ test('an unresolved unknown-sail crossing publishes cleanly and stays out of the
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -222,7 +237,7 @@ test('the publication serves a .sailscoring.json data file and pages reference i
   await createSeriesWithData(page, { name: 'Data File League', sail: '17' });
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -279,7 +294,7 @@ test('the workspace serves a machine-readable index of its publications (#669)',
   await createSeriesWithData(page, { name: 'Index League', sail: '23', date: '2026-09-06' });
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const workspaceSlug = new URL((await link.getAttribute('href')) ?? '').pathname.split('/')[2];
 
@@ -329,7 +344,7 @@ test('signed out, Open in Sail Scoring opens the results rather than a login (#4
   await createSeriesWithData(page, { name: 'Signed Out League' });
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -352,7 +367,7 @@ test('workspace index lists published series and links through to a fleet page',
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
   const workspaceSlug = path.split('/')[2];
@@ -374,7 +389,7 @@ test('published pages carry CDN cache headers and a workspace purge tag', async 
   await createSeriesWithData(page);
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -417,7 +432,7 @@ test('the workspace logo appears in the published index hero', async ({ page }) 
   await createSeriesWithData(page);
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const workspaceSlug = new URL((await link.getAttribute('href')) ?? '').pathname.split('/')[2];
 
@@ -433,7 +448,7 @@ test('back-links chain a fleet page up to its series index and on to the workspa
 
   await publishFirstTime(page, { folder: 'autumn-26' });
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const fleetPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   const workspaceSlug = fleetPath.split('/')[2];
@@ -458,7 +473,7 @@ test('re-publishing is reflected on the public page immediately', async ({ page 
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -488,7 +503,6 @@ test('re-publishing is reflected on the public page immediately', async ({ page 
   // The race-day dialog ticks the page, which has changed.
   await page.getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByTestId('page-state-default')).toHaveText('Changed');
   await expect(dialog.getByRole('checkbox', { name: 'Publish Standings' })).toBeChecked();
   // Wait for the re-publish POST itself: the dialog already shows the
   // (frozen) URL before re-publishing, so the link being visible doesn't mean
@@ -499,7 +513,7 @@ test('re-publishing is reflected on the public page immediately', async ({ page 
         r.url().includes(`/series/${seriesId}/publish`) &&
         r.request().method() === 'POST',
     ),
-    dialog.getByRole('button', { name: 'Publish', exact: true }).click(),
+    publishButton(dialog).click(),
   ]);
   expect(publishResp.ok()).toBeTruthy();
 
@@ -519,7 +533,7 @@ test('workspace Published page lists a publication and unpublishing frees the sl
   // Publish into a chosen folder.
   await publishFirstTime(page, { folder: 'autumn-26' });
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -545,16 +559,13 @@ test('workspace Published page lists a publication and unpublishing frees the sl
   expect((await page.request.get(path)).status()).toBe(404);
 
   // The path freed: Publish… goes to the Publishing tab for a first publish
-  // again (the folder input is back) and publishing into the same folder
-  // succeeds — were the path still held this would fail with a collision
+  // again, and publishing into the same folder succeeds — were the path still held this would fail with a collision
   // error.
   await page.goto(`/series/${seriesId}/standings`);
   await page.getByRole('button', { name: 'Publish…' }).click();
-  const folderInput = tab.getByLabel('Folder');
-  await expect(folderInput).toBeVisible();
-  await folderInput.fill('autumn-26');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const republished = tab.getByRole('link', { name: /\/autumn-26\/standings$/ });
+  await changeLocation(tab, { folder: 'autumn-26' });
+  await publishButton(tab).click();
+  const republished = pageLink(tab, /\/autumn-26\/standings$/);
   await expect(republished).toBeVisible();
   const republishedPath = new URL(
     (await republished.getAttribute('href')) ?? '',
@@ -562,13 +573,13 @@ test('workspace Published page lists a publication and unpublishing frees the sl
 
   // Unpublishing from the Publishing tab: the confirmation lands on top of
   // it, and answering it leaves the tab back in its first-publish state.
-  await tab.getByRole('button', { name: 'Unpublish' }).click();
+  await tab.getByRole('button', { name: 'Unpublish series…' }).click();
   await expect(page.getByTestId('confirm-dialog')).toContainText(
-    'Unpublish “HYC Autumn League 2026”?',
+    'Unpublish HYC Autumn League 2026?',
   );
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
-  await expect(tab.getByLabel('Folder')).toBeVisible();
+  await expect(tab.getByTestId('publication-status')).toHaveText('Not published yet');
   expect((await page.request.get(republishedPath)).status()).toBe(404);
 });
 
@@ -577,7 +588,7 @@ test('an orphaned snapshot (series deleted) stays listed and can be unpublished'
 
   await publishFirstTime(page, { folder: 'orphan-me' });
   const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByRole('link', { name: /orphan-me/ })).toBeVisible();
+  await expect(publicationLink(tab)).toHaveAttribute('href', /orphan-me/);
 
   // Delete the series — its publication orphans (seriesId → null) rather than
   // being removed, so the public page stays up. Delete is gated behind
@@ -618,12 +629,12 @@ test('two series publish into one event folder → the folder lists both, no mer
   // First series into the event folder, its page named for its class group.
   await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11' });
   const tab = await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('lambay-races');
-  await tab.getByLabel('Page URL').fill('cruisers');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const firstLink = tab.getByRole('link', { name: /\/p\// });
+  await changeLocation(tab, { folder: 'lambay-races' });
+  await changePageUrl(tab, 'Standings', 'cruisers');
+  await publishButton(tab).click();
+  const firstLink = publicationLink(tab);
   await expect(firstLink).toBeVisible();
-  await expect(firstLink).toHaveText(/\/2026\/lambay-races\/cruisers$/);
+  await expect(firstLink).toHaveAttribute('href', /\/2026\/lambay-races\/cruisers$/);
   const folderPath = new URL(
     (await firstLink.getAttribute('href')) ?? '',
   ).pathname.replace(/\/cruisers$/, '');
@@ -632,11 +643,11 @@ test('two series publish into one event folder → the folder lists both, no mer
   // distinct page segment (the default `standings` would collide).
   await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22' });
   await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('lambay-races');
-  await tab.getByLabel('Page URL').fill('one-designs');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await changeLocation(tab, { folder: 'lambay-races' });
+  await changePageUrl(tab, 'Standings', 'one-designs');
+  await publishButton(tab).click();
   await expect(
-    tab.getByRole('link', { name: /\/2026\/lambay-races\/one-designs$/ }),
+    pageLink(tab, /\/2026\/lambay-races\/one-designs$/),
   ).toBeVisible();
 
   // The folder index lists both pages, each named after its series (the
@@ -679,18 +690,18 @@ test('two series publish into one event folder → the folder lists both, no mer
 });
 
 test('season mode: Season + Folder compose the tree; a second event joins without ceremony (ADR-011)', async ({ page }) => {
-  // A dated series opens the dialog in season mode: Season derived from the
-  // start date, Folder seeded from the name.
+  // The season comes from the start date.
   await createSeriesWithData(page, { name: 'Spring Regatta', sail: '11', date: '2026-04-12' });
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('Season')).toHaveValue('2026');
-  await tab.getByLabel('Folder').fill('spring-regatta');
-  // The lone results page defaults to `standings` under the folder — the
-  // same depth as a prizes sibling would get.
-  await expect(tab.getByLabel('Page URL')).toHaveValue('standings');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await changeLocation(tab, { folder: 'spring-regatta' });
+  // The lone results page goes to `standings` under the folder — the same
+  // depth as a prizes sibling would get.
+  await expect(tab.getByTestId('publication-address')).toContainText(
+    '/2026/spring-regatta/standings',
+  );
+  await publishButton(tab).click();
 
-  const link = tab.getByRole('link', { name: /\/2026\/spring-regatta\/standings$/ });
+  const link = pageLink(tab, /\/2026\/spring-regatta\/standings$/);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
   await page.goto(path);
@@ -700,10 +711,10 @@ test('season mode: Season + Folder compose the tree; a second event joins withou
   // confirmation — sharing a season folder is the intended shape.
   await createSeriesWithData(page, { name: 'Summer Regatta', sail: '22', date: '2026-06-20' });
   await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('summer-regatta');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await changeLocation(tab, { folder: 'summer-regatta' });
+  await publishButton(tab).click();
   await expect(
-    tab.getByRole('link', { name: /\/2026\/summer-regatta\/standings$/ }),
+    pageLink(tab, /\/2026\/summer-regatta\/standings$/),
   ).toBeVisible();
 
   // The season slug now serves both events; its index lists them.
@@ -725,22 +736,17 @@ test('multi-fleet: the folder the pages go in is the same before and after publi
   await createTwoFleetSeries(page, 'Sample ORC Series 2026', '2026-06-06');
 
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('Season')).toHaveValue('2026');
-  await expect(tab.getByLabel('Folder')).toHaveValue('sample-orc-series');
-
   // Season then folder, and publishing must not rewrite either: the summary
   // once named the folder twice, because the dialog read back its own
   // name-derived suggestion instead of the season the server froze.
-  const preview = tab.getByText('Pages live under');
-  await expect(preview).toContainText('/2026/sample-orc-series/');
+  const address = tab.getByTestId('publication-address');
+  await expect(address).toContainText(/\/2026\/sample-orc-series(?!\/)/);
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  // Published, the status line names the same folder, and links its index
+  await publishButton(tab).click();
+  // Published, the same folder is the URL to give out, and links its index
   // — so it has to resolve.
-  const status = tab.getByTestId('publication-status');
-  await expect(status).toContainText('Published to');
-  await expect(status).toContainText('/2026/sample-orc-series');
-  const href = (await status.getByRole('link').getAttribute('href')) ?? '';
+  await expect(publicationLink(tab)).toHaveAttribute('href', /\/2026\/sample-orc-series$/);
+  const href = (await publicationLink(tab).getAttribute('href')) ?? '';
   await page.goto(new URL(href).pathname);
   await expect(page.getByRole('heading', { name: 'Sample ORC Series 2026' })).toBeVisible();
 });
@@ -749,17 +755,15 @@ test('single-fleet: the default page URL is editable before first publish', asyn
   await createSeriesWithData(page);
 
   const tab = await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('autumn-26');
+  await changeLocation(tab, { folder: 'autumn-26' });
 
-  // The lone default page's sub-path defaults to "standings" and is editable.
-  const pageUrl = tab.getByRole('textbox', { name: 'Page URL' });
-  await expect(pageUrl).toHaveValue('standings');
-  await pageUrl.fill('overall');
+  await expect(tab.getByTestId('page-row-@default')).toContainText('/standings');
+  await changePageUrl(tab, 'Standings', 'overall');
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
   // Published at the chosen sub-path; the public page renders there.
-  const link = tab.getByRole('link', { name: /\/autumn-26\/overall$/ });
+  const link = pageLink(tab, /\/autumn-26\/overall$/);
   await expect(link).toBeVisible();
   const overallPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   await page.goto(overallPath);
@@ -774,28 +778,27 @@ test('single-fleet: a page collision inside a shared folder seeds a fix to edit'
   await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11' });
   await publishFirstTime(page, { folder: 'lambay-races' });
   const tab = page.getByTestId('publishing-tab');
-  const firstLink = tab.getByRole('link', { name: /\/p\// });
+  const firstLink = publicationLink(tab);
   await expect(firstLink).toBeVisible();
   const folderPath = new URL(
     (await firstLink.getAttribute('href')) ?? '',
   ).pathname.replace(/\/standings$/, '');
 
   // A second single-fleet series publishes into the same folder with the
-  // default `standings` page — the server rejects the collision, the field
-  // is seeded with a disambiguated segment, and the scorer edits it.
+  // default `standings` page — the server rejects the collision, the page is
+  // given the series' name instead, and the scorer shortens it.
   await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22' });
   await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('lambay-races');
-  const pageUrl = tab.getByRole('textbox', { name: 'Page URL' });
-  await expect(pageUrl).toHaveValue('standings');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await changeLocation(tab, { folder: 'lambay-races' });
+  await publishButton(tab).click();
 
-  await expect(pageUrl).toHaveValue('lambay-races-one-designs');
-  await pageUrl.fill('one-designs');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByRole('alert')).toContainText('Another page already has that URL');
+  await expect(tab.getByTestId('page-row-@default')).toContainText('/lambay-races-one-designs');
+  await changePageUrl(tab, 'Standings', 'one-designs');
+  await publishButton(tab).click();
 
   // The page lands at the edited segment.
-  await expect(tab.getByRole('link', { name: /\/2026\/lambay-races\/one-designs$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/2026\/lambay-races\/one-designs$/)).toBeVisible();
   await page.goto(`${folderPath}/one-designs`);
   await expect(page.getByRole('cell', { name: '22' }).first()).toBeVisible();
   // The seeded suggestion was never published.
@@ -806,21 +809,20 @@ test('selective publishing: choose fleets and override a fleet URL segment', asy
   await createTwoFleetSeries(page, 'HYC Club Series 1');
 
   const tab = await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('club-1');
+  await changeLocation(tab, { folder: 'club-1' });
 
   // The IRC fleet's URL segment defaults to the kebab name; override it so a
   // clean fleet name can live at a disambiguated URL.
-  const ircUrl = tab.getByRole('textbox', { name: 'URL for IRC' });
-  await expect(ircUrl).toHaveValue('irc');
-  await ircUrl.fill('div-a-irc');
+  await expect(tab.getByTestId('page-row-IRC')).toContainText('/irc');
+  await changePageUrl(tab, 'IRC', 'div-a-irc');
 
   // Leave Cruiser out of this publication.
   await tab.getByRole('checkbox', { name: 'Publish Cruiser' }).uncheck();
 
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
   // IRC published at the overridden path; the public page renders.
-  const link = tab.getByRole('link', { name: /\/club-1\/div-a-irc$/ });
+  const link = pageLink(tab, /\/club-1\/div-a-irc$/);
   await expect(link).toBeVisible();
   const ircPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   const base = ircPath.replace(/\/div-a-irc$/, '');
@@ -838,8 +840,8 @@ test('selective publishing: choose fleets and override a fleet URL segment', asy
   await page.goBack();
   await openPublishingTab(page);
   await tab.getByRole('checkbox', { name: 'Publish Cruiser' }).check();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByRole('link', { name: /\/club-1\/cruiser$/ })).toBeVisible();
+  await publishButton(tab).click();
+  await expect(pageLink(tab, /\/club-1\/cruiser$/)).toBeVisible();
   expect((await page.request.get(`${base}/cruiser`)).status()).toBe(200);
 });
 
@@ -848,37 +850,37 @@ test("changing one page's URL leaves the rest of the publication live", async ({
 
   // Publish IRC at a URL the scorer will think better of.
   const tab = await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('club-3');
-  await tab.getByRole('textbox', { name: 'URL for IRC' }).fill('irc-division-one-2026');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await changeLocation(tab, { folder: 'club-3' });
+  await changePageUrl(tab, 'IRC', 'irc-division-one-2026');
+  await publishButton(tab).click();
 
-  const ircLink = tab.getByRole('link', { name: /\/club-3\/irc-division-one-2026$/ });
+  const ircLink = pageLink(tab, /\/club-3\/irc-division-one-2026$/);
   await expect(ircLink).toBeVisible();
   const ircPath = new URL((await ircLink.getAttribute('href')) ?? '').pathname;
   const base = ircPath.replace(/\/irc-division-one-2026$/, '');
   expect((await page.request.get(`${base}/irc-division-one-2026`)).status()).toBe(200);
   expect((await page.request.get(`${base}/cruiser`)).status()).toBe(200);
 
-  // Change its URL: that page alone comes down, and the sibling stays up —
-  // with the retracted page gone from the cascade it renders at serve time.
-  await tab.getByRole('button', { name: 'Change URL for IRC' }).click();
-  await page.getByRole('button', { name: 'Take the page down' }).click();
-  const ircUrl = tab.getByRole('textbox', { name: 'URL for IRC' });
-  await expect(ircUrl).toBeVisible();
-  expect((await page.request.get(`${base}/irc-division-one-2026`)).status()).toBe(404);
-  const cruiserWhileDown = await page.request.get(`${base}/cruiser`);
-  expect(cruiserWhileDown.status()).toBe(200);
-  expect(await cruiserWhileDown.text()).not.toContain('irc-division-one-2026');
+  // A URL another page has is refused, where it is typed.
+  await choosePageAction(tab, 'IRC', 'Change URL…');
+  const dialog = page.getByRole('dialog', { name: 'Change IRC URL' });
+  await expect(dialog.getByText('The old link will stop working.')).toBeVisible();
+  await dialog.getByLabel('Page').fill('cruiser');
+  await dialog.getByRole('button', { name: 'Change URL' }).click();
+  await expect(dialog.getByText('Another page already has that URL.')).toBeVisible();
 
-  // The field comes back seeded with the segment the page had, to be edited.
-  await expect(ircUrl).toHaveValue('irc-division-one-2026');
-  await ircUrl.fill('irc');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  // Any other moves the page there and then: no publish, and the pages
+  // beside it link to where it is now.
+  await dialog.getByLabel('Page').fill('irc');
+  await dialog.getByRole('button', { name: 'Change URL' }).click();
+  await expect(dialog).toBeHidden();
 
-  await expect(tab.getByRole('link', { name: /\/club-3\/irc$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/club-3\/irc$/)).toBeVisible();
   expect((await page.request.get(`${base}/irc`)).status()).toBe(200);
   expect((await page.request.get(`${base}/irc-division-one-2026`)).status()).toBe(404);
-  expect((await page.request.get(`${base}/cruiser`)).status()).toBe(200);
+  const cruiser = await page.request.get(`${base}/cruiser`);
+  expect(cruiser.status()).toBe(200);
+  expect(await cruiser.text()).not.toContain('irc-division-one-2026');
 });
 
 test('the cascade moves between a publication\'s fleet pages (#320/ADR-011)', async ({ page }) => {
@@ -886,7 +888,7 @@ test('the cascade moves between a publication\'s fleet pages (#320/ADR-011)', as
 
   await publishFirstTime(page, { folder: 'spring-26' });
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/spring-26\/irc$/ });
+  const link = pageLink(tab, /\/spring-26\/irc$/);
   await expect(link).toBeVisible();
   const ircPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -910,7 +912,7 @@ test('unticking a published fleet on re-publish leaves its page live and unchang
   await publishFirstTime(page, { folder: 'club-2' });
   const tab = page.getByTestId('publishing-tab');
 
-  const ircLink = tab.getByRole('link', { name: /\/club-2\/irc$/ });
+  const ircLink = pageLink(tab, /\/club-2\/irc$/);
   await expect(ircLink).toBeVisible();
   const ircPath = new URL((await ircLink.getAttribute('href')) ?? '').pathname;
   const base = ircPath.replace(/\/irc$/, '');
@@ -923,25 +925,24 @@ test('unticking a published fleet on re-publish leaves its page live and unchang
   await page.goto(`/series/${seriesId}/competitors`);
   await addCompetitor(page, { sailNumber: 'C9', name: 'Carol', fleet: 'Cruiser' });
 
-  // Re-publish with Cruiser unticked: it's skipped, not retracted. The
-  // dialog names the event folder the pages live under, derived from the
-  // frozen URLs, and ticks Cruiser, the page the new boat changed.
+  // Re-publish with Cruiser unticked, and IRC, which hasn't changed, ticked
+  // in its place: Cruiser is skipped, not unpublished. The dialog starts with
+  // Cruiser ticked, the page the new boat changed.
   await page.goto(`/series/${seriesId}/standings`);
   await page.getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Publish results' });
-  await expect(dialog.getByText(/\/2026\/club-2\/$/)).toBeVisible();
-  await expect(dialog.getByTestId('page-state-Cruiser')).toHaveText('Changed');
   await expect(dialog.getByTestId('page-state-IRC')).toHaveText('Up to date');
   const cruiserTick = dialog.getByRole('checkbox', { name: 'Publish Cruiser' });
   await expect(cruiserTick).toBeChecked();
   await cruiserTick.uncheck();
+  await dialog.getByRole('checkbox', { name: 'Publish IRC' }).check();
   const [resp] = await Promise.all([
     page.waitForResponse(
       (r) =>
         r.url().includes(`/series/${seriesId}/publish`) &&
         r.request().method() === 'POST',
     ),
-    dialog.getByRole('button', { name: 'Publish', exact: true }).click(),
+    publishButton(dialog).click(),
   ]);
   expect(resp.ok()).toBeTruthy();
 
@@ -967,7 +968,7 @@ test('unticking a published fleet on re-publish leaves its page live and unchang
         r.url().includes(`/series/${seriesId}/publish`) &&
         r.request().method() === 'POST',
     ),
-    dialog.getByRole('button', { name: 'Publish', exact: true }).click(),
+    publishButton(dialog).click(),
   ]);
   expect(resp2.ok()).toBeTruthy();
   const cruiserUpdated = await page.request.get(`${base}/cruiser`);
@@ -980,7 +981,7 @@ test('the public workspace listing groups by season, expands the current one, an
   await createSeriesWithData(page, { name: 'Spring League 2026', sail: '11', date: '2026-05-01' });
   await publishFirstTime(page, { folder: 'spring-26' });
   const tab = page.getByTestId('publishing-tab');
-  const firstLink = tab.getByRole('link', { name: /\/p\// });
+  const firstLink = publicationLink(tab);
   await expect(firstLink).toBeVisible();
   const workspaceSlug = new URL((await firstLink.getAttribute('href')) ?? '').pathname.split(
     '/',
@@ -992,9 +993,9 @@ test('the public workspace listing groups by season, expands the current one, an
     date: '2024-08-17',
   });
   await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('lambay-24');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByRole('link', { name: /\/lambay-24\/standings$/ })).toBeVisible();
+  await changeLocation(tab, { folder: 'lambay-24' });
+  await publishButton(tab).click();
+  await expect(pageLink(tab, /\/lambay-24\/standings$/)).toBeVisible();
 
   // Categorise both series — each in its own category, so the picker's
   // category dropdown has two values that don't span the same years — then
@@ -1117,7 +1118,7 @@ test("a category's public page lists its events across every season", async ({ p
   await createSeriesWithData(page, { name: 'Cork Week 2024', sail: '24', date: '2024-07-08' });
   await publishFirstTime(page, { folder: 'cork-week-24' });
   const tab = page.getByTestId('publishing-tab');
-  const firstLink = tab.getByRole('link', { name: /\/p\// });
+  const firstLink = publicationLink(tab);
   await expect(firstLink).toBeVisible();
   const workspaceSlug = new URL((await firstLink.getAttribute('href')) ?? '').pathname.split(
     '/',
@@ -1125,9 +1126,9 @@ test("a category's public page lists its events across every season", async ({ p
 
   await createSeriesWithData(page, { name: 'Cork Week 2026', sail: '26', date: '2026-07-13' });
   await openPublishingTab(page);
-  await tab.getByLabel('Folder').fill('cork-week-26');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByRole('link', { name: /\/cork-week-26\/standings$/ })).toBeVisible();
+  await changeLocation(tab, { folder: 'cork-week-26' });
+  await publishButton(tab).click();
+  await expect(pageLink(tab, /\/cork-week-26\/standings$/)).toBeVisible();
 
   // File both under one category.
   await page.goto('/workspace');
@@ -1229,7 +1230,7 @@ test('publishing pins a "Published" milestone in the History tab (#166)', async 
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByRole('link', { name: /\/p\// })).toBeVisible();
+  await expect(publicationLink(tab)).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('navigation').getByRole('link', { name: 'History' }).click();

@@ -1,6 +1,12 @@
 import { signedInTest as test, expect } from './fixtures';
 import { type Locator, type Page } from '@playwright/test';
-import { addCompetitor, createSeriesQuick, settleFinish, publishFirstTime } from './helpers';
+import {
+  addCompetitor,
+  createSeriesQuick,
+  settleFinish,
+  publishFirstTime,
+  publicationLink,
+} from './helpers';
 
 /**
  * Sortable columns on published results tables (issue #443).
@@ -64,7 +70,7 @@ async function createAndPublish(page: Page): Promise<string> {
   await page.getByRole('link', { name: 'Standings' }).click();
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   return new URL((await link.getAttribute('href')) ?? '').pathname;
 }

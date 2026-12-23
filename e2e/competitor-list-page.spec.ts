@@ -1,5 +1,15 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, setScoringMode, publishFirstTime, openPublishingTab } from './helpers';
+import {
+  addCompetitor,
+  createFleets,
+  createSeriesQuick,
+  enableFeatures,
+  setScoringMode,
+  publishFirstTime,
+  openPublishingTab,
+  publishButton,
+  pageLink,
+} from './helpers';
 
 /**
  * The published competitor list (#423). The point of the page is the window it
@@ -52,11 +62,11 @@ test('the competitor list publishes before any race is sailed', async ({ page, s
 
   // ── 5. Publish it ────────────────────────────────────────────────────────
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('URL for Entries')).toHaveValue('entries');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('page-row-Entries')).toContainText('/entries');
+  await publishButton(tab).click();
 
   // The entry list gets exactly one row, beside the placeholder standings.
-  const link = tab.getByRole('link', { name: /\/entries$/ });
+  const link = pageLink(tab, /\/entries$/);
   await expect(link).toHaveCount(1);
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
@@ -116,9 +126,9 @@ test('the results page can be left unpublished while the entry list goes out', a
   const standings = tab.getByRole('checkbox', { name: 'Publish Standings' });
   await expect(standings).toBeChecked();
   await standings.uncheck();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await publishButton(tab).click();
 
-  const link = tab.getByRole('link', { name: /\/entries$/ });
+  const link = pageLink(tab, /\/entries$/);
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -137,8 +147,8 @@ test('the results page can be left unpublished while the entry list goes out', a
   // ...and it can be published later. A page held back is offered again,
   // unticked, rather than disappearing once a publication exists.
   await liveStandings.check();
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const standingsLink = tab.getByRole('link', { name: /\/standings$/ });
+  await publishButton(tab).click();
+  const standingsLink = pageLink(tab, /\/standings$/);
   await expect(standingsLink).toBeVisible();
   // It lands beside the entry list, in the same event folder — not adrift at
   // the top of the season.
@@ -180,8 +190,8 @@ test('the competitor list carries a starters checklist, one table per start', as
   await addCompetitor(page, { sailNumber: 'IRL 2001', name: 'Gecko', fleet: 'Class 2 HPH' });
 
   const tab = await openPublishingTab(page);
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = tab.getByRole('link', { name: /\/entries$/ });
+  await publishButton(tab).click();
+  const link = pageLink(tab, /\/entries$/);
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -277,8 +287,8 @@ test('the competitor list carries a sign in/out sheet, a heading per fleet', asy
   await addCompetitor(page, { sailNumber: '38', name: 'Alan Carr', boatClass: 'IDRA 14', fleet: 'PY Fleet' });
 
   const tab = await openPublishingTab(page);
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  const link = tab.getByRole('link', { name: /\/entries$/ });
+  await publishButton(tab).click();
+  const link = pageLink(tab, /\/entries$/);
   await expect(link).toBeVisible();
   const entriesPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
@@ -374,7 +384,7 @@ test('the competitor list tables a two-system class with its ratings', async ({ 
   await expect(page.getByText(/publishing puts up each fleet’s entrants as placeholder standings/)).toBeVisible();
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/entries$/ });
+  const link = pageLink(tab, /\/entries$/);
   await expect(link).toBeVisible();
   await page.goto(new URL((await link.getAttribute('href')) ?? '').pathname);
 

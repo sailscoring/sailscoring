@@ -6,7 +6,9 @@ import {
   describeGroupSections,
   fleetPagesSuppressed,
   describeGroupMembers,
+  draftOfPage,
   groupApplies,
+  pageOfDraft,
   producesPage,
   publishingGroupError,
   subdivisionSections,
@@ -290,5 +292,48 @@ describe('producesPage — a series with no fleet rows', () => {
     const group = makeGroup({ sectionAxisId: AXIS, fleetMode: 'chosen', fleetIds: ['f-gone'] });
     const [resolved] = resolvePublishingGroups([group], FLEETS);
     expect(producesPage(resolved)).toBe(false);
+  });
+});
+
+describe('an added page and its draft', () => {
+  const fleet = (id: string, displayOrder: number): Fleet =>
+    ({ id, seriesId: 's', name: id.toUpperCase(), displayOrder, scoringSystem: 'scratch' }) as Fleet;
+  const fleets = [fleet('a', 0), fleet('b', 1), fleet('c', 2)];
+  const blank = draftOfPage(null, fleets);
+
+  it('starts with no name and no fleet', () => {
+    expect(blank).toMatchObject({ name: '', fleetIds: [], detail: 'standings', limitRaces: false });
+    expect(publishingGroupError(pageOfDraft({ ...blank, name: 'IRC' }, 'g', fleets), [], fleets)).toBe(
+      'Choose at least one fleet.',
+    );
+  });
+
+  it('names the fleets ticked, and takes every fleet to mean all of them', () => {
+    expect(pageOfDraft({ ...blank, name: ' IRC ', fleetIds: ['c', 'a'] }, 'g', fleets)).toEqual({
+      id: 'g', name: 'IRC', fleetMode: 'chosen', fleetIds: ['a', 'c'], detail: 'standings',
+    });
+    expect(pageOfDraft({ ...blank, fleetIds: ['a', 'b', 'c'] }, 'g', fleets)).toMatchObject({
+      fleetMode: 'all', fleetIds: [],
+    });
+  });
+
+  it('saves a page as it was when nothing is changed', () => {
+    const pages: PublishingGroup[] = [
+      { id: '1', name: 'All', fleetMode: 'all', fleetIds: [], detail: 'full', recentRaces: 3, raceGrid: true },
+      { id: '2', name: 'Each named', fleetMode: 'chosen', fleetIds: ['a', 'b', 'c'], detail: 'standings' },
+      { id: '3', name: 'Divisions', fleetMode: 'all', fleetIds: [], detail: 'standings', sectionAxisId: 'x' },
+    ];
+    for (const p of pages) expect(pageOfDraft(draftOfPage(p, fleets), p.id, fleets, p)).toEqual(p);
+  });
+
+  it('keeps the race options only where there are race results', () => {
+    const draft = { ...blank, fleetIds: ['a'], limitRaces: true, recentRaces: 4, raceGrid: true };
+    expect(pageOfDraft({ ...draft, detail: 'full' }, 'g', fleets)).toMatchObject({ recentRaces: 4, raceGrid: true });
+    expect(pageOfDraft(draft, 'g', fleets)).not.toHaveProperty('recentRaces');
+    expect(pageOfDraft({ ...draft, detail: 'full', sectionAxisId: 'x' }, 'g', fleets)).not.toHaveProperty('raceGrid');
+  });
+
+  it("puts a lone fleet on the page without asking", () => {
+    expect(pageOfDraft({ ...blank, sectionAxisId: 'x' }, 'g', [fleets[0]])).toMatchObject({ fleetMode: 'all' });
   });
 });

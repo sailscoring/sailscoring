@@ -2,7 +2,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { signedInTest as test, expect } from './fixtures';
-import { createFleets, createSeriesQuick, downloadFleetHtml, enableFeatures, setFleetOrcOption, setScoringMode, openPublishingTab } from './helpers';
+import {
+  createFleets,
+  createSeriesQuick,
+  downloadFleetHtml,
+  enableFeatures,
+  setFleetOrcOption,
+  setScoringMode,
+  openPublishingTab,
+  publishButton,
+  publicationLink,
+} from './helpers';
 
 /**
  * E2E for ORC certificate import and scoring — APHT time-on-time and
@@ -1038,29 +1048,27 @@ test('a race waiting on its course holds the publish until the scorer publishes 
     'Race 2 (Class 2) is not scored yet: it is scored on All-purpose · time-on-distance (APHD), which corrects over the course distance, but its 15:15 start records none.',
     { exact: false },
   )).toBeVisible();
-  const publish = tab.getByRole('button', { name: 'Publish', exact: true });
+  const publish = publishButton(tab);
   await expect(publish).toBeDisabled();
 
   await tab.getByRole('checkbox', { name: /Publish without Race 2/ }).check();
   await expect(publish).toBeEnabled();
   await publish.click();
 
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const path = new URL((await link.getAttribute('href')) ?? '').pathname;
 
-  // The race-day dialog says the same from the race's own finish sheet: the
-  // scorer who has just entered the finishes hears it there, not from the
-  // refusal.
+  // The race-day dialog, from the race's own finish sheet, has nothing new to
+  // publish, and says why the race just entered isn't in the results.
   await page.getByRole('navigation').getByRole('link', { name: 'Races' }).click();
   await expect(page.getByRole('button', { name: 'Add race' })).toBeVisible();
   await page.getByText('Race 2').click();
   await expect(page.getByRole('button', { name: 'Edit name for Race 2' })).toBeVisible();
   await page.getByRole('button', { name: 'Publish…' }).click();
   const fromSheet = page.getByRole('dialog', { name: 'Publish results' });
-  await fromSheet.getByRole('checkbox', { name: 'Publish Standings' }).check();
-  await expect(fromSheet.getByText(/Race 2 \(Class 2\) is not scored yet/)).toBeVisible();
-  await expect(fromSheet.getByRole('button', { name: 'Publish', exact: true })).toBeDisabled();
+  await expect(fromSheet.getByText(/^No changes since/)).toBeVisible();
+  await expect(fromSheet.getByText('Race 2 isn’t scored yet: waiting for the course.')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.goto(path);

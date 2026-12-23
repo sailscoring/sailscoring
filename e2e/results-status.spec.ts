@@ -1,5 +1,11 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures, openSeriesActionsMenu, publishFirstTime } from './helpers';
+import {
+  createSeriesQuick,
+  enableFeatures,
+  openSeriesActionsMenu,
+  publishFirstTime,
+  publicationLink,
+} from './helpers';
 
 /**
  * Results lifecycle (Provisional vs Final): record a manual last-finisher
@@ -185,7 +191,7 @@ test('results status: a published final series imports into a workspace', async 
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const published = tab.getByRole('link', { name: /\/p\// });
+  const published = publicationLink(tab);
   await expect(published).toBeVisible();
   const path = new URL((await published.getAttribute('href')) ?? '').pathname;
   await page.keyboard.press('Escape');

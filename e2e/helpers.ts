@@ -1421,13 +1421,58 @@ export async function setFleetOrcOption(
 export async function openPublishingTab(page: Page): Promise<Locator> {
   await page.getByRole('navigation').getByRole('link', { name: 'Publishing', exact: true }).click();
   const tab = page.getByTestId('publishing-tab');
-  await expect(tab.getByTestId('publication-status')).toBeVisible();
+  await expect(tab.getByTestId('publication-address')).toBeVisible();
   return tab;
 }
 
+/** The Publish button of the Publishing tab or the Publish dialog, which says
+ *  how many pages it will publish. */
+export function publishButton(scope: Locator): Locator {
+  return scope.getByRole('button', { name: /^Publish( \d+ pages?)?$/ });
+}
+
+/** The link to a live page on its row of the Publishing tab, by its URL. */
+export function pageLink(tab: Locator, url: RegExp): Locator {
+  return tab.getByTestId('page-list').getByRole('link', { name: url });
+}
+
+/** The URL the Publishing tab or the Publish dialog gives out: the one
+ *  page's, or the event's where there are several. */
+export function publicationLink(scope: Locator): Locator {
+  return scope.getByTestId('publication-address').getByRole('link', { name: /\/p\// });
+}
+
+/** Choose an action from the menu on a page's row of the Publishing tab. */
+export async function choosePageAction(tab: Locator, page: string, action: string): Promise<void> {
+  await tab.getByRole('button', { name: `Actions for ${page}`, exact: true }).click();
+  await tab.page().getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+/** Set where a first publish goes, from the Publishing tab. */
+export async function changeLocation(
+  tab: Locator,
+  { folder, season }: { folder?: string; season?: string },
+): Promise<void> {
+  await tab.getByRole('button', { name: 'Change URL…' }).click();
+  const dialog = tab.page().getByRole('dialog', { name: 'Change URL' });
+  if (season) await dialog.getByLabel('Season').selectOption(season);
+  if (folder) await dialog.getByLabel('Folder').fill(folder);
+  await dialog.getByRole('button', { name: 'Change URL' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Set one page's URL segment, from its row on the Publishing tab. */
+export async function changePageUrl(tab: Locator, page: string, segment: string): Promise<void> {
+  await choosePageAction(tab, page, 'Change URL…');
+  const dialog = tab.page().getByRole('dialog', { name: `Change ${page} URL` });
+  await dialog.getByLabel('Page').fill(segment);
+  await dialog.getByRole('button', { name: 'Change URL' }).click();
+  await expect(dialog).toBeHidden();
+}
+
 /**
- * Make a series' first publish from its Publishing tab — the season the
- * series dates to and, unless given, the folder seeded from its name — and
+ * Make a series' first publish from its Publishing tab — in the season the
+ * series dates to and the folder suggested by its name unless given — and
  * wait until it is published. Leaves the page on the Publishing tab.
  */
 export async function publishFirstTime(
@@ -1435,9 +1480,7 @@ export async function publishFirstTime(
   opts: { folder?: string; season?: string } = {},
 ): Promise<void> {
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('Folder')).toBeVisible();
-  if (opts.season) await tab.getByLabel('Season').selectOption(opts.season);
-  if (opts.folder) await tab.getByLabel('Folder').fill(opts.folder);
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(tab.getByTestId('publication-status')).toContainText('Published to');
+  if (opts.folder || opts.season) await changeLocation(tab, opts);
+  await publishButton(tab).click();
+  await expect(tab.getByTestId('just-published')).toBeVisible();
 }

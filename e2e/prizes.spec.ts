@@ -6,6 +6,8 @@ import {
   enableFeatures,
   keyboardReorder,
   openPublishingTab,
+  publishButton,
+  pageLink,
 } from './helpers';
 
 /**
@@ -112,17 +114,15 @@ test('prizes: division podiums allocate live and publish as a prize sheet', asyn
   // ── 5. Publish: the prize sheet is one more page ─────────────────────────
   await page.getByRole('link', { name: 'Standings' }).click();
   const tab = await openPublishingTab(page);
-  // Single-fleet series: the lone results page plus the optional Prizes row,
-  // ticked by default on first publish with its editable `prizes` sub-path.
+  // Single-fleet series: the lone results page plus the Prizes page, both
+  // ticked for a first publish.
   await expect(tab.getByRole('checkbox', { name: 'Publish Prizes' })).toBeChecked();
-  await expect(tab.getByLabel('URL for Prizes')).toHaveValue('prizes');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('page-row-Prizes')).toContainText('/prizes');
+  await publishButton(tab).click();
 
-  const link = tab.getByRole('link', { name: /standings$/ });
+  const link = pageLink(tab, /standings$/);
   await expect(link).toBeVisible();
-  // Once published, the frozen Prizes row shows its full URL, symmetric with
-  // the standings line above it.
-  await expect(tab.getByRole('link', { name: /\/prizes$/ })).toBeVisible();
+  await expect(pageLink(tab, /\/prizes$/)).toBeVisible();
   const standingsPath = new URL((await link.getAttribute('href')) ?? '').pathname;
   const indexPath = standingsPath.replace(/\/standings$/, '');
 

@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, publishFirstTime } from './helpers';
+import { createSeriesQuick, publishFirstTime, publicationLink } from './helpers';
 
 /**
  * E2E for the published results API (ADR-015, #685): publish a series in the
@@ -21,7 +21,7 @@ test('a published series is readable through the results API, found from index.j
 
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: /\/p\// });
+  const link = publicationLink(tab);
   await expect(link).toBeVisible();
   const workspaceSlug = new URL((await link.getAttribute('href')) ?? '').pathname.split('/')[2];
 

@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createSeriesQuick, enableFeatures, openPublishingTab } from './helpers';
+import { createSeriesQuick, enableFeatures, openPublishingTab, publishButton } from './helpers';
 
 /**
  * The published race schedule (ADR-014, Decision 4; #692). Its point is the
@@ -20,8 +20,11 @@ test('the race schedule publishes before any entry, as a page and through the AP
   }
 
   const tab = await openPublishingTab(page);
-  await expect(tab.getByLabel('URL for Schedule')).toHaveValue('schedule');
-  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(tab.getByTestId('page-row-Schedule')).toContainText('/schedule');
+  // The results page has nothing on it yet, so it can't be published.
+  await expect(tab.getByTestId('page-state-default')).toHaveText('Nothing to publish yet');
+  await expect(tab.getByRole('checkbox', { name: 'Publish Standings' })).toBeDisabled();
+  await publishButton(tab).click();
   const link = tab.locator('a[href$="/schedule"]').first();
   await expect(link).toBeVisible();
   const href = (await link.getAttribute('href'))!;

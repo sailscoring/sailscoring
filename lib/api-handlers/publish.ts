@@ -1071,7 +1071,14 @@ export async function getPageStates(
 ): Promise<PublishPageStatus[]> {
   const target = await resolvePublicationTarget(workspace, seriesId, {}, {}, { validateSlug: false });
   const { existing, slug } = target;
-  const plan = await planPublication(workspace, target, {}, {});
+  let plan: PublicationPlan;
+  try {
+    plan = await planPublication(workspace, target, {}, {});
+  } catch (e) {
+    // A series with no entries builds no pages yet: an answer, not a failure.
+    if (!existing && e instanceof NotFoundError) return [];
+    throw e;
+  }
   const base = `${appBase()}/p/${workspace.workspaceSlug}/${slug}`;
   const live = new Map((existing?.pages ?? []).map((p) => [pageKey(p), p]));
   const unscorable = plan.build.unscorable ?? [];

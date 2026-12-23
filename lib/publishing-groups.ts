@@ -191,14 +191,14 @@ export function publishingGroupError(
   if (!name) return 'Give the page a name.';
   const lower = name.toLowerCase();
   if (fleets.some((f) => f.name.trim().toLowerCase() === lower)) {
-    return 'A fleet already has this name — combined pages need their own.';
+    return 'A fleet has this name. Give the page its own.';
   }
   if (
     allGroups.some(
       (g) => g.id !== group.id && g.name.trim().toLowerCase() === lower,
     )
   ) {
-    return 'Another combined page already has this name.';
+    return 'Another page already has this name.';
   }
   if (group.fleetMode === 'chosen' && group.fleetIds.length === 0) {
     return 'Choose at least one fleet.';
@@ -210,4 +210,69 @@ export function publishingGroupError(
     return 'This page is sectioned by a field the series no longer has.';
   }
   return null;
+}
+
+/**
+ * An added page as its dialog holds it while it is being defined: the fleets
+ * as ticks, and every option remembered whether or not the page as it stands
+ * has a use for it, so switching back and forth loses nothing.
+ */
+export interface PageDraft {
+  name: string;
+  /** Sections by this axis's values; null for a section per fleet. */
+  sectionAxisId: string | null;
+  fleetIds: string[];
+  detail: PublishingGroup['detail'];
+  limitRaces: boolean;
+  recentRaces: number;
+  raceGrid: boolean;
+}
+
+/** How many races "Only the last … races" starts at. */
+export const DEFAULT_RECENT_RACES = 6;
+
+/** The draft of a page: a new one starts blank, with no fleet ticked. */
+export function draftOfPage(group: PublishingGroup | null, fleets: Fleet[]): PageDraft {
+  return {
+    name: group?.name ?? '',
+    sectionAxisId: group?.sectionAxisId ?? null,
+    fleetIds: !group
+      ? []
+      : fleets.filter((f) => group.fleetMode === 'all' || group.fleetIds.includes(f.id)).map((f) => f.id),
+    detail: group?.detail ?? 'standings',
+    limitRaces: group?.recentRaces != null,
+    recentRaces: group?.recentRaces ?? DEFAULT_RECENT_RACES,
+    raceGrid: group?.raceGrid === true,
+  };
+}
+
+/**
+ * The page a draft describes. Every fleet ticked means all of them, so a
+ * fleet added to the series later joins the page — unless the page already
+ * named the same fleets one by one, which leaves it as it was. A lone fleet
+ * isn't offered as a choice, and is always on the page.
+ */
+export function pageOfDraft(
+  draft: PageDraft,
+  id: string,
+  fleets: Fleet[],
+  was: PublishingGroup | null = null,
+): PublishingGroup {
+  const ticked = fleets.filter((f) => draft.fleetIds.includes(f.id)).map((f) => f.id);
+  const unchangedChoice =
+    was?.fleetMode === 'chosen' &&
+    was.fleetIds.length === ticked.length &&
+    was.fleetIds.every((fid) => ticked.includes(fid));
+  const all = fleets.length <= 1 || (ticked.length === fleets.length && !unchangedChoice);
+  const full = draft.detail === 'full' && draft.sectionAxisId === null;
+  return {
+    id,
+    name: draft.name.trim(),
+    fleetMode: all ? 'all' : 'chosen',
+    fleetIds: all ? [] : ticked,
+    detail: draft.detail,
+    ...(draft.sectionAxisId !== null ? { sectionAxisId: draft.sectionAxisId } : {}),
+    ...(full && draft.limitRaces ? { recentRaces: draft.recentRaces } : {}),
+    ...(full && draft.raceGrid ? { raceGrid: true } : {}),
+  };
 }

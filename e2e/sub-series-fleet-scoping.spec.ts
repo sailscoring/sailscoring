@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, publishFirstTime } from './helpers';
+import { addCompetitor, createFleets, createSeriesQuick, enableFeatures, publicationLink, publishFirstTime } from './helpers';
 
 /**
  * Sub-series fleet-scoping + per-fleet exclusion (#203 / #235): a sub-series
@@ -78,8 +78,8 @@ test('sub-series: fleet scoping + per-fleet race exclusion', async ({ page, sign
   // ── Publish: the block page carries only the scoped fleet ─────────────────
   await publishFirstTime(page);
   const tab = page.getByTestId('publishing-tab');
-  const link = tab.getByRole('link', { name: "The event's folder" });
-  await expect(link).toBeVisible();
+  await expect(tab.getByTestId('page-state-Cruisers')).toHaveText('Up to date');
+  const link = publicationLink(tab);
   const indexPath = new URL((await link.getAttribute('href')) ?? '').pathname;
 
   // Multi-fleet series, so the page leaf is the fleet name, not "standings".
