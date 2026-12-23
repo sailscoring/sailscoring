@@ -357,6 +357,28 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // Inventory: One-click publish — a race's finish sheet, the series header
+    // saying there are changes to publish. The app checks up to half a minute
+    // after it last did, hence the wait.
+    slug: 'publish-line',
+    group: 'Publishing',
+    async capture({ page, seriesId, shot }) {
+      const id = await seriesId();
+      if (LOCAL) await publishSeriesOnce(page, id);
+      const frame = async () => {
+        await openRace(page, id, 1);
+        await page
+          .getByTestId('publish-line')
+          .getByRole('status')
+          .filter({ hasText: 'Changes not published' })
+          .waitFor({ timeout: 45_000 });
+        await shot('publish-line.png');
+      };
+      if (LOCAL) await withOneFleetChanged(page, id, frame);
+      else await frame();
+    },
+  },
+  {
     // Inventory: The publication tree — the workspace's public index, found
     // via the in-app Published tab and captured signed-out, full page.
     slug: 'publication-tree',

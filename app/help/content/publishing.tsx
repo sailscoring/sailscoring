@@ -55,6 +55,21 @@ export default function Publishing() {
           Publishing is an explicit, point-in-time action — editing the series afterwards does not
           change the published page until you publish again.
         </p>
+        <HelpShot
+          src="/help/shots/publish-line.webp"
+          alt="A race’s finish sheet, with Changes not published beside the Publish… button in the series header."
+          caption="The series header says when there are changes to publish, here on a race’s finish sheet."
+        />
+        <p>
+          <strong className="text-foreground">Is there anything to publish?</strong> Once a series is
+          published, every other tab says so beside{' '}
+          <strong className="text-foreground">Publish…</strong>.{' '}
+          <strong className="text-foreground">Changes not published</strong> means that publishing would
+          change at least one page. <strong className="text-foreground">Up to date</strong>, after the time
+          you last published, means that it would change none. Sail Scoring checks a few seconds after you
+          stop entering results, or up to half a minute if it has just checked. Until it knows, it shows the
+          time alone.
+        </p>
         <p>
           <strong className="text-foreground">Is a page up to date?</strong> Each page on the
           tab says where it stands:{' '}
