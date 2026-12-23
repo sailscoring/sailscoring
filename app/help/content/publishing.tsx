@@ -48,8 +48,10 @@ export default function Publishing() {
           opens a short dialog from every other tab, so you can publish from the race you have just
           finished entering without leaving it. It ticks the pages that have changed and marks the
           others <strong className="text-foreground">Up to date</strong>: a page whose results haven’t moved
-          keeps its “provisional as of” time. Once they are published it shows the link, ready to
-          copy. <strong className="text-foreground">Add or change pages…</strong> goes to the Publishing tab.
+          keeps its “provisional as of” time. Once they are published it puts a check mark beside each page
+          that was, and shows the link, ready to copy. A page you unticked says{' '}
+          <strong className="text-foreground">Changes not published</strong> if it is still online with its
+          older results. <strong className="text-foreground">Add or change pages…</strong> goes to the Publishing tab.
           Publishing is an explicit, point-in-time action — editing the series afterwards does not
           change the published page until you publish again.
         </p>
