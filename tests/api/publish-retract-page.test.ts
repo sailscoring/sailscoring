@@ -155,8 +155,16 @@ describe.skipIf(skip)('publish handler — retracting one page', () => {
     const restored = (await getPublishedBySeries(seriesId))!;
     expect(restored.pages.map((p) => p.subPath).sort()).toEqual(['cruisers', 'whitesails']);
     expect(restored.contentHash).not.toBe(retracted.contentHash);
-    const cruisers = restored.pages.find((p) => p.subPath === 'cruisers')!;
-    expect(await readPublishedHtml(cruisers.blobUrl)).not.toBeNull();
+    // Every page is served, the sibling included: built again exactly as it
+    // was, it has the blob it had before, which must not be cleaned up.
+    for (const p of restored.pages) expect(await readPublishedHtml(p.blobUrl)).not.toBeNull();
+  });
+
+  test('a live page skipped by name keeps its file', async () => {
+    await publishSeries(ctx, seriesId, { skipPages: ['Whitesails'] });
+    const { pages } = (await getPublishedBySeries(seriesId))!;
+    expect(pages).toHaveLength(2);
+    for (const p of pages) expect(await readPublishedHtml(p.blobUrl)).not.toBeNull();
   });
 
   test('the freed sub-path unfreezes, so the page can move', async () => {

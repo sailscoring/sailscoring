@@ -249,9 +249,6 @@ interface PublicationPlan {
   build: FleetHtmlBuild;
   buildPages: (hrefs: { raceResultsHref?: string; scoringNotesHref?: string }) => Promise<FleetHtmlBuild | null>;
   scoringNotesLive: boolean;
-  skipPrizes: boolean;
-  skipDefault: boolean;
-  tickedHas: (name: string) => boolean;
   toBuild: FleetHtmlFile[];
   retracted: PublishedSeriesPage[];
   carried: PublishedSeriesPage[];
@@ -563,9 +560,6 @@ async function planPublication(
     build,
     buildPages,
     scoringNotesLive,
-    skipPrizes,
-    skipDefault,
-    tickedHas,
     toBuild,
     retracted,
     carried,
@@ -633,7 +627,7 @@ export async function publishSeries(
   const plan = await planPublication(workspace, target, input, opts);
   const {
     subPathFor, raceResults, dataSubPath, generatedAt, build, buildPages, scoringNotesLive,
-    skipPrizes, skipDefault, tickedHas, toBuild, retracted, carried, fleetRows, renderSchedule,
+    toBuild, retracted, carried, fleetRows, renderSchedule,
   } = plan;
   const allFiles = build.files;
   const exportJson = build.exportJson ?? null;
@@ -750,13 +744,9 @@ export async function publishSeries(
       return withFtp(toResult(workspace.workspaceSlug, existing), existing.pages);
     }
     // Superseded = the pages being rebuilt this round; a page that carries
-    // (unticked fleet, or the prizes page under `prizes: false`) keeps its blob.
-    supersededPages = existing.pages.filter(
-      (p) =>
-        tickedHas(p.fleetName) &&
-        !(skipPrizes && p.isPrizes) &&
-        !(skipDefault && p.isDefault),
-    );
+    // keeps its blob.
+    const carriedKeys = new Set(carried.map(pageKey));
+    supersededPages = existing.pages.filter((p) => !carriedKeys.has(pageKey(p)));
     const supersededUrls = new Set(supersededPages.map((p) => p.blobUrl));
     supersededPages.push(...retracted.filter((p) => !supersededUrls.has(p.blobUrl)));
   }
@@ -938,8 +928,11 @@ export async function publishSeries(
   // Now that the row resolves to the fresh blobs, drop the superseded ones.
   // Content-addressed keys differ by hash, so none of these are still in use.
   // Best-effort: a failed delete leaks a blob but never serves stale results.
-  await mapWithConcurrency(supersededPages, PUBLISH_BLOB_CONCURRENCY, (page) =>
-    deletePublishedHtml(page.blobUrl),
+  const inUse = new Set(pages.map((p) => p.blobUrl));
+  await mapWithConcurrency(
+    supersededPages.filter((page) => !inUse.has(page.blobUrl)),
+    PUBLISH_BLOB_CONCURRENCY,
+    (page) => deletePublishedHtml(page.blobUrl),
   );
   // Same for the previous data file — replaced by this publish's own, or
   // withdrawn entirely when the series stopped producing an export.
