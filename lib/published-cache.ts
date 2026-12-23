@@ -44,7 +44,7 @@ export const DIRECTORY_CACHE_TAG = 'p:directory';
  * to, so this is a no-op in local dev, CI and e2e — where the pages are
  * uncached anyway and therefore always fresh.
  *
- * Failure is logged, not thrown. The write it follows has already succeeded,
+ * Failure is logged, not thrown, and returned as `false`. The write it follows has already succeeded,
  * and failing it would be worse than the staleness, which `s-maxage` bounds
  * (a day for most pages; see `app/p/[[...slug]]/route.ts`). A purge past its
  * time limit counts as failed. The call can't be cancelled, so it may still
@@ -56,8 +56,8 @@ export const DIRECTORY_CACHE_TAG = 'p:directory';
  * don't call it directly — `refreshPublicSite` (`lib/public-site/refresh.ts`)
  * rebuilds and then purges.
  */
-export async function purgePublishedCache(workspaceId: string): Promise<void> {
-  await deleteTags([publishedCacheTag(workspaceId), DIRECTORY_CACHE_TAG]);
+export async function purgePublishedCache(workspaceId: string): Promise<boolean> {
+  return deleteTags([publishedCacheTag(workspaceId), DIRECTORY_CACHE_TAG]);
 }
 
 /** The tag covering one publication's published results API resources
@@ -77,15 +77,18 @@ export async function purgePublishedApiCache(publicationId: string): Promise<voi
 /** Drop the public directory alone — for a change to how a workspace is
  *  listed (its opt-out, its description) rather than to what it publishes.
  *  Same no-op-off-Vercel and log-don't-throw contract as above. */
-export async function purgeDirectoryCache(): Promise<void> {
-  await deleteTags([DIRECTORY_CACHE_TAG]);
+export async function purgeDirectoryCache(): Promise<boolean> {
+  return deleteTags([DIRECTORY_CACHE_TAG]);
 }
 
-async function deleteTags(tags: string[]): Promise<void> {
-  if (!process.env.VERCEL) return;
+/** Whether the tags are purged, or there is no CDN to purge them from. */
+async function deleteTags(tags: string[]): Promise<boolean> {
+  if (!process.env.VERCEL) return true;
   try {
     await withTimeLimit(PURGE_LIMIT_MS, 'purging the CDN', () => dangerouslyDeleteByTag(tags));
+    return true;
   } catch (err) {
     console.error('purgePublishedCache failed (non-fatal):', err);
+    return false;
   }
 }

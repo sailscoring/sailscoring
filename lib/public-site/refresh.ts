@@ -6,6 +6,7 @@ import { mapWithConcurrency } from '../concurrency';
 import { getDb } from '../db/client';
 import { UnavailableError } from '../time-limits';
 import { sql } from 'drizzle-orm';
+import { after } from 'next/server';
 import { purgeDirectoryCache, purgePublishedCache } from '../published-cache';
 import {
   getPublicWorkspace,
@@ -40,8 +41,10 @@ import { deleteKey, hashOf, putJson, readCurrent } from './store';
  * changed, writes it, and only then drops the CDN's copies, so the next
  * reader is served the new snapshot rather than re-caching the old one.
  *
- * A failure is logged, not thrown: the write it follows has succeeded, and
- * the daily rebuild repairs what a failed refresh left behind.
+ * A failure is logged, not thrown: the write it follows has succeeded. The
+ * refresh is tried once more after the response, and the daily rebuild repairs
+ * what that leaves behind. Only {@link refreshPublicSiteOrThrow}, for a caller
+ * whose whole request is the refresh, reports it.
  */
 
 /** How many times a rebuild goes round when writes keep landing under it. */
@@ -59,6 +62,8 @@ const HOLDER_POLL_MS = 100;
  *  fetched the previous nav. */
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
 const WRITE_CONCURRENCY = 16;
+/** A refresh that takes longer than this logs what took the time. */
+const SLOW_REFRESH_MS = 10_000;
 
 /**
  * Writes made while handling one API request, refreshed once when it is done.
@@ -118,25 +123,120 @@ export async function refreshPublicSite(workspaceId: string): Promise<void> {
   await refreshNow(workspaceId);
 }
 
-async function refreshNow(workspaceId: string): Promise<void> {
-  await rebuildQuietly(() => rebuildWorkspace(workspaceId), workspaceId);
-  await rebuildQuietly(() => rebuildInstance({ until: () => isMapped(workspaceId) }), 'instance');
-  await purgePublishedCache(workspaceId);
+/**
+ * {@link refreshPublicSite}, there and then, throwing if it fails: for a
+ * request that is nothing but the refresh, whose caller tries it again.
+ */
+export async function refreshPublicSiteOrThrow(workspaceId: string): Promise<void> {
+  try {
+    await refreshWorkspace(workspaceId);
+  } catch (err) {
+    throw new UnavailableError('the public site could not be brought up to date', { cause: err });
+  }
+}
+
+function refreshNow(workspaceId: string): Promise<void> {
+  return tryTwice(() => refreshWorkspace(workspaceId));
+}
+
+function refreshWorkspace(workspaceId: string): Promise<void> {
+  return inStages(workspaceId, {
+    rebuilds: [
+      ['workspace', () => rebuildWorkspace(workspaceId)],
+      ['instance', () => rebuildInstance({ until: () => isMapped(workspaceId) })],
+    ],
+    purge: () => purgePublishedCache(workspaceId),
+  });
+}
+
+/**
+ * Run a refresh, and if it fails, once more after the response, so that the
+ * writer waits out one failure at most. Its error is already logged.
+ */
+async function tryTwice(refresh: () => Promise<void>): Promise<void> {
+  try {
+    return await refresh();
+  } catch {
+    const again = () =>
+      refresh().catch(() => {
+        console.error('public site refresh failed twice; the daily rebuild will repair it');
+      });
+    try {
+      after(again);
+    } catch {
+      // No request to run after: a script, or a test calling a handler.
+      await again();
+    }
+  }
+}
+
+/**
+ * Run a refresh's stages in order. When one fails the rest are skipped, except
+ * the purge: what was written before the failure is only seen once the CDN's
+ * copies are gone. The first failure is logged with its stage, then thrown. A
+ * refresh that succeeds slowly is logged too.
+ */
+async function inStages(
+  what: string,
+  stages: { rebuilds: [name: string, run: () => Promise<unknown>][]; purge: () => Promise<boolean> },
+): Promise<void> {
+  const startedAt = Date.now();
+  const took: string[] = [];
+  let failed: { at: string; err: unknown } | null = null;
+  const run = async (name: string, stage: () => Promise<unknown>) => {
+    const stageAt = Date.now();
+    try {
+      await stage();
+    } catch (err) {
+      failed ??= { at: name, err };
+    }
+    took.push(`${name} ${((Date.now() - stageAt) / 1000).toFixed(1)}s`);
+  };
+  for (const [name, rebuild] of stages.rebuilds) {
+    if (!failed) await run(name, rebuild);
+  }
+  await run('purge', async () => {
+    // It has logged why itself.
+    if (!(await stages.purge())) throw new UnavailableError('the CDN was not purged');
+  });
+
+  // TypeScript doesn't see the assignment inside `run`.
+  const failure = failed as { at: string; err: unknown } | null;
+  if (failure) {
+    console.error(
+      `public site refresh for ${what} failed at the ${failure.at} stage (${took.join(', ')}):`,
+      failure.err,
+    );
+    throw failure.err;
+  }
+  if (Date.now() - startedAt > SLOW_REFRESH_MS) {
+    console.warn(`public site refresh for ${what} was slow (${took.join(', ')})`);
+  }
 }
 
 /** {@link refreshPublicSite}, for a write to a series: only a published
- *  series is on `/p`. */
+ *  series is on `/p`. The write has been made, so not finding out whether it
+ *  is published mustn't fail the request: it is taken to be. */
 export async function refreshPublicSiteForSeries(
   workspaceId: string,
   seriesId: string,
 ): Promise<void> {
-  if (await seriesHasPublication(seriesId)) await refreshPublicSite(workspaceId);
+  if (await orAssumeSo(seriesHasPublication(seriesId))) await refreshPublicSite(workspaceId);
 }
 
 /** {@link refreshPublicSite}, for a workspace-wide write: only a workspace
  *  that has published is on `/p`. */
 export async function refreshPublicSiteIfPublished(workspaceId: string): Promise<void> {
-  if (await workspaceHasPublished(workspaceId)) await refreshPublicSite(workspaceId);
+  if (await orAssumeSo(workspaceHasPublished(workspaceId))) await refreshPublicSite(workspaceId);
+}
+
+async function orAssumeSo(check: Promise<boolean>): Promise<boolean> {
+  try {
+    return await check;
+  } catch (err) {
+    console.error('could not tell whether anything is published, so refreshing:', err);
+    return true;
+  }
 }
 
 /** For a change to how a workspace is listed in the directory rather than
@@ -150,9 +250,13 @@ export async function refreshPublicDirectory(): Promise<void> {
   await refreshDirectoryNow();
 }
 
-async function refreshDirectoryNow(): Promise<void> {
-  await rebuildQuietly(() => rebuildInstance({ until: rebuiltFromNow() }), 'instance');
-  await purgeDirectoryCache();
+function refreshDirectoryNow(): Promise<void> {
+  return tryTwice(() =>
+    inStages('the directory', {
+      rebuilds: [['instance', () => rebuildInstance({ until: rebuiltFromNow() })]],
+      purge: purgeDirectoryCache,
+    }),
+  );
 }
 
 /**
@@ -398,7 +502,8 @@ async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void>
  * the digest misses, and so does a read that finds no snapshot to serve.
  *
  * With `until`, a refresh that finds the lock taken doesn't return until it
- * holds: for a write whose own result would look undone in the meantime.
+ * holds: for a write whose own result would look undone in the meantime. It
+ * throws if that takes too long.
  *
  * Either kind of wait tries for the lock again rather than queue for it: each
  * one queued would keep a database connection that the holder may need to
@@ -430,8 +535,9 @@ export async function rebuildInstance(
       }
       if (!opts.until || (await opts.until())) return wrote;
       if (Date.now() - startedAt > HOLDER_WAIT_MS) {
-        console.warn(`public site: a change is still not shown after ${HOLDER_WAIT_MS / 1000}s`);
-        return wrote;
+        throw new UnavailableError(
+          `another instance rebuild has not shown this change after ${HOLDER_WAIT_MS / 1000}s`,
+        );
       }
       await new Promise((resolve) => setTimeout(resolve, HOLDER_POLL_MS));
       continue;

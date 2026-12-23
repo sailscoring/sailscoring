@@ -149,3 +149,21 @@ describe.skipIf(!DATABASE_URL)('as-published push', () => {
     expect((await groupsNow()).sort()).toEqual([...slugs].sort());
   });
 });
+
+test('a refresh that fails with a 503 is sent again', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'as-published-refresh-'));
+  mkdirSync(join(dir, 'series'));
+  vi.useFakeTimers();
+  try {
+    const statuses = [503, 204];
+    const transport: FetchLike = async () => ({ status: statuses.shift()!, text: async () => '' });
+    const client = new SailscoringClient({ baseUrl: 'http://localhost', token: 't', fetch: transport });
+    const pushed = pushArchiveDir(client, dir, { convert: false, force: false });
+    await vi.runAllTimersAsync();
+    expect(await pushed).toBe(0);
+    expect(statuses).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

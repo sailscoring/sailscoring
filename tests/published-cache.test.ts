@@ -38,7 +38,7 @@ describe('purgePublishedCache', () => {
 
   it('does nothing off Vercel, where there is no CDN to purge', async () => {
     delete process.env.VERCEL;
-    await expect(purgePublishedCache('ws-1')).resolves.toBeUndefined();
+    await expect(purgePublishedCache('ws-1')).resolves.toBe(true);
     expect(deleteByTag).not.toHaveBeenCalled();
   });
 
@@ -59,7 +59,7 @@ describe('purgePublishedCache', () => {
     process.env.VERCEL = '1';
     deleteByTag.mockReturnValueOnce(new Promise(() => {}));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await purgePublishedCache('ws-1');
+    await expect(purgePublishedCache('ws-1')).resolves.toBe(false);
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });
@@ -68,7 +68,7 @@ describe('purgePublishedCache', () => {
     process.env.VERCEL = '1';
     deleteByTag.mockRejectedValueOnce(new Error('edge network down'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(purgePublishedCache('ws-1')).resolves.toBeUndefined();
+    await expect(purgePublishedCache('ws-1')).resolves.toBe(false);
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });

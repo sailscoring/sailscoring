@@ -49,6 +49,12 @@ a new slug, since all its pages are a 404 until it does; and a change to how a
 workspace is listed in the directory. Keys the nav stops naming are deleted
 a day later, so a reader holding the old nav can still follow it.
 
+Every query, Blob call and purge has a time limit (`lib/time-limits.ts`), so a
+refresh fails rather than hang. A failed refresh never fails the write it
+follows: it is logged with the stage it failed at, and tried once more after
+the response. The archive refresh call is the exception, as it has no write to
+protect: it answers 503, and the CLI tries it again.
+
 A missing snapshot, or one in an older format, is built on first read. A
 daily cron forces a full rebuild and purges whatever changed, so a writer
 that missed its refresh is stale for a day at most. For a change made
