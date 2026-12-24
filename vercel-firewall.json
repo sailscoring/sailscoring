@@ -122,6 +122,17 @@
       "action": { "mitigate": { "action": "bypass" } }
     },
     {
+      "name": "Bypass: public results pages",
+      "description": "Published results and the robots.txt that governs crawling them: read by search engines and AI assistants, and framed in clubs' own websites, where a challenge can't be relied on to pass.",
+      "active": true,
+      "conditionGroup": [
+        { "conditions": [{ "type": "path", "op": "eq", "value": "/p" }] },
+        { "conditions": [{ "type": "path", "op": "pre", "value": "/p/" }] },
+        { "conditions": [{ "type": "path", "op": "eq", "value": "/robots.txt" }] }
+      ],
+      "action": { "mitigate": { "action": "bypass" } }
+    },
+    {
       "name": "Rate limit: published results API",
       "description": "Off until usage shows abuse (ADR-015 §7): the WAF meters every request a rate-limit rule inspects, cached ones too. Generous when on: a clubhouse's phones share one address. Before the bypass, which ends evaluation. Publications only.",
       "active": false,

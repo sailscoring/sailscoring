@@ -607,6 +607,10 @@ a bypass rule. The current ones cover:
   session. If a challenge gets through anyway, `lib/api-client.ts` reports
   it as a security check and asks the scorer to reload, not as a rate limit
 - `/api/cron/*` and `/api/health`
+- the public results pages (`/p` and everything under it) and
+  `/robots.txt`: search engines and AI assistants read them, and clubs frame
+  them in their own websites. AI bots are let in here too, so it is
+  `robots.txt` that says what may be crawled
 - the published data files (`/p/**.sailscoring.json`) and indexes
   (`/p/**/index.json`)
 - the published results API (`/api/public/*`, ADR-015)
