@@ -123,12 +123,13 @@
     },
     {
       "name": "Bypass: public results pages",
-      "description": "Published results and the robots.txt that governs crawling them: read by search engines and AI assistants, and framed in clubs' own websites, where a challenge can't be relied on to pass.",
+      "description": "Published results, with the robots.txt that governs crawling them and the llms.txt guide to them: read by search engines and AI assistants, and framed in clubs' own websites, where a challenge can't be relied on to pass.",
       "active": true,
       "conditionGroup": [
         { "conditions": [{ "type": "path", "op": "eq", "value": "/p" }] },
         { "conditions": [{ "type": "path", "op": "pre", "value": "/p/" }] },
-        { "conditions": [{ "type": "path", "op": "eq", "value": "/robots.txt" }] }
+        { "conditions": [{ "type": "path", "op": "eq", "value": "/robots.txt" }] },
+        { "conditions": [{ "type": "path", "op": "eq", "value": "/llms.txt" }] }
       ],
       "action": { "mitigate": { "action": "bypass" } }
     },
