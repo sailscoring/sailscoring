@@ -40,7 +40,7 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
 
   function get(path: string) {
     return GET(new NextRequest(`http://localhost:3000${path}`), {
-      params: Promise.resolve({ slug: path.split('/').slice(2) }),
+      params: Promise.resolve({ slug: path.split('?')[0].split('/').slice(2) }),
     });
   }
 
@@ -138,6 +138,34 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
     expect((await get(`${base}/nothing-here`)).status).toBe(404);
     expect((await get(`${base}/frostbites/nothing-here`)).status).toBe(404);
     expect((await get(`/p/${uuid()}`)).status).toBe(404);
+  });
+
+  test('a page is served as its frame view, under an ETag of its own', async () => {
+    const path = `${base}/frostbites/standings`;
+    const page = await get(path);
+    const framed = await get(`${path}?embed=1`);
+    expect(framed.headers.get('etag')).not.toBe(page.headers.get('etag'));
+
+    const html = await framed.text();
+    expect(html).toContain('Niamh');
+    expect(html).not.toContain('class="breadcrumb"');
+    expect(await page.text()).toContain('class="breadcrumb"');
+    // Search engines are pointed at the page itself.
+    expect(html).toMatch(new RegExp(`<link rel="canonical" href="[^"?]*${path}">`));
+
+    const again = await GET(
+      new NextRequest(`http://localhost:3000${path}?embed=1`, {
+        headers: { 'if-none-match': framed.headers.get('etag')! },
+      }),
+      { params: Promise.resolve({ slug: path.split('/').slice(2) }) },
+    );
+    expect(again.status).toBe(304);
+  });
+
+  test('a moved page asked for as a frame view redirects to the frame view', async () => {
+    const moved = await get(`${base}/old-frostbites?embed=1`);
+    expect(moved.status).toBe(301);
+    expect(moved.headers.get('location')).toBe(`${base}/frostbites?embed=1`);
   });
 
   test('a snapshot that does not exist yet is built on first read', async () => {

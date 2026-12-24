@@ -38,8 +38,15 @@ import {
   renderTreeNav,
   slugFolders,
   type SeasonNavTree,
+  type TreeNavPosition,
   type TreePage,
 } from '@/lib/published-tree';
+import {
+  FRAME_PARAM,
+  FRAME_VIEW_REVISION,
+  isFrameView,
+  renderFrameView,
+} from '@/lib/published-frame';
 import { assemblePublishedSeasonTree } from '@/lib/published-season-tree';
 import { buildPublicIndex, PUBLIC_INDEX_VERSION } from '@/lib/published-index-json';
 import {
@@ -117,9 +124,11 @@ const CDN_CACHE_CONTROL = 'public, s-maxage=86400';
  *  it in, a sponsorship that starts or lapses would never reach a browser
  *  holding a revalidatable copy of a publication that hasn't otherwise
  *  changed, and "always current" is the whole point of that surface. The
- *  structured-data revision is folded in for the same reason. */
-function pageEtag(contentEtag: string): string {
-  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+d${STRUCTURED_DATA_REVISION}"`;
+ *  structured-data revision is folded in for the same reason, and the frame
+ *  view, which is another page at the same path, has a tag of its own. */
+function pageEtag(req: NextRequest, contentEtag: string): string {
+  const frame = isFrameView(req.nextUrl.searchParams) ? `+f${FRAME_VIEW_REVISION}` : '';
+  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+d${STRUCTURED_DATA_REVISION}${frame}"`;
 }
 
 /** 304 when the caller's `If-None-Match` already has this version, else null.
@@ -127,7 +136,7 @@ function pageEtag(contentEtag: string): string {
  *  Takes the *content* ETag and compares what `htmlResponse` would serve, so
  *  the two can never drift apart. */
 function notModified(req: NextRequest, contentEtag: string): Response | null {
-  const etag = pageEtag(contentEtag);
+  const etag = pageEtag(req, contentEtag);
   if (req.headers.get('if-none-match') !== etag) return null;
   return new Response(null, {
     status: 304,
@@ -144,6 +153,10 @@ function notModified(req: NextRequest, contentEtag: string): Response | null {
  * download and FTP copies of it, which live elsewhere, carry none. The page's
  * structured data is completed here for the same reason; `workspace` is the
  * publisher a results page is credited to.
+ *
+ * With `?embed=1` the page is served as its frame view, for a club's own
+ * website to show (`lib/published-frame.ts`). The CDN keys its copies by the
+ * query too, and the purge is by tag, so it drops both.
  */
 function htmlResponse(
   req: NextRequest,
@@ -153,20 +166,43 @@ function htmlResponse(
   cdnCacheControl: string = CDN_CACHE_CONTROL,
   workspace?: { slug: string; name: string },
 ): Response {
-  const canonical = `<link rel="canonical" href="${escapeHtml(
-    publicOrigin(req) + req.nextUrl.pathname,
-  )}">\n`;
+  const pageUrl = publicOrigin(req) + req.nextUrl.pathname;
+  const canonical = `<link rel="canonical" href="${escapeHtml(pageUrl)}">\n`;
   const served = { origin: publicOrigin(req), pathname: req.nextUrl.pathname, workspace };
-  const page = injectBeforeHeadEnd(completeJsonLd(html, served), canonical);
-  return new Response(injectBeforeBodyEnd(page, renderSponsorFooterHtml()), {
+  const page = injectBeforeBodyEnd(
+    injectBeforeHeadEnd(completeJsonLd(html, served), canonical),
+    renderSponsorFooterHtml(),
+  );
+  const frameView = isFrameView(req.nextUrl.searchParams);
+  return new Response(frameView ? renderFrameView(page, pageUrl) : page, {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': CACHE_CONTROL,
       'Vercel-CDN-Cache-Control': cdnCacheControl,
       'Vercel-Cache-Tag': cacheTag,
-      etag: pageEtag(contentEtag),
+      etag: pageEtag(req, contentEtag),
     },
+  });
+}
+
+/** The navigation cascade, which a frame view goes without: the page it is
+ *  shown in has navigation of its own. */
+function treeNav(
+  req: NextRequest,
+  position: TreeNavPosition,
+  variant: 'float' | 'block',
+): string {
+  return isFrameView(req.nextUrl.searchParams) ? '' : renderTreeNav(position, variant);
+}
+
+/** A permanent redirect to another `/p` page. One asked for as a frame view
+ *  is sent on to the frame view, so a club's framed page can move. */
+function movedTo(req: NextRequest, path: string): Response {
+  const query = isFrameView(req.nextUrl.searchParams) ? `?${FRAME_PARAM}=1` : '';
+  return new Response(null, {
+    status: 301,
+    headers: { location: `${path}${query}`, 'cache-control': 'public, max-age=3600' },
   });
 }
 
@@ -245,6 +281,9 @@ function publicOrigin(req: NextRequest): string {
  *   /p/sitemap.xml              → sitemap index: each listed workspace's sitemap (#794)
  *   /p/{ws}/sitemap.xml         → every page of the workspace open to search
  *
+ * Any of the HTML pages takes `?embed=1`, the frame view of it for a club's
+ * own website (`lib/published-frame.ts`).
+ *
  * Everything here is read from the public site snapshot (`lib/public-site`),
  * never from Postgres (#792): a workspace's nav object and the content
  * objects it names, plus the stored page for a results page. The listings and
@@ -266,15 +305,7 @@ export async function GET(
   if (res.status === 404 && segments.length >= 2) {
     const read = await readWorkspaceNav(segments[0]);
     const to = read?.nav.redirects[segments.slice(1).join('/')];
-    if (to) {
-      return new Response(null, {
-        status: 301,
-        headers: {
-          location: `/p/${segments[0]}/${to}`,
-          'cache-control': 'public, max-age=3600',
-        },
-      });
-    }
+    if (to) return movedTo(req, `/p/${segments[0]}/${to}`);
   }
   return res;
 }
@@ -424,15 +455,7 @@ async function categoryPage(
   const resolved = resolveCategorySegment(nav.categories, segment);
   if (!resolved || !nav.listing) return NOT_FOUND;
   const { category } = resolved;
-  if (resolved.former) {
-    return new Response(null, {
-      status: 301,
-      headers: {
-        location: categoryPagePath(workspaceSlug, category.slug),
-        'cache-control': 'public, max-age=3600',
-      },
-    });
-  }
+  if (resolved.former) return movedTo(req, categoryPagePath(workspaceSlug, category.slug));
 
   const etag = await siteEtag(read, `category:${category.id}`);
   const cached = notModified(req, etag);
@@ -797,7 +820,8 @@ async function seriesIndex(
   const title =
     seasonForSlug?.label ??
     (groups.length === 1 ? groups[0].seriesName : humanizeSlug(seriesSlug));
-  const cascade = renderTreeNav(
+  const cascade = treeNav(
+    req,
     {
       workspaceSlug,
       seasonTree,
@@ -890,7 +914,8 @@ async function fleetPage(
   });
   // The cascade is injected at serve time so the stored blob stays exactly
   // the published artifact (parity with the download and FTP outputs).
-  const cascade = renderTreeNav(
+  const cascade = treeNav(
+    req,
     {
       workspaceSlug,
       seasonTree,
@@ -927,7 +952,8 @@ async function seasonIndex(
   const cached = notModified(req, etag);
   if (cached) return cached;
 
-  const cascade = renderTreeNav(
+  const cascade = treeNav(
+    req,
     {
       workspaceSlug,
       seasonTree,
@@ -1015,7 +1041,8 @@ async function folderIndex(
     (group.length === 1
       ? (group[0].seriesName ?? humanizeSlug(seriesSlug))
       : humanizeSlug(seriesSlug));
-  const cascade = renderTreeNav(
+  const cascade = treeNav(
+    req,
     {
       workspaceSlug,
       seasonTree,

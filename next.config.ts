@@ -47,6 +47,28 @@ const nextConfig: NextConfig = {
     '/api/auth/[...all]': ['./lib/sample-series/*.sailscoring'],
     '/api/v1/series/[id]/publish': ['./public/course-cards/**/map/*.png'],
   },
+  // Any website may show published results in a frame: they are public, and
+  // docs/embedding-results.md tells clubs how. Nothing else may be framed, so
+  // that no other site can lay the signed-in app under a page of its own and
+  // borrow the scorer's clicks. X-Frame-Options says the same to browsers too
+  // old for frame-ancestors; it has no value meaning "any site", so /p goes
+  // without. The two patterns have to be complements: headers from every
+  // matching entry are sent, and one entry can't take back another's.
+  async headers() {
+    return [
+      {
+        source: '/p/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: 'frame-ancestors *' }],
+      },
+      {
+        source: '/((?!p/|p$).*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return {
       beforeFiles: [],
