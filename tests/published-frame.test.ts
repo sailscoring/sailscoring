@@ -1,23 +1,39 @@
 import { describe, expect, it } from 'vitest';
 
-import { isFrameView, renderFrameView } from '@/lib/published-frame';
+import { frameEtag, frameQuery, frameViewOf, renderFrameView } from '@/lib/published-frame';
 import { renderPublicHero, renderPublicShell } from '@/lib/published-shell';
 import { renderSponsorFooterHtml } from '@/lib/sponsors';
 import { injectBeforeBodyEnd } from '@/lib/published-tree';
 
 const PAGE = 'https://app.example/p/hyc/2026/autumn-league/class-1';
+const PLAIN = { hostOpensLinks: false };
 
 function frame(body: string): string {
-  return renderFrameView(`<html><head><title>t</title></head><body>${body}</body></html>`, PAGE);
+  return renderFrameView(`<html><head><title>t</title></head><body>${body}</body></html>`, PAGE, PLAIN);
 }
 
 describe('asking for the frame view', () => {
   it('takes embed=1 and nothing else', () => {
-    const asks = (query: string) => isFrameView(new URLSearchParams(query));
+    const asks = (query: string) => frameViewOf(new URLSearchParams(query)) !== null;
     expect(asks('embed=1')).toBe(true);
     expect(asks('utm_source=x&embed=1')).toBe(true);
-    for (const query of ['', 'embed', 'embed=', 'embed=0', 'embed=true']) {
+    for (const query of ['', 'embed', 'embed=', 'embed=0', 'embed=true', 'links=host']) {
       expect(asks(query), query).toBe(false);
+    }
+  });
+
+  it('leaves links to the page unless the host asks to open them', () => {
+    const view = (query: string) => frameViewOf(new URLSearchParams(query));
+    expect(view('embed=1')).toEqual({ hostOpensLinks: false });
+    expect(view('embed=1&links=frame')).toEqual({ hostOpensLinks: false });
+    expect(view('links=host&embed=1')).toEqual({ hostOpensLinks: true });
+  });
+
+  it('tells the page and its two frame views apart, and asks for each again', () => {
+    const views = [null, { hostOpensLinks: false }, { hostOpensLinks: true }];
+    expect(new Set(views.map(frameEtag)).size).toBe(3);
+    for (const view of views) {
+      expect(frameViewOf(new URLSearchParams(frameQuery(view)))).toEqual(view);
     }
   });
 });
@@ -68,7 +84,7 @@ describe('a whole page as a frame view', () => {
     ),
     renderSponsorFooterHtml(),
   );
-  const html = renderFrameView(page, PAGE);
+  const html = renderFrameView(page, PAGE, PLAIN);
 
   it('drops the line that leads back up the tree', () => {
     expect(html).not.toContain('class="back"');

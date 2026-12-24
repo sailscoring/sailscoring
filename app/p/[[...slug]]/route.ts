@@ -43,9 +43,9 @@ import {
   type TreePage,
 } from '@/lib/published-tree';
 import {
-  FRAME_PARAM,
-  FRAME_VIEW_REVISION,
-  isFrameView,
+  frameEtag,
+  frameQuery,
+  frameViewOf,
   renderFrameView,
 } from '@/lib/published-frame';
 import { assemblePublishedSeasonTree } from '@/lib/published-season-tree';
@@ -128,7 +128,7 @@ const CDN_CACHE_CONTROL = 'public, s-maxage=86400';
  *  structured-data revision is folded in for the same reason, and the frame
  *  view, which is another page at the same path, has a tag of its own. */
 function pageEtag(req: NextRequest, contentEtag: string): string {
-  const frame = isFrameView(req.nextUrl.searchParams) ? `+f${FRAME_VIEW_REVISION}` : '';
+  const frame = frameEtag(frameViewOf(req.nextUrl.searchParams));
   return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+d${STRUCTURED_DATA_REVISION}${frame}"`;
 }
 
@@ -174,8 +174,8 @@ function htmlResponse(
     injectBeforeHeadEnd(completeJsonLd(html, served), canonical),
     renderSponsorFooterHtml(),
   );
-  const frameView = isFrameView(req.nextUrl.searchParams);
-  return new Response(frameView ? renderFrameView(page, pageUrl) : page, {
+  const frameView = frameViewOf(req.nextUrl.searchParams);
+  return new Response(frameView ? renderFrameView(page, pageUrl, frameView) : page, {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',
@@ -194,13 +194,13 @@ function treeNav(
   position: TreeNavPosition,
   variant: 'float' | 'block',
 ): string {
-  return isFrameView(req.nextUrl.searchParams) ? '' : renderTreeNav(position, variant);
+  return frameViewOf(req.nextUrl.searchParams) ? '' : renderTreeNav(position, variant);
 }
 
 /** A permanent redirect to another `/p` page. One asked for as a frame view
  *  is sent on to the frame view, so a club's framed page can move. */
 function movedTo(req: NextRequest, path: string): Response {
-  const query = isFrameView(req.nextUrl.searchParams) ? `?${FRAME_PARAM}=1` : '';
+  const query = frameQuery(frameViewOf(req.nextUrl.searchParams));
   return new Response(null, {
     status: 301,
     headers: { location: `${path}${query}`, 'cache-control': 'public, max-age=3600' },

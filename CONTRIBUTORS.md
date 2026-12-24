@@ -32,6 +32,7 @@ their club runs and scores its racing, and helped shape what it does:
 - **Tom McGrath** — Royal Cork Yacht Club
 - **Colin McMullen** — Mayo Sailing Club
 - **Dave Mullally** — Killaloe Sailing Club
+- **Adam Murphy** — Loco Digital
 - **Neil Murphy** — Howth Yacht Club
 - **John Sheehy** — Royal St George Yacht Club, Melges 15
 - **Pat Tanner** — Royal Cork Yacht Club, ORC Ireland

@@ -17,20 +17,24 @@ import {
  * Published results framed in a club's own website.
  *
  * The club's page is on another origin (127.0.0.1, where the app is on
- * localhost), and its HTML is the snippet in docs/embedding-results.md with
- * the address swapped: what we tell website builders to paste is what is
+ * localhost), and its HTML is one of the examples in docs/embedding-results.md
+ * with the address swapped: what we tell website builders to paste is what is
  * tested.
  */
 
 const HEADER_HEIGHT = 300;
 
-function clubPage(appOrigin: string, src: string): string {
+/** The guide's examples, in order: the snippet, and the page with an address
+ *  for each result. */
+function guideExamples(): string[] {
   const doc = readFileSync(join(__dirname, '..', 'docs', 'embedding-results.md'), 'utf8');
-  const snippet = /```html\n([\s\S]*?)```/.exec(doc)?.[1];
-  if (!snippet) throw new Error('No snippet in docs/embedding-results.md');
-  const body = snippet
-    .replace(/src="[^"]*"/, `src="${src}"`)
-    .replaceAll('https://app.sailscoring.ie', appOrigin);
+  const examples = [...doc.matchAll(/```html\n([\s\S]*?)```/g)].map((m) => m[1]);
+  if (examples.length !== 2) throw new Error('Expected two examples in docs/embedding-results.md');
+  return examples;
+}
+
+function clubPage(appOrigin: string, example: string): string {
+  const body = example.replaceAll('https://app.sailscoring.ie', appOrigin);
   return `<!doctype html><html lang="en"><head><title>Club</title><link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0">
 <header style="height:${HEADER_HEIGHT}px">Our club</header>
@@ -38,12 +42,19 @@ ${body}
 <footer id="club-footer" style="height:900px">Club footer</footer></body></html>`;
 }
 
-/** The club's website, showing whichever address `?show=` names. */
+/** The club's website: at `/`, the snippet showing whichever address `?show=`
+ *  names; at `/results/{workspace}`, the page with an address for each of that
+ *  workspace's results. */
 async function serveClub(appOrigin: string): Promise<{ server: Server; origin: string }> {
   const server = createServer((req, res) => {
-    const show = new URL(req.url ?? '/', 'http://club').searchParams.get('show') ?? '';
+    const url = new URL(req.url ?? '/', 'http://club');
+    const [snippet, resultsPage] = guideExamples();
+    const workspace = /^\/results\/([^/]+)$/.exec(url.pathname)?.[1];
+    const example = workspace
+      ? resultsPage.replace('/p/hyc', `/p/${workspace}`)
+      : snippet.replace(/src="[^"]*"/, `src="${url.searchParams.get('show') ?? ''}"`);
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    res.end(clubPage(appOrigin, show));
+    res.end(clubPage(appOrigin, example));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
@@ -143,6 +154,43 @@ test.describe('published results in a club website', () => {
     await listing.getByRole('link', { name: 'Standings' }).click();
     await expect(page).toHaveURL(url);
     await expect(page.locator('.breadcrumb')).toBeVisible();
+  });
+
+  test('a site can keep the links between results to itself', async ({ page, context }) => {
+    const url = new URL(await publishLeague(page));
+    const [, , workspace, ...rest] = url.pathname.split('/');
+    const path = rest.join('/');
+    const event = rest.slice(0, -1).join('/');
+    const site = `${club.origin}/results/${workspace}`;
+    const results = page.frameLocator('iframe.sailscoring');
+
+    // From the event to its standings, without leaving the club's site.
+    await page.goto(`${site}?p=${event}`);
+    const link = results.getByRole('link', { name: 'Standings' });
+    await expect(link).toBeVisible();
+
+    // A click for a new tab gets the page itself.
+    const opened = context.waitForEvent('page');
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    const tab = await opened;
+    await expect(tab).toHaveURL(url.href);
+    await tab.close();
+    expect(page.url()).toBe(`${site}?p=${event}`);
+
+    await link.click();
+    await expect(page).toHaveURL(`${site}?p=${path}`);
+    await expect(results.getByRole('heading', { name: 'Framed League' })).toBeVisible();
+
+    // The address can be shared down to the race, and the page opens there.
+    const anchor = (await results.locator('a.racelink').last().getAttribute('href'))!;
+    await page.goto('about:blank');
+    await page.goto(`${site}?p=${path}${anchor}`);
+    const target = results.locator(`[id="${anchor.slice(1)}"]`);
+    await expect.poll(async () => Math.abs((await target.boundingBox())?.y ?? 1000)).toBeLessThanOrEqual(2);
+
+    // The rest of Sail Scoring still takes over the window.
+    await results.getByRole('link', { name: 'Open in Sail Scoring' }).click();
+    await expect(page).toHaveURL(/\/(?:open|series\/spectator-)/);
   });
 
   test('the rating calculations can be shown where the frame has no storage', async ({ page }) => {

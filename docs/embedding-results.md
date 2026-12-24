@@ -34,7 +34,8 @@ category, or the whole workspace. The frame view
 - **keeps** the event title and logos, the results, the link to the data
   behind them, and the footer;
 - **opens links outside the frame**: another Sail Scoring page replaces your
-  page, and any other website opens in a new tab;
+  page, and any other website opens in a new tab. Your page can [open links to
+  the club's other results itself](#staying-on-your-site) instead;
 - **tells your page how tall it is**, so that the frame can be made to fit.
 
 If a published page moves, its old address redirects to the new one, and the
@@ -85,7 +86,9 @@ Every message is an object with a `sailscoring` property:
 | Field | Meaning |
 |---|---|
 | `height` | The height of the page in CSS pixels. Sent when it loads and whenever it changes: a section is opened, or a phone is turned round. |
-| `scrollTo` | Sent when the reader follows a link within the page, such as a race column to that race's results: how far down the frame to scroll, in CSS pixels. Browsers don't let the framed page scroll yours, so without this those links do nothing. |
+| `scrollTo` | Sent when the reader follows a link within the page, such as a race column to that race's results, and when the frame is loaded at a place within the page (`…?embed=1#…`): how far down the frame to scroll, in CSS pixels. Browsers don't let the framed page scroll yours, so without this those links do nothing. |
+
+| `open` | Only with [`links=host`](#staying-on-your-site): the reader clicked a link to another page of the club's results. |
 
 More fields may be added, so ignore the ones you don't know.
 
@@ -128,10 +131,74 @@ the choice of result lives only in the page, everyone who is sent a link
 lands on the list instead.
 
 Build the frame's `src` from a page listed in the index, or check that the
-value holds only letters, digits, `-` and `/` before adding it to
-`https://app.sailscoring.ie/p/{workspace}/`. Never use an address from the
+value holds only letters, digits, `-`, `_` and `/` before adding it to
+`https://app.sailscoring.ie/p/{workspace}/`, as the example below does. Never use an address from the
 query as the `src` itself: someone could then use a link to your site to show
 any page they like.
+
+### Staying on your site
+
+With an address for each result, your page can also open the links between
+them, so that a reader who clicks from an event to a class stays on your
+site. Add `&links=host` to the frame's address:
+
+```
+https://app.sailscoring.ie/p/{workspace}/2026/autumn-league?embed=1&links=host
+```
+
+A click on a link to another page of the same workspace then does nothing in
+the frame. Your page is sent a message, with an `open` field, and does the
+rest:
+
+| Field | Meaning |
+|---|---|
+| `open.path` | The page's path within the workspace, such as `2026/autumn-league/class-1`. Empty for the workspace's own page. |
+| `open.hash` | The place within that page, such as `#class-1-r3`, or empty. |
+| `open.url` | The page's address on Sail Scoring, as the index gives it. |
+
+Other links leave the frame as before: the data behind the results, "Open in
+Sail Scoring", and other websites. So does a click that asks for a new tab.
+
+**Add `links=host` only to a page that handles `open`**, or those links do
+nothing.
+
+This is a whole page that does it, showing the result its address names and
+the club's list of results when it names none. It takes the place of the
+snippet above:
+
+```html
+<iframe
+  class="sailscoring"
+  title="Howth Yacht Club results"
+  style="display: block; width: 100%; border: 0"
+></iframe>
+<script>
+  var results = 'https://app.sailscoring.ie/p/hyc';
+  var frame = document.querySelector('iframe.sailscoring');
+
+  window.addEventListener('message', function (event) {
+    if (event.origin !== 'https://app.sailscoring.ie') return;
+    if (event.source !== frame.contentWindow) return;
+    var message = event.data && event.data.sailscoring;
+    if (!message) return;
+    if (message.height) frame.style.height = message.height + 'px';
+    if (message.scrollTo !== undefined) {
+      var top = frame.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: top + message.scrollTo });
+    }
+    if (message.open) {
+      location.href = '?p=' + message.open.path + message.open.hash;
+    }
+  });
+
+  var page = new URLSearchParams(location.search).get('p') || '';
+  if (!/^[A-Za-z0-9_\/-]*$/.test(page)) page = '';
+  frame.src = results + (page && '/' + page) + '?embed=1&links=host' + location.hash;
+</script>
+```
+
+Here the frame has no `src` until the script has run and is listening, so
+the script can come after it.
 
 ## What not to do
 
@@ -161,5 +228,5 @@ any page they like.
 
 ## What stays the same
 
-The `embed=1` parameter and the messages change only by adding to them. The
+The `embed=1` and `links=host` parameters and the messages change only by adding to them. The
 look of the pages, and their HTML, may change at any time.

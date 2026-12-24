@@ -8,22 +8,48 @@
  * tall the page is, which the host has no other way to know: a page can't look
  * inside a frame from another origin.
  *
+ * A host page that has an address of its own for each result can ask to open
+ * them itself (`&links=host`): then a link to another page of the workspace
+ * is a message to the host instead.
+ *
  * `docs/embedding-results.md` is the guide for website builders. The query
- * parameter and the shape of the messages are promised there, so change them
+ * parameters and the shape of the messages are promised there, so change them
  * only by adding.
  */
 
 import { injectBeforeBodyEnd, injectBeforeHeadEnd } from './published-tree';
 
-/** The query parameter that asks for the frame view, and its only value. */
-export const FRAME_PARAM = 'embed';
+/** The query that asks for each kind of frame view, as a redirect passes it on. */
+const FRAME_QUERY = '?embed=1';
+const HOST_LINKS_QUERY = '?embed=1&links=host';
 
 /** Part of a frame view's ETag: bump it when what is done to the page below
  *  changes, so a browser holding an earlier copy is sent the new one. */
-export const FRAME_VIEW_REVISION = 1;
+const FRAME_VIEW_REVISION = 2;
 
-export function isFrameView(params: URLSearchParams): boolean {
-  return params.get(FRAME_PARAM) === '1';
+/** A frame view as asked for: who opens a link to another page of the
+ *  workspace, the page itself or the host page it is shown in. */
+export interface FrameView {
+  hostOpensLinks: boolean;
+}
+
+/** The frame view a request asks for, or null when it asks for the page. */
+export function frameViewOf(params: URLSearchParams): FrameView | null {
+  if (params.get('embed') !== '1') return null;
+  return { hostOpensLinks: params.get('links') === 'host' };
+}
+
+/** The query string that asks for this view again, empty for none. */
+export function frameQuery(view: FrameView | null): string {
+  if (!view) return '';
+  return view.hostOpensLinks ? HOST_LINKS_QUERY : FRAME_QUERY;
+}
+
+/** What the view adds to a page's ETag: each is a page of its own at the same
+ *  path. */
+export function frameEtag(view: FrameView | null): string {
+  if (!view) return '';
+  return `+f${FRAME_VIEW_REVISION}${view.hostOpensLinks ? 'h' : ''}`;
 }
 
 /**
@@ -37,7 +63,8 @@ const STORAGE_SCRIPT = `<script>try{window.localStorage}catch(e){Object.definePr
 
 /**
  * Tells the host page the height of this one, on load and whenever it
- * changes, and where to scroll to when a link within the page is followed.
+ * changes, and where to scroll to when a link within the page is followed or
+ * the page is opened at a place within it.
  *
  * The height is the root element's own box, never `scrollHeight`: that is at
  * least as tall as the frame, so a page that got shorter would never say so. A
@@ -61,12 +88,36 @@ function sendTarget(){
   send({height:height(),scrollTo:el?Math.max(0,Math.round(el.getBoundingClientRect().top+window.scrollY)):0});
 }
 sendHeight();
-window.addEventListener('load',sendHeight);
+window.addEventListener('load',function(){if(location.hash)sendTarget();else sendHeight();});
 if(window.ResizeObserver)new ResizeObserver(sendHeight).observe(root);
 window.addEventListener('hashchange',sendTarget);
 document.addEventListener('click',function(e){
   var a=e.target.closest&&e.target.closest('a[href^="#"]');
   if(a&&a.getAttribute('href')===location.hash)sendTarget();
+});
+})();</script>
+`;
+
+/**
+ * Hands a click on a link to another page of the workspace to the host page.
+ *
+ * Only a plain click: one that asks for a new tab or window is the reader's
+ * own choice of where to go, and gets the page itself. The link is read when
+ * it is clicked, as the workspace index sets one of its links as the reader
+ * filters. A path with a dot in it is a file (the data file, an index.json),
+ * not a page the host could show.
+ */
+const HOST_LINKS_SCRIPT = `<script>(function(){
+if(window.parent===window)return;
+var root=location.pathname.split('/').slice(0,3).join('/');
+document.addEventListener('click',function(e){
+  if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  var a=e.target.closest&&e.target.closest('a[href]');
+  if(!a||a.getAttribute('href').charAt(0)==='#'||a.origin!==location.origin)return;
+  var path=a.pathname;
+  if((path!==root&&path.indexOf(root+'/')!==0)||path.indexOf('.')!==-1)return;
+  e.preventDefault();
+  window.parent.postMessage({sailscoring:{open:{path:path.slice(root.length+1),hash:a.hash,url:a.origin+path}}},'*');
 });
 })();</script>
 `;
@@ -83,13 +134,17 @@ const LINK = /<(script|style)\b[\s\S]*?<\/\1>|<a\b[^>]*>/gi;
  * The frame view of a finished page. `pageUrl` is the page's own public
  * address, which its links are read against: a link within the page stays as
  * it is, one to anywhere else on this site opens in place of the host page,
- * and one to another site opens a new tab.
+ * and one to another site opens a new tab. Where the host opens the links, a
+ * script takes the click before the first of those happens.
  */
-export function renderFrameView(html: string, pageUrl: string): string {
+export function renderFrameView(html: string, pageUrl: string, view: FrameView): string {
   const page = html
     .replace(BACK_LINE, '')
     .replace(LINK, (tag, block?: string) => (block ? tag : leaveFrame(tag, pageUrl)));
-  return injectBeforeBodyEnd(injectBeforeHeadEnd(page, STORAGE_SCRIPT), REPORT_SCRIPT);
+  return injectBeforeBodyEnd(
+    injectBeforeHeadEnd(page, STORAGE_SCRIPT),
+    REPORT_SCRIPT + (view.hostOpensLinks ? HOST_LINKS_SCRIPT : ''),
+  );
 }
 
 function leaveFrame(tag: string, pageUrl: string): string {
