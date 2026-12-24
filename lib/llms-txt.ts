@@ -31,6 +31,10 @@ Published results are arranged by workspace (a club, class association or event)
 - [Data file format](${DOCS}/public-export-format.md): a publication's \`data\` URL is its full series data: competitors, races, finishes and scoring settings, as the pages were built from. Versioned but not a stable API; use the published results API for results as published.
 - Results pages: HTML, one page per fleet, with standings, per-race scores and discards. Each page says whether its results are provisional or final.
 
+## Showing results on another website
+
+- [Guide for website builders](${DOCS}/embedding-results.md): any results page or listing can be linked to, or shown in a frame at its address with \`?embed=1\`, which leaves out the site's menus. The guide has the script that makes the frame fit its content.
+
 ## Notes
 
 - Results are the record published by the club, class or event. When quoting them, name the club or event and link to the results page.

@@ -32,6 +32,19 @@ What the system needs to do, and for whom.
   — mixed scratch/PY dinghy scoring; drove the ADR-007 finish sheet
   model.
 
+## For website and app builders
+
+What someone outside the project needs to use published results.
+
+- [`embedding-results.md`](embedding-results.md) — showing results on a
+  club's website: linking, or a frame that fits its content.
+- [`public-index-format.md`](public-index-format.md) — the `index.json`
+  listing what a workspace has published.
+- [`public-api.md`](public-api.md) — the public API: published results,
+  and acting in a workspace.
+- [`public-export-format.md`](public-export-format.md) — the
+  `.sailscoring.json` data file behind a publication.
+
 ## Design (`design/`)
 
 How it works, and why.

@@ -837,7 +837,7 @@ print-only QR code above would live.
 Suggested by a class sailor as an adoption lever: a class association is far more likely
 to send its members to Sail Scoring if the published results *feel like the class's own
 page* and slot into the class website rather than reading as a generic third-party site.
-Two related affordances:
+Two related affordances, the second of them built:
 
 - **Colour-match the public index to the class.** Let a workspace (or a class-scoped
   grouping of series) set a small, constrained palette — header/accent colours keyed to
@@ -848,16 +848,14 @@ Two related affordances:
   The logo library already supplies the marks; this adds the colour layer. ADR-011's
   publication tree gives the "class-scoped grouping" a candidate home — a folder — so
   the palette would most naturally attach to a tree node and cascade to the pages under it.
-- **Embed/link the index from the class's own site.** A way for the class to surface its
-  live Sail Scoring results inside its own web page — at minimum a clean canonical URL
-  and link affordance, ideally an embeddable widget (an `<iframe>`-able results index, or
-  a small script/oEmbed) that renders the current standings in-page. The published pages
-  are static, so an embeddable read-only view is cheap; the work is a chrome-less render
-  mode and the cross-origin/sizing story.
+- **Embed/link the index from the class's own site.** Built: any published page has a
+  frame view for a host website, described in
+  [`embedding-results.md`](../embedding-results.md). It keeps Sail Scoring's own colours,
+  so what is left is the palette above. oEmbed, so that a site that supports it can embed
+  a pasted link, is possible later.
 
 Open questions: how branding here relates to the workspace-level and per-event branding
-layers (this is plausibly the *class* tier of the same override stack); and whether
-embedding is a true widget or just a well-documented link + canonical URL to start. The
+layers (this is plausibly the *class* tier of the same override stack). The
 adoption argument is the point: the class's members discover the tool through the class's
 own site, in the class's own colours.
 

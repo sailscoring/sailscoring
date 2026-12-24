@@ -58,6 +58,8 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, access, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 
 import { chromium, type BrowserContext, type Locator, type Page } from '@playwright/test';
@@ -1617,6 +1619,46 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // Inventory: Results on a club's website — a class's results in the frame
+    // view, inside a made-up club's page. The frame is fitted by the snippet
+    // in docs/embedding-results.md, as a real club's would be.
+    slug: 'embed-results',
+    group: 'For the technical',
+    async capture({ page, anon, seriesId, shot }) {
+      if (LOCAL) await publishSeriesOnce(page, await seriesId());
+      const pub = await openPublicFleetPage(page, anon, 'class-1-irc');
+      const src = `${pub.url()}?embed=1`;
+      const doc = await readFile(resolve(__dirname, '..', 'docs', 'embedding-results.md'), 'utf8');
+      const snippet = /```html\n([\s\S]*?)```/.exec(doc)?.[1];
+      if (!snippet) throw new Error('no snippet in docs/embedding-results.md');
+      const club = clubWebsite(
+        snippet
+          .replace(/src="[^"]*"/, `src="${src}"`)
+          .replaceAll('https://app.sailscoring.ie', new URL(BASE).origin),
+      );
+      // Really served, as the browser refuses a frame of localhost to a page
+      // that isn't itself on this machine.
+      const server = createServer((_req, res) => {
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.end(club);
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+      try {
+        await pub.goto(address);
+        await pub.frameLocator('iframe.sailscoring').locator('table.summarytable').first().waitFor();
+        await pub.waitForFunction(
+          () => (document.querySelector('iframe.sailscoring')?.clientHeight ?? 0) > 400,
+        );
+        await settle(pub);
+        await shot('embed-results.png', { page: pub });
+      } finally {
+        server.close();
+      }
+      await pub.close();
+    },
+  },
+  {
     // Inventory: the public directory (#670) — every club scoring with Sail
     // Scoring, on one page. Read-only, and a page of other people's clubs: in
     // local mode it shows whatever club workspaces the database holds (the
@@ -2737,6 +2779,26 @@ async function dbSetRaceDistance(seriesId: string, raceNumber: number, distanceN
   } finally {
     await sql.end();
   }
+}
+
+/** A made-up league's results page, with `content` where its results go. */
+function clubWebsite(content: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Results</title>
+<style>
+body { margin: 0; font-family: Georgia, serif; color: #22302a; background: #fff; }
+header { background: #1f5a46; color: #fff; padding: 26px 60px 0; }
+header strong { font-size: 30px; font-weight: 600; }
+nav { display: flex; gap: 34px; padding: 20px 0 0; font: 16px system-ui, sans-serif; }
+nav span { padding-bottom: 14px; }
+nav .here { border-bottom: 4px solid #f2c14e; }
+main { max-width: 1240px; margin: 0 auto; padding: 26px 40px 60px; }
+main > h1 { font-size: 26px; font-weight: 600; margin: 0 0 18px; }
+</style></head><body>
+<header><strong>Fingal Cruiser League</strong>
+<nav><span>The league</span><span>Calendar</span><span class="here">Results</span><span>Classes</span><span>Enter</span><span>Contact</span></nav></header>
+<main><h1>Results</h1>
+${content}
+</main></body></html>`;
 }
 
 /** Open a published fleet page (by URL substring) in the anonymous context,

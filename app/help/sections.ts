@@ -178,9 +178,10 @@ export const HELP_GROUPS: HelpGroupDef[] = [
   {
     slug: 'for-the-technical',
     label: 'For the technical',
-    blurb: 'The API and command-line tool behind the app.',
+    blurb: 'The API, results on your own website, and the command-line tool.',
     sections: [
       { id: 'rest-api', title: 'The REST API', keywords: ['api', 'rest', 'token', 'integration', 'http', 'public api', 'openapi', 'oauth'] },
+      { id: 'results-on-your-website', title: 'Showing results on your club’s website', keywords: ['embed', 'iframe', 'frame', 'club website', 'web page', 'webmaster', 'website builder', 'wordpress', 'snippet', 'widget'] },
       { id: 'cli', title: 'The sailscoring CLI', keywords: ['command line', 'terminal', 'script', 'automation', 'npm', 'login', 'device code'] },
     ],
   },

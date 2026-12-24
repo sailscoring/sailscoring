@@ -411,10 +411,10 @@ export default function Publishing() {
           <p>
             A page with race results can{' '}
             <strong className="text-foreground">show only the last few races’ results</strong>: tick{' '}
-            <strong className="text-foreground">Only the last</strong> and say how many. This
-            is for pages embedded in a fixed-height frame on a club website, where a long series
-            runs past the space and gets cut off — the race tables are what make the page tall.
-            The standings always cover the whole series, so only the per-race tables are trimmed;
+            <strong className="text-foreground">Only the last</strong> and say how many. By the
+            end of a long series the race tables are most of the page, and this keeps it to the
+            standings and the latest racing: a page for a club’s home page or a clubhouse screen,
+            say. The standings always cover the whole series, so only the per-race tables are trimmed;
             the page says which races it is showing, and race columns without a table below stop
             being links.
           </p>

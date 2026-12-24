@@ -46,6 +46,7 @@ describe('searching the index', () => {
     expect(idsFor('scratch')).toContain('rating-systems');
     expect(idsFor('stopwatch')).toContain('elapsed-times');
     expect(idsFor('nett')).toContain('discard-rules');
+    expect(idsFor('iframe')).toContain('results-on-your-website');
   });
 
   it('finds a section by the name another tool gives the same thing', () => {

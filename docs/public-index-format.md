@@ -97,6 +97,8 @@ Every URL is absolute.
 
 Field notes:
 
+- **`url`.** Every page here can also be shown inside another website's page:
+  add `?embed=1` and see [`embedding-results.md`](embedding-results.md).
 - **`timeZone`.** The instance's time zone, as an IANA name. One zone
   covers every workspace an instance of Sail Scoring publishes. A date or
   time without an offset (`firstRaceDate`, `lastRaceDate`) is local to it; a
