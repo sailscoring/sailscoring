@@ -291,7 +291,7 @@ export async function rebuildAllPublicSites(): Promise<{ changed: string[]; fail
 }
 
 /** Every workspace with something public, and so with a snapshot. */
-export async function publicWorkspaceIds(): Promise<string[]> {
+async function publicWorkspaceIds(): Promise<string[]> {
   const rows = await getDb().execute<{ id: string }>(sql`
     select id from organization o
     where exists (select 1 from published_series p where p.workspace_id = o.id)

@@ -214,68 +214,6 @@ page's ETag again on each visit.
 > rebuilds the snapshot; a series' API files come back when it is next
 > published with something changed.
 
-### Moving to the private Blob store
-
-One-off, for a deployment that has kept everything in the public store. Do it
-at a quiet time: not during an event, and with no archive ingest running.
-Between steps 2 and 5, run no other `:prod` command that changes what is
-published: from this version on they write to the private store, which the app
-running until then doesn't read.
-
-1. Create the private store and connect it to Production, with the two commands
-   above. `pnpm vercel env ls production` should then list
-   `BLOB_PRIVATE_READ_WRITE_TOKEN`. The running deployment doesn't change.
-2. Copy the token's value from the store's page in the dashboard into the
-   Bitwarden item, as a field named `BLOB_PRIVATE_READ_WRITE_TOKEN`, then
-   `bw sync`.
-3. Fill the private store. The first command builds the snapshot from the
-   database; ignore the cache purge it suggests. The second only reports. Keep
-   what it says about files the public store shouldn't have: later runs can't
-   tell those from files the app has rightly unpublished since. The third
-   copies the published results API's files.
-
-   ```sh
-   pnpm public-site:refresh:prod --all
-   pnpm api-files:copy:prod
-   pnpm api-files:copy:prod --apply
-   ```
-
-   Each writes at most 30 files a second, so the first run of each can take a
-   while. If one fails or is stopped, run it again.
-4. Push to `main`. If the token is missing the build fails, saying so, and the
-   old deployment stays up.
-5. As soon as the new deployment is live, bring over what changed in between:
-
-   ```sh
-   pnpm public-site:refresh:prod --all
-   pnpm api-files:copy:prod --apply
-   ```
-
-   Run the cache purge the first one prints. Until this is done, a series
-   published or unpublished since step 3 can show as it was then.
-6. Five minutes later, run the same two again. By then nothing is still being
-   published by the old deployment, and no cache holds an old copy of the
-   public files. The copy should end with `Done.`; if not, it says what is left
-   and what to do.
-7. Check: open a published page and its workspace's listing, publish a change
-   to a test series and see it on the page and in the API straight away, then
-   unpublish it and see it gone from both.
-
-**The old copies stay in the public store**, under `site/v1/` and `api/v1/`, and
-nothing updates them any more. Rolling back to the old deployment is therefore
-possible, but its API would show each series as it was at the switch, including
-any unpublished since. They are also still readable by anyone who has their
-address, so once rolling back is out of the question, delete them:
-
-```sh
-pnpm api-files:copy:prod --delete-old           # report only
-pnpm api-files:copy:prod --delete-old --apply   # can't be undone
-```
-
-It deletes nothing unless the private store has every publication and snapshot
-it should. After this a rolled-back deployment's API has no published results
-until each series is next published with something changed.
-
 ## 5. Provision Resend
 
 Resend sends magic-link emails. For dev you can skip this entirely (see

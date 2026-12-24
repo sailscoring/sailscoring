@@ -41,25 +41,18 @@ export function publishedResourceKey(publicationId: string, path: string): strin
 }
 
 /** The storage key of a publication's stored view. */
-export function publishedViewKey(publicationId: string): string {
+function publishedViewKey(publicationId: string): string {
   return `${ROOT}/${publicationId}/_view.json`;
 }
 
 const WRITE_CONCURRENCY = 16;
 
-export interface StoredView {
+interface StoredView {
   version: 1;
   view: PublishedViewState;
   facts: PublicationFacts;
   /** Resource path → content hash of what is stored there. */
   hashes: Record<string, string>;
-  /**
-   * Only on a view `scripts/copy-api-files.ts` copied from the public store:
-   * the hash of the text it copied, and whether everything it names came too.
-   * The app's next write leaves this out, which is how the script knows not to
-   * copy over it.
-   */
-  copied?: { from: string; complete: boolean };
 }
 
 async function readStoredView(publicationId: string): Promise<StoredView | null> {
@@ -120,7 +113,7 @@ async function identitySlugs(
 }
 
 /** The hash a stored view keeps of a resource's text. */
-export function resourceHash(text: string): string {
+function resourceHash(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 

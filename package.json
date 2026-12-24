@@ -60,8 +60,6 @@
     "redirects:prod": "./scripts/prod-env.sh tsx --conditions=react-server scripts/manage-redirects.ts",
     "public-site:refresh:test": "./scripts/local-env.sh --local-db tsx --conditions=react-server scripts/refresh-public-site.ts",
     "public-site:refresh:prod": "./scripts/prod-env.sh tsx --conditions=react-server scripts/refresh-public-site.ts",
-    "api-files:copy:test": "./scripts/local-env.sh --local-db tsx --conditions=react-server scripts/copy-api-files.ts",
-    "api-files:copy:prod": "./scripts/prod-env.sh tsx --conditions=react-server scripts/copy-api-files.ts",
     "public-cache:purge:prod": "./scripts/vercel-env.sh tsx --conditions=react-server scripts/purge-public-cache.ts",
     "firewall:diff": "./scripts/vercel-env.sh tsx scripts/vercel-firewall.ts diff",
     "firewall:apply": "./scripts/vercel-env.sh tsx scripts/vercel-firewall.ts apply",
