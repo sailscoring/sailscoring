@@ -81,6 +81,7 @@ from?", start here.
 | `pnpm generate:fixtures` | Regenerate scoring fixture HTML                      | No              |
 | `pnpm racesense:inspect` | Read a RaceSense regatta — the committee's `.xlsx` export, a player URL or regatta id (read live from the RaceSense player), or a captured regatta — and report what the import made of it, plus anything it didn't recognise; `--race N`, `--division NAME`, `--anomalies`, `--save FILE.json` keeps a pruned copy of the regatta | No |
 | `pnpm nationality:sync`  | Regenerate `lib/nationality/generated/` from upstream dataset | No     |
+| `pnpm basemap:generate`  | Regenerate the coastline in `lib/basemap/generated/` from Natural Earth; only needed to change its source or format | No |
 | `pnpm vercel …`          | The Vercel CLI, with its token fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#the-vercel-cli)) | - |
 | `pnpm deploy`            | `vercel deploy` (preview), through `pnpm vercel`     | -               |
 | `pnpm deploy:prod`       | `vercel deploy --prod`, through `pnpm vercel`        | -               |

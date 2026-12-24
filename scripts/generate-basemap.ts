@@ -1,0 +1,156 @@
+/**
+ * Generate the coastline data the app's own maps are drawn from: the club map
+ * on the public directory, and the map a scorer picks a venue position on.
+ *
+ * Run: pnpm basemap:generate   (only when changing the source or the format)
+ *
+ * The source is Natural Earth, which is in the public domain. Drawing our own
+ * coastline means no map tiles: no tile server is told who is looking at a
+ * results page, and there is no usage policy or attribution to keep to. The
+ * price is detail: it is a map to see which harbour a position is in, not one
+ * to navigate by.
+ *
+ * Two levels are written to lib/basemap/generated/, which is committed:
+ *
+ *   - world.json: the whole world at 1:50m, for a map wider than a few cells.
+ *   - {cell}.json: 1:10m land and lakes, cut into 20° cells so a map loads
+ *     only the part of the world it shows.
+ *
+ * and index.ts, which names a loader for each. A cell with no land has no
+ * file. See lib/basemap/format.ts for how a ring is encoded.
+ */
+
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  CELL_DEG,
+  cellName,
+  clipRing,
+  encodeRing,
+  type BasemapLayers,
+  type Bounds,
+  type Point,
+} from '../lib/basemap/format';
+
+const VERSION = 'v5.1.2';
+const SOURCE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${VERSION}/geojson`;
+const OUT = join(__dirname, '..', 'lib', 'basemap', 'generated');
+
+/** How far a simplified line may stray from the source, in degrees. */
+const WORLD_TOLERANCE = 0.04;
+const CELL_TOLERANCE = 0.003;
+
+type Ring = Point[];
+
+interface GeoJson {
+  features: {
+    geometry:
+      | { type: 'Polygon'; coordinates: Ring[] }
+      | { type: 'MultiPolygon'; coordinates: Ring[][] };
+  }[];
+}
+
+async function rings(name: string): Promise<Ring[]> {
+  const res = await fetch(`${SOURCE}/${name}.geojson`);
+  if (!res.ok) throw new Error(`${name}: ${res.status} ${res.statusText}`);
+  const geo = (await res.json()) as GeoJson;
+  return geo.features.flatMap(({ geometry: g }) =>
+    g.type === 'Polygon' ? g.coordinates : g.coordinates.flat(),
+  );
+}
+
+/** Douglas–Peucker, iterative: the longest rings have 100,000 points. */
+function simplify(ring: Ring, tolerance: number): Ring {
+  if (ring.length < 5) return ring;
+  const keep = new Uint8Array(ring.length);
+  keep[0] = keep[ring.length - 1] = 1;
+  const stack: [number, number][] = [];
+  // A ring starts and ends at one point, so split it at the farthest first.
+  let far = 0;
+  let farD = -1;
+  for (let i = 1; i < ring.length - 1; i++) {
+    const d = Math.hypot(ring[i][0] - ring[0][0], ring[i][1] - ring[0][1]);
+    if (d > farD) [far, farD] = [i, d];
+  }
+  keep[far] = 1;
+  stack.push([0, far], [far, ring.length - 1]);
+  while (stack.length > 0) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = ring[a];
+    const dx = ring[b][0] - ax;
+    const dy = ring[b][1] - ay;
+    const len = Math.hypot(dx, dy) || 1e-12;
+    let worst = 0;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs((ring[i][0] - ax) * dy - (ring[i][1] - ay) * dx) / len;
+      if (d > worst) [worst, at] = [d, i];
+    }
+    if (at !== -1 && worst > tolerance) {
+      keep[at] = 1;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return ring.filter((_, i) => keep[i]);
+}
+
+/** Encode the rings that still enclose something once rounded. */
+const encode = (list: Ring[]) => list.map(encodeRing).filter((r) => r.split(' ').length >= 6);
+
+async function main() {
+  const [land50, land10, islands, lakes10, lakesEurope] = await Promise.all(
+    ['ne_50m_land', 'ne_10m_land', 'ne_10m_minor_islands', 'ne_10m_lakes', 'ne_10m_lakes_europe'].map(rings),
+  );
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+  let bytes = 0;
+  const write = (name: string, layers: BasemapLayers) => {
+    const text = JSON.stringify(layers);
+    bytes += text.length;
+    writeFileSync(join(OUT, `${name}.json`), text + '\n');
+  };
+
+  write('world', { land: encode(land50.map((r) => simplify(r, WORLD_TOLERANCE))), lakes: [] });
+
+  const land = [...land10, ...islands].map((r) => simplify(r, CELL_TOLERANCE));
+  const lakes = [...lakes10, ...lakesEurope].map((r) => simplify(r, CELL_TOLERANCE));
+  const names: string[] = [];
+  // Nobody races on Antarctica, and Mercator can't draw the poles.
+  for (let south = -60; south < 80; south += CELL_DEG) {
+    for (let west = -180; west < 180; west += CELL_DEG) {
+      const box: Bounds = { west, south, east: west + CELL_DEG, north: south + CELL_DEG };
+      const cut = (list: Ring[]) => encode(list.map((r) => clipRing(r, box)));
+      const layers = { land: cut(land), lakes: cut(lakes) };
+      if (layers.land.length === 0) continue;
+      const name = cellName(west, south);
+      write(name, layers);
+      names.push(name);
+    }
+  }
+
+  writeFileSync(
+    join(OUT, 'index.ts'),
+    [
+      '// AUTOGENERATED by scripts/generate-basemap.ts — do not edit by hand.',
+      `// Source: Natural Earth ${VERSION} (public domain).`,
+      '',
+      "import type { BasemapLayers } from '../format';",
+      '',
+      'type Loader = () => Promise<{ default: BasemapLayers }>;',
+      '',
+      "export const loadWorld: Loader = () => import('./world.json');",
+      '',
+      'export const CELL_LOADERS: Readonly<Record<string, Loader>> = {',
+      ...names.map((n) => `  ${n}: () => import('./${n}.json'),`),
+      '};',
+      '',
+    ].join('\n'),
+  );
+  console.log(`${names.length} cells and the world, ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

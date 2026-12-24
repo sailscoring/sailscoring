@@ -95,6 +95,7 @@
     "generate:rya-py": "tsx scripts/generate-rya-py.ts",
     "nationality:sync": "tsx scripts/sync-national-letters.ts",
     "canonical:sync": "tsx scripts/sync-canonical-logos.ts",
+    "basemap:generate": "tsx scripts/generate-basemap.ts",
     "course-cards:sync": "tsx scripts/sync-course-cards.ts",
     "update-ftp-paths": "tsx --env-file-if-exists=.env.tmp scripts/update-ftp-paths.ts",
     "screenshots": "tsx scripts/screenshots.ts",
