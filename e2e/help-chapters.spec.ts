@@ -81,10 +81,15 @@ test('help can be searched by the words a scorer types', async ({ page }) => {
   await page.getByTestId('help-search').fill('zzzznothing');
   await expect(page.getByTestId('help-search-results')).toContainText('Nothing matches');
 
-  // `/` reaches the box without a mouse.
-  await page.goto('/help');
+  // `/` reaches the box without a mouse. Pressed on this page rather than a
+  // fresh load: the answer above shows the page is listening, and a key
+  // pressed before it is would be lost.
+  await box.blur();
+  await expect(box).not.toBeFocused();
   await page.keyboard.press('/');
-  await expect(page.getByTestId('help-search')).toBeFocused();
+  await expect(box).toBeFocused();
+  // The key moved focus; it wasn't typed.
+  await expect(box).toHaveValue('zzzznothing');
 });
 
 test('a gated section is searchable once the workspace has the feature', async ({ page, signedInEmail }) => {
