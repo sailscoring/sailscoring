@@ -196,6 +196,40 @@ function tree(root: string): string[] {
   return out.sort();
 }
 
+describe('published mirror fetching', () => {
+  /** One mirror of `item('a')`, whose files are served with this ETag. */
+  async function mirrorServedWith(etag: string) {
+    const out = mkdtempSync(join(tmpdir(), 'mirror-'));
+    const transport: FetchLike = async (url) => ({
+      status: 200,
+      text: async () =>
+        new URL(url).pathname === '/api/v1/published/files' ? JSON.stringify([item('a')]) : 'stored',
+      headers: new Headers({ etag }),
+    });
+    try {
+      const result = await runMirror(
+        new SailscoringClient({ baseUrl: 'http://localhost', token: 't', fetch: transport }),
+        { workspace: 'ws', out, includeAsPublished: false, today: '2026-12-01', log: () => {} },
+      );
+      return { result, files: tree(out) };
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
+
+  test.each(['"h1"', 'W/"h1"'])('copies a file served with ETag %s', async (etag) => {
+    const { result, files } = await mirrorServedWith(etag);
+    expect(result).toMatchObject({ fetched: 1, failed: 0 });
+    expect(files).toEqual(['a/a.sailscoring.json', 'a/standings.html', 'manifest.json']);
+  });
+
+  test.each(['"h2"', 'W/"h2"'])('leaves one republished since it was listed (%s)', async (etag) => {
+    const { result, files } = await mirrorServedWith(etag);
+    expect(result).toMatchObject({ fetched: 0, failed: 1 });
+    expect(files).toEqual(['manifest.json']);
+  });
+});
+
 describe.skipIf(!DATABASE_URL)('published mirror runs', () => {
   let sql!: Sql;
   let db!: PostgresJsDatabase<typeof schema>;

@@ -50,6 +50,13 @@ function writeIfChanged(path: string, content: string): boolean {
   return true;
 }
 
+/** Whether an ETag names this content hash. A server that compresses the
+ *  response marks the ETag weak (`W/"…"`), as Vercel does; the file under it
+ *  is the same one. */
+function sameHash(etag: string, contentHash: string): boolean {
+  return etag.replace(/^W\//, '') === `"${contentHash}"`;
+}
+
 /** Remove a file, then each folder above it the removal left empty, up to
  *  the mirror directory. */
 function removeFile(root: string, path: string): void {
@@ -104,7 +111,7 @@ export async function runMirror(
         const { body, etag } = await withRetry(() => client.fetchPublishedFile(file.url), opts.retry);
         // Republished since it was listed: its files would be a mix of two
         // publishes. The next run gets it whole.
-        if (etag !== null && etag !== `"${job.contentHash}"`) {
+        if (etag !== null && !sameHash(etag, job.contentHash)) {
           throw new Error('republished while it was being copied; left for the next run');
         }
         files.push({ path: file.path, body });
