@@ -333,7 +333,8 @@ export default function Publishing() {
           last published and its latest event, how much it has published, and the kinds
           of racing it scores. A strip across the top shows the most recent results from
           every club, so a sailor curious about another club — or a scorer weighing up a
-          switch — can browse it all from one place.
+          switch — can browse it all from one place. A map shows where the clubs are: click a
+          pin for the clubs there.
         </p>
         <p>
           A club workspace is listed once it has published something. To change that, an
@@ -342,7 +343,12 @@ export default function Publishing() {
           <strong className="text-foreground">Public directory</strong> card: switch the
           listing off, or set the one line shown under your name. Taking a workspace out of
           the directory only stops it being advertised there — every published page stays
-          live at its own address. Personal workspaces are never listed.
+          live at its own address. Personal workspaces are never listed. To put your club on
+          the map, set its{' '}
+          <a href="/help/running-a-series#venue-position" className="underline">
+            venue position
+          </a>{' '}
+          in Workspace settings.
         </p>
         <p>
           Published results are open to search engines, and to AI assistants that read the
@@ -1020,7 +1026,8 @@ export default function Publishing() {
           The workspace can also have a <strong className="text-foreground">logo of its own</strong>
           {' '}— set it at the top of the card (from your logos or a built-in one). It shows beside
           the workspace name in the switcher and becomes the default venue logo for new series
-          unless you set a specific default below.
+          unless you set a specific default below. A built-in club logo also sets the
+          workspace’s venue position, if it doesn’t have one.
         </p>
         <p>
           Logos are shared with everyone in the workspace, so a logo one scorer cleans up is there

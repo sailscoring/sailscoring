@@ -29,6 +29,52 @@ export default function RunningASeries() {
           After saving, you land on the Competitors tab, ready for the next step.
         </p>
       </Section>
+      <Section id="venue-position" title="Saying where the racing is">
+        <HelpShot
+          src="/help/shots/venue-position.webp"
+          alt="A map of the coast with sailing clubs marked, and a pin at Howth."
+          caption="Choosing a venue position on the map. The dots are clubs."
+        />
+        <p>
+          A series can carry the position of its venue. Published pages give it to search
+          engines as the event’s location, and course legs take their magnetic variation
+          from it. The club’s own position is close enough for both.
+        </p>
+        <p>
+          Set your club’s position once, on the{' '}
+          <strong className="text-foreground">Venue position</strong> card in Workspace
+          settings, and every new series starts with it. Choosing one of the built-in club
+          logos as the workspace’s logo sets it for you, for the clubs we know the position of.
+          The public directory also shows your club there on its map. Changing it later
+          doesn’t change the series you already have.
+        </p>
+        <p>
+          For a series sailed somewhere else, use the{' '}
+          <strong className="text-foreground">Venue position</strong> card on the series’{' '}
+          <strong className="text-foreground">Settings</strong> tab. Click{' '}
+          <strong className="text-foreground">Edit</strong>, then do one of these:
+        </p>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>type or paste the latitude and longitude, in degrees and minutes or as decimals;</li>
+          <li>
+            click <strong className="text-foreground">Choose on the map…</strong> and click the
+            place, or one of the clubs marked on it;
+          </li>
+          <li>
+            click <strong className="text-foreground">Use my location</strong> when you are
+            standing at the club;
+          </li>
+          <li>
+            click one of the places offered below: positions your other series have used, and
+            the club named as the venue.
+          </li>
+        </ul>
+        <p>
+          The small map shows where the position is, so check it before you move on: leaving
+          the minus sign off a longitude puts Howth in the Netherlands. The map shows only the
+          coast and the larger lakes; for a closer look, follow the link to OpenStreetMap.
+        </p>
+      </Section>
       <Section id="organising-series" title="Organising the series list: categories, archive, and search">
         <HelpShot
           src="/help/shots/archive-trash.webp"

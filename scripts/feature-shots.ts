@@ -1731,6 +1731,26 @@ const SHOTS: Shot[] = [
     },
   },
   {
+    // Inventory: Venue position — choosing it on the map, clubs marked.
+    slug: 'venue-position',
+    group: 'Running a series',
+    async capture({ page, seriesId, shot }) {
+      await page.goto(`${BASE}/series/${await seriesId()}/settings`);
+      await settle(page);
+      const card = page.getByTestId('venue-position');
+      await card.getByTestId('venue-position-edit').click();
+      await card.getByLabel('Venue position').fill('53.3886, -6.0676');
+      await scrollTo(card, 'center');
+      await card.getByRole('button', { name: 'Choose on the map…' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByTestId('position-map-pin').waitFor();
+      await settle(page);
+      await shot('venue-position.png');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' }).catch(() => {});
+    },
+  },
+  {
     // Inventory: Logo library — the picker with the built-in canonical set.
     slug: 'logo-library',
     group: 'Publishing',
