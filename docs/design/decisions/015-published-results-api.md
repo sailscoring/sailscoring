@@ -203,8 +203,9 @@ present it, stored for the API to serve.
   every publish and says when each of the others last did. So the API
   agrees with the pages, and can lag the data file and the index summary,
   which follow every publish whatever is ticked (ADR-014, Decision 1).
-- **Stored per resource**, in Blob storage, replaced when its page is
-  republished, and removed with the publication.
+- **Stored per resource**, in the private Blob store beside the public site
+  snapshot, replaced when its page is republished, and removed with the
+  publication.
 - **Scoring internals stay out.** No rating intermediates, no scoring
   settings beyond what a page states (the discard rule's wording, say). A
   new scoring feature adds a flag to a cell at most.

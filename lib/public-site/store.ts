@@ -4,34 +4,31 @@ import { createHash } from 'node:crypto';
 
 import {
   deletePublishedObject,
-  putPublishedHtml,
+  putPublishedObject,
   readPublishedObject,
   readPublishedObjectIfChanged,
 } from '../blob-storage';
 
 /**
- * Reading and writing the public site snapshot's objects (#792), through the
- * same store as the published pages: Vercel Blob in production, the
- * `published_blobs` table where no Blob token is configured (local
- * development, CI, e2e).
+ * Reading and writing the public site snapshot's objects (#792): in the
+ * private Blob store in production, in the `published_blobs` table where no
+ * Blob token is configured (local development, CI, e2e).
  */
-
-const JSON_TYPE = 'application/json; charset=utf-8';
 
 export function hashOf(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
 export async function putJson(key: string, text: string): Promise<void> {
-  await putPublishedHtml(key, text, JSON_TYPE);
+  await putPublishedObject(key, text);
 }
 
 export async function deleteKey(key: string): Promise<void> {
   await deletePublishedObject(key);
 }
 
-/** An object as it stands now, read past every cache. For a rebuild, which
- *  must see what the last rebuild wrote. */
+/** An object as it stands now. For a rebuild, which must see what the last
+ *  rebuild wrote. */
 export async function readCurrent<T>(key: string): Promise<T | null> {
   const text = await readPublishedObject(key);
   return text === null ? null : (JSON.parse(text) as T);

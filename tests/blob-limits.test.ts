@@ -41,6 +41,7 @@ describe('a Blob store that stops answering', () => {
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     vi.stubEnv('VERCEL_BLOB_API_URL', origin);
     vi.stubEnv('BLOB_READ_WRITE_TOKEN', 'vercel_blob_rw_teststore_notasecret');
+    vi.stubEnv('BLOB_PRIVATE_READ_WRITE_TOKEN', 'vercel_blob_rw_privatestore_notasecret');
   });
 
   beforeEach(() => {
@@ -70,7 +71,7 @@ describe('a Blob store that stops answering', () => {
   });
 
   it('fails a delete', async () => {
-    expect(isUnavailable(await failure(deletePublishedObject('p/club/page.html')))).toBe(true);
+    expect(isUnavailable(await failure(deletePublishedObject('api/v1/id/standings.json')))).toBe(true);
   });
 
   it('ends the client’s own retries of an error, even between two of them', async () => {

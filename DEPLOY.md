@@ -130,15 +130,28 @@ The Marketplace integration also injects `POSTGRES_*`, `PG*`, and
 
 ## 4. Provision Vercel Blob
 
-Published results pages (ADR-008 Phase 9) are rendered to static HTML, stored
-in Vercel Blob, and served at `/p/{workspace}/{series}/{fleet}`.
+The app keeps what it publishes in two Blob stores. A store is public or
+private from the day it is created, and the app needs one of each:
 
-In the Vercel dashboard, open the **app** project (`sailscoring`):
+| Store | Holds | Token |
+|---|---|---|
+| Public | Published results pages and their data files (ADR-008 Phase 9), and logos | `BLOB_READ_WRITE_TOKEN` |
+| Private | What only the app reads: the snapshot `/p` is rendered from (`site/v1/`) and the published results API's files (`api/v1/`) | `BLOB_PRIVATE_READ_WRITE_TOKEN` |
+
+The second store is private because the app overwrites those files in place,
+then reads them back. A read of a public file can come from Blob's cache and
+be a minute or more out of date, whatever the reader asks for; only a private
+store has a read that always returns the latest content.
+
+**Set both tokens or neither.** With only the public one, a production build
+fails (`scripts/check-blob-tokens.ts`, run first by `vercel-build`), which
+leaves the deployment before it running.
+
+For the public store, in the Vercel dashboard, open the **app** project
+(`sailscoring`):
 
 1. **Storage → Create Database → Blob**, accept the defaults, **Create**.
-   - There's no "public" toggle to set: the app uploads each page with
-     `access: 'public'` itself (`lib/blob-storage.ts`), so the store can stay
-     on its defaults.
+   - If asked for the store's access, it is **public**.
    - If prompted for a region, pick one near the app's primary region / your
      users (an EU region for Irish sailing). Blob is CDN-fronted, so this
      isn't critical.
@@ -147,7 +160,20 @@ In the Vercel dashboard, open the **app** project (`sailscoring`):
    read-write token. Vercel then sets `BLOB_READ_WRITE_TOKEN` for Production;
    you don't copy it anywhere.
 
-**Never connect the store to Preview.** Storage keys don't say which
+For the private store, with the Vercel CLI:
+
+```sh
+pnpm vercel storage create sailscoring-blob-private --type blob --access private \
+  --region dub1 --scope sailscoring
+pnpm vercel storage connect sailscoring-blob-private --project sailscoring \
+  --environment production --auth token --add-rw-token --prefix BLOB_PRIVATE \
+  --scope sailscoring
+```
+
+The prefix is what names its token `BLOB_PRIVATE_READ_WRITE_TOKEN`. Use the
+public store's region.
+
+**Never connect either store to Preview.** Storage keys don't say which
 environment wrote them, so a preview would overwrite the snapshot production's
 `/p` is served from, and delete production's page files when it republished or
 unpublished a series forked from production. To change an existing connection:
@@ -157,34 +183,36 @@ app stores new pages in Postgres. Existing deployments keep the settings they
 were built with.
 
 **Pro tier matters here.** Publishing a series
-uploads one blob per fleet page, concurrently (up to 16 in flight). Each upload
+uploads one blob per fleet page, and then the snapshot and API files it
+changes, concurrently (up to 16 in flight). Each upload
 is a Blob *advanced operation*, and the per-second budget is plan-dependent:
 Hobby allows 15/s, Pro 75/s, Enterprise 125/s. A large whole-season publish
 (dozens of pages) — or two scorers publishing at once — will exceed the Hobby
 ceiling and start getting 429s. Production publishing assumes **Pro**.
 
 **Preview, Development and CI need no Blob.** When `BLOB_READ_WRITE_TOKEN` is unset,
-`lib/blob-storage.ts` stores the rendered HTML in the `published_blobs`
+`lib/blob-storage.ts` stores all of it in the `published_blobs`
 Postgres table instead, so previews, local dev, CI, and the e2e suite run the
-full publish flow without a Blob store. Leave the token unset on Preview and
+full publish flow without a Blob store. Leave both tokens unset on Preview and
 Development.
 
 **The read path is a function, not a static rewrite (#162).** `/p/...` is
-served by `app/p/[[...slug]]/route.ts`, not a CDN rewrite to Blob. It reads the
-fleet HTML from Blob with the publication's content hash as a query
-cache-buster (`?v=…`) so a re-publish is visible immediately — Blob takes up to
-~60s to propagate an overwrite at a stable URL, which the buster sidesteps. The
-two listing pages (`/p/{ws}` and `/p/{ws}/{series}`) are rendered on the fly,
-so there is nothing to regenerate on publish. Responses are `Cache-Control:
-no-cache` + an ETag, so refreshes revalidate (cheap 304s) rather than serve a
-stale copy. This deliberately keeps a Fluid-Compute hit on the read path in
-exchange for freshness.
+served by `app/p/[[...slug]]/route.ts`, not a CDN rewrite to Blob. It finds a
+page through the snapshot in the private store, and reads the page's HTML from
+the public one. Each publish stores a page at a new address, named after its
+content, so a page read from Blob's cache is never an old version of it. The
+listing pages are rendered from the snapshot alone
+([public-site-snapshot.md](docs/design/public-site-snapshot.md)). Vercel's CDN
+keeps the responses, and a publish drops its workspace's; browsers check the
+page's ETag again on each visit.
 
-> **This is the app's own Blob store — not the same as any other project's,
-> and not safe to delete casually.** If it is ever lost, the published HTML is
-> regenerable: the series data lives in Postgres, so re-publishing each series
-> (Standings → Re-publish) re-renders and re-uploads its pages at the same
-> (frozen) slug.
+> **These are the app's own Blob stores — not the same as any other project's,
+> and not safe to delete casually.** If the public one is ever lost, the
+> published HTML is regenerable: the series data lives in Postgres, so
+> publishing each series again re-renders and re-uploads its pages at the same
+> (frozen) slug. If the private one is lost, `pnpm public-site:refresh:prod --all`
+> rebuilds the snapshot; a series' API files come back when it is next
+> published with something changed.
 
 ## 5. Provision Resend
 
@@ -265,6 +293,7 @@ Development is *only* used to populate `.env.local` via `vercel env pull`.
 | `COMPETITOR_ID_KEY`            | random (set, **long-lived**) | same as Production | unset (derived)     | yes for prod/preview |
 | `ORC_API_KEY`                  | from ORC (sas.orc.org) | same as Production | unset, or the same key in `.env.local` | yes |
 | `BLOB_READ_WRITE_TOKEN`        | from Vercel Blob (managed) | **unset** → `published_blobs` fallback | unset → `published_blobs` fallback | yes (managed) |
+| `BLOB_PRIVATE_READ_WRITE_TOKEN` | from Vercel Blob (managed) | **unset** → `published_blobs` fallback | unset → `published_blobs` fallback | yes (managed) |
 | `SCUPPER_URL`                  | `https://scupper.sailscoring.ie` | (same)   | (same), or unset     | no         |
 | `SCUPPER_API_KEY`              | from scupper project | from scupper project | from scupper project, or unset | yes |
 
@@ -361,10 +390,12 @@ page and make another. Unset, the import says ORC certificates aren't
 available on this server; the e2e suite serves the listing from fixtures and
 doesn't need it.
 
-**`BLOB_READ_WRITE_TOKEN`** — managed by the Vercel Blob integration (step 4),
-not added by hand. It's set on Production only. Leave it **unset on Preview
-and Development** so publishing uses the `published_blobs` Postgres fallback;
-a preview holding it writes over production's published pages.
+**`BLOB_READ_WRITE_TOKEN` / `BLOB_PRIVATE_READ_WRITE_TOKEN`** — the public and
+private stores' tokens, managed by the Vercel Blob integration (step 4), not
+added by hand. They're set on Production only, and always together. Leave them
+**unset on Preview and Development** so publishing uses the `published_blobs`
+Postgres fallback; a preview holding them writes over production's published
+pages.
 
 **`SCUPPER_URL` / `SCUPPER_API_KEY`** — the FTP relay the publish handler
 uploads through, for workspaces with the `ftp-upload` feature. Server-side
@@ -549,7 +580,7 @@ BETTER_AUTH_SECRET=...                      # 32+ chars random
 BETTER_AUTH_URL=http://localhost:3000
 CREDENTIAL_KEY=...                          # 64 hex chars (`openssl rand -hex 32`)
 NEXT_PUBLIC_APP_URL=http://localhost:3000
-# BLOB_READ_WRITE_TOKEN intentionally unset — publishing uses the published_blobs Postgres fallback locally
+# BLOB_READ_WRITE_TOKEN / BLOB_PRIVATE_READ_WRITE_TOKEN intentionally unset — publishing uses the published_blobs Postgres fallback locally
 # SCUPPER_URL / SCUPPER_API_KEY — FTP relay, only needed for the gated ftp-upload feature (a `.test` FTP host logs to tests/.ftp-uploads.log instead)
 # RESEND_API_KEY intentionally unset — dev sender writes to log
 RESEND_FROM="Sail Scoring <noreply@sailscoring.ie>"

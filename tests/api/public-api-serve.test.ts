@@ -9,7 +9,7 @@
  */
 import { afterAll, describe, expect, test } from 'vitest';
 
-import { deletePublishedObject, putPublishedHtml } from '@/lib/blob-storage';
+import { deletePublishedObject, putPublishedObject } from '@/lib/blob-storage';
 import { preflight, resourcePath, servePublishedResource } from '@/lib/public-api/serve';
 import { publishedResourceKey } from '@/lib/public-api/store';
 
@@ -42,7 +42,7 @@ describe.skipIf(skip)('servePublishedResource', () => {
 
   test('serves a stored resource with an ETag, and 304 when it is sent back', async () => {
     const body = JSON.stringify({ tables: [] });
-    await putPublishedHtml(publishedResourceKey(id, 'standings'), body, 'application/json; charset=utf-8');
+    await putPublishedObject(publishedResourceKey(id, 'standings'), body);
 
     const res = await servePublishedResource(new Request(url('/standings')), id, ['standings']);
     expect(res.status).toBe(200);

@@ -3,36 +3,48 @@ import { createHash } from 'node:crypto';
 import { del, get, put } from '@vercel/blob';
 import { eq } from 'drizzle-orm';
 
+import { privateBlobToken, publicBlobToken } from './blob-tokens';
 import { getDb } from './db/client';
 import * as schema from './db/schema';
 import { BLOB_LIMIT_MS, withTimeLimit } from './time-limits';
 
 /**
- * Storage for published results HTML (ADR-008 Phase 9). Two backends behind one
- * surface so the publish flow is identical everywhere:
+ * Storage for what publishing writes (ADR-008 Phase 9). Two kinds of file:
  *
- *   - Production (`BLOB_READ_WRITE_TOKEN` set): Vercel Blob, public access. The
- *     locator is the absolute blob URL.
- *   - Local dev / CI / e2e (no token): the `published_blobs` Postgres table.
- *     The locator is `db:{key}`, read back through the same DB.
+ *   - Published files: results pages and their data files. Each publish writes
+ *     new keys that are never overwritten, and a file is found by the locator
+ *     its write returned, which `published_series` stores. `readPublishedHtml`
+ *     and its siblings.
+ *   - Published objects: the public site snapshot (`site/v1/`) and the
+ *     published results API's resources (`api/v1/`). Each is found by its key
+ *     alone, and most are overwritten in place, so a read must see the last
+ *     write. `readPublishedObject` and its siblings.
  *
- * `pages[].blobUrl` in `published_series` stores whichever locator was used;
- * `readPublishedHtml` dispatches on its shape. This keeps local development
- * free of external services (the ADR's stated goal) without the `/p/{slug}`
- * route having to know which backend produced a publication.
+ * And two places for them, so the publish flow is identical everywhere:
+ *
+ *   - Production (`BLOB_READ_WRITE_TOKEN` set): Vercel Blob. Published files go
+ *     in the public store, where the locator is the absolute blob URL.
+ *     Published objects go in a private store of their own
+ *     (`BLOB_PRIVATE_READ_WRITE_TOKEN`): only a private store has a read that
+ *     is sure to return the latest content. A read of a public file can come
+ *     from Blob's cache, a minute or more out of date, whatever `useCache`
+ *     says.
+ *   - Local dev / CI / e2e (no token): the `published_blobs` Postgres table,
+ *     for both kinds. The locator is `db:{key}`, read back through the same DB.
+ *
+ * `readPublishedHtml` dispatches on the locator's shape, so the `/p/{slug}`
+ * route needn't know which backend produced a publication, and local
+ * development stays free of external services (the ADR's stated goal).
  *
  * Every call to Blob has a time limit, after which it is aborted and throws.
- * A write given up on may still land, if Blob already had all of it.
+ * A write given up on may still land, if Blob already had all of it. Every
+ * call also passes its store's token rather than leave Blob's client to find
+ * one: it can pick another credential, and so another store, from the
+ * environment.
  */
 
 const DB_PREFIX = 'db:';
-
-/** The store's token, passed on every call rather than left for Blob's client
- *  to find: with none given, it can pick another credential, and so another
- *  store, from the environment. */
-function blobToken(): string | undefined {
-  return process.env.BLOB_READ_WRITE_TOKEN || undefined;
-}
+const OBJECT_TYPE = 'application/json; charset=utf-8';
 
 /** Store `body` at `key`, overwriting any previous content. Returns a locator.
  *  Pages are HTML (the default); the publication's `.sailscoring.json` data
@@ -42,28 +54,9 @@ export async function putPublishedHtml(
   body: string,
   contentType = 'text/html; charset=utf-8',
 ): Promise<string> {
-  const token = blobToken();
-  if (token) {
-    const blob = await withTimeLimit(BLOB_LIMIT_MS, `writing ${key} to Blob`, (abortSignal) =>
-      put(key, body, {
-        access: 'public',
-        token,
-        contentType,
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        abortSignal,
-      }),
-    );
-    return blob.url;
-  }
-
-  await getDb()
-    .insert(schema.publishedBlobs)
-    .values({ key, html: body, updatedAt: new Date() })
-    .onConflictDoUpdate({
-      target: schema.publishedBlobs.key,
-      set: { html: body, updatedAt: new Date() },
-    });
+  const token = publicBlobToken();
+  if (token) return writeToBlob(key, body, { access: 'public', token, contentType });
+  await writeFallback(key, body);
   return `${DB_PREFIX}${key}`;
 }
 
@@ -80,13 +73,7 @@ export async function readPublishedHtml(
   locator: string,
 ): Promise<string | null> {
   if (locator.startsWith(DB_PREFIX)) {
-    const key = locator.slice(DB_PREFIX.length);
-    const [row] = await getDb()
-      .select({ html: schema.publishedBlobs.html })
-      .from(schema.publishedBlobs)
-      .where(eq(schema.publishedBlobs.key, key))
-      .limit(1);
-    return row?.html ?? null;
+    return readFallback(locator.slice(DB_PREFIX.length));
   }
 
   return withTimeLimit(BLOB_LIMIT_MS, `reading ${locator}`, async (signal) => {
@@ -104,37 +91,37 @@ export async function readPublishedHtml(
  */
 export async function deletePublishedHtml(locator: string): Promise<void> {
   if (locator.startsWith(DB_PREFIX)) {
-    const key = locator.slice(DB_PREFIX.length);
-    await getDb()
-      .delete(schema.publishedBlobs)
-      .where(eq(schema.publishedBlobs.key, key));
+    await deleteFallback(locator.slice(DB_PREFIX.length));
     return;
   }
-  await deleteFromBlob(locator);
+  await deleteFromBlob(locator, publicBlobToken() ?? undefined);
+}
+
+/** Store `text` at `key`, overwriting any previous content. */
+export async function putPublishedObject(key: string, text: string): Promise<void> {
+  const token = privateBlobToken();
+  if (token) {
+    await writeToBlob(key, text, { access: 'private', token, contentType: OBJECT_TYPE });
+    return;
+  }
+  await writeFallback(key, text);
 }
 
 /**
- * Read the object stored at `key`, or null. For objects kept at a fixed key
- * and overwritten in place — the published results API's resources — which a
- * reader finds from the key alone, with no row to look its locator up in.
- *
- * `useCache: false` reads Blob's origin rather than its edge cache: an
- * overwritten object can stay cached at the edge after it changes, and the
- * API's own CDN purge would otherwise re-cache the old content. Each read
- * already sits behind that CDN, so the origin sees one read per resource per
- * cache period, not one per request.
+ * Read the object stored at `key`, or null: as it is now, even if it was
+ * written a moment ago. In a private store `useCache: false` guarantees that.
+ * An object that is never overwritten (`immutable`) can come from Blob's
+ * cache, which is quicker: no version of it can be out of date.
  */
 export async function readPublishedObject(
   key: string,
   opts: { immutable?: boolean } = {},
 ): Promise<string | null> {
-  const token = blobToken();
-  if (!token) return readFallbackObject(key);
-  // An object written once at a content-addressed key and never overwritten
-  // can come from Blob's edge cache: no version of it can be stale.
+  const token = privateBlobToken();
+  if (!token) return readFallback(key);
   return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
     const result = await get(key, {
-      access: 'public',
+      access: 'private',
       token,
       useCache: opts.immutable === true,
       abortSignal,
@@ -147,23 +134,23 @@ export async function readPublishedObject(
 /**
  * Read the object at `key` unless it still has the ETag `etag`: for a reader
  * that holds a copy and wants it only if it changed. Like
- * {@link readPublishedObject}, from Blob's origin rather than its edge cache.
- * Null when nothing is stored at `key`.
+ * {@link readPublishedObject}, never an out-of-date copy. Null when nothing is
+ * stored at `key`.
  */
 export async function readPublishedObjectIfChanged(
   key: string,
   etag?: string,
 ): Promise<{ unchanged: true } | { unchanged: false; text: string; etag: string } | null> {
-  const token = blobToken();
+  const token = privateBlobToken();
   if (!token) {
-    const text = await readFallbackObject(key);
+    const text = await readFallback(key);
     if (text === null) return null;
     const tag = createHash('md5').update(text).digest('hex');
     return tag === etag ? { unchanged: true } : { unchanged: false, text, etag: tag };
   }
   return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
     const result = await get(key, {
-      access: 'public',
+      access: 'private',
       token,
       useCache: false,
       abortSignal,
@@ -179,7 +166,41 @@ export async function readPublishedObjectIfChanged(
   });
 }
 
-async function readFallbackObject(key: string): Promise<string | null> {
+/** Delete the object at `key`. Idempotent. */
+export async function deletePublishedObject(key: string): Promise<void> {
+  const token = privateBlobToken();
+  if (token) await deleteFromBlob(key, token);
+  else await deleteFallback(key);
+}
+
+async function writeToBlob(
+  key: string,
+  body: string,
+  opts: { access: 'public' | 'private'; token: string; contentType: string },
+): Promise<string> {
+  const blob = await withTimeLimit(BLOB_LIMIT_MS, `writing ${key} to Blob`, (abortSignal) =>
+    put(key, body, { ...opts, addRandomSuffix: false, allowOverwrite: true, abortSignal }),
+  );
+  return blob.url;
+}
+
+function deleteFromBlob(urlOrKey: string, token: string | undefined): Promise<void> {
+  return withTimeLimit(BLOB_LIMIT_MS, `deleting ${urlOrKey} from Blob`, (abortSignal) =>
+    del(urlOrKey, { token, abortSignal }),
+  );
+}
+
+async function writeFallback(key: string, body: string): Promise<void> {
+  await getDb()
+    .insert(schema.publishedBlobs)
+    .values({ key, html: body, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: schema.publishedBlobs.key,
+      set: { html: body, updatedAt: new Date() },
+    });
+}
+
+async function readFallback(key: string): Promise<string | null> {
   const [row] = await getDb()
     .select({ html: schema.publishedBlobs.html })
     .from(schema.publishedBlobs)
@@ -188,17 +209,6 @@ async function readFallbackObject(key: string): Promise<string | null> {
   return row?.html ?? null;
 }
 
-/** Delete the object at `key`, as stored by `putPublishedHtml`. Idempotent. */
-export async function deletePublishedObject(key: string): Promise<void> {
-  if (!blobToken()) {
-    await getDb().delete(schema.publishedBlobs).where(eq(schema.publishedBlobs.key, key));
-    return;
-  }
-  await deleteFromBlob(key);
-}
-
-function deleteFromBlob(urlOrKey: string): Promise<void> {
-  return withTimeLimit(BLOB_LIMIT_MS, `deleting ${urlOrKey} from Blob`, (abortSignal) =>
-    del(urlOrKey, { token: blobToken(), abortSignal }),
-  );
+async function deleteFallback(key: string): Promise<void> {
+  await getDb().delete(schema.publishedBlobs).where(eq(schema.publishedBlobs.key, key));
 }

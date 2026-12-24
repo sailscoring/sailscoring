@@ -1,6 +1,6 @@
 # The public site snapshot
 
-Every `/p` page is rendered from a snapshot in Blob storage, never from
+Every `/p` page is rendered from a snapshot in a private Blob store, never from
 Postgres (#792). The CDN keeps a page for a day, but a crawler walking an
 archive misses the CDN on every page, and when a miss read Postgres it kept
 Neon awake for hours. Now a miss costs a function invocation and a couple of
@@ -24,8 +24,16 @@ Under `site/v1/` (`lib/public-site/format.ts`):
   rebuild writes only those that changed. The identity id's key holds an
   alias to the slug.
 
-Results pages and data files stay where publishing puts them; the slug group
-carries their keys.
+Results pages and data files stay where publishing puts them, in the public
+Blob store; the slug group carries their addresses.
+
+The snapshot has a private store because most of it is overwritten in place and
+must be read back as last written, by the next rebuild above all: one that
+starts from an old nav or `people.json` loses track of what it should delete. A
+read of a public file can come from Blob's cache, a minute or more out of date;
+a private store has a read that can't (`readPublishedObject`). Only the
+content-addressed objects, which never change, are read through the cache. The
+published results API's files are kept the same way.
 
 ## Rebuilding
 

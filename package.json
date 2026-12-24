@@ -13,7 +13,7 @@
     "predev:local": "./scripts/db-up.sh",
     "prebuild": "pnpm canonical:sync && pnpm course-cards:sync",
     "build": "next build",
-    "vercel-build": "tsx --env-file-if-exists=.env.local scripts/db-migrate.ts && pnpm build",
+    "vercel-build": "tsx scripts/check-blob-tokens.ts && tsx --env-file-if-exists=.env.local scripts/db-migrate.ts && pnpm build",
     "start": "next start",
     "start:test": "./scripts/start-test.sh",
     "lint": "eslint",

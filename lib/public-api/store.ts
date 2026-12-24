@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash, createHmac } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 
-import { deletePublishedObject, putPublishedHtml, readPublishedObject } from '../blob-storage';
+import { deletePublishedObject, putPublishedObject, readPublishedObject } from '../blob-storage';
 import { mapWithConcurrency } from '../concurrency';
 import { getDb } from '../db/client';
 import { competitorIdentities, competitorIdentityLinks } from '../db/schema/series';
@@ -44,7 +44,6 @@ function viewKey(publicationId: string): string {
   return `${ROOT}/${publicationId}/_view.json`;
 }
 
-const JSON_TYPE = 'application/json; charset=utf-8';
 const WRITE_CONCURRENCY = 16;
 
 interface StoredView {
@@ -169,14 +168,14 @@ export async function writePublishedView(args: {
     if (previous[path] !== hashes[path]) writes.push({ path, json });
   }
   await mapWithConcurrency(writes, WRITE_CONCURRENCY, ({ path, json }) =>
-    putPublishedHtml(publishedResourceKey(publicationId, path), json, JSON_TYPE),
+    putPublishedObject(publishedResourceKey(publicationId, path), json),
   );
   const removed = Object.keys(previous).filter((path) => !(path in hashes));
   await mapWithConcurrency(removed, WRITE_CONCURRENCY, (path) =>
     deletePublishedObject(publishedResourceKey(publicationId, path)),
   );
   const next: StoredView = { version: 1, view, facts, hashes };
-  await putPublishedHtml(viewKey(publicationId), JSON.stringify(next), JSON_TYPE);
+  await putPublishedObject(viewKey(publicationId), JSON.stringify(next));
   if (writes.length > 0 || removed.length > 0) await purgePublishedApiCache(publicationId);
 }
 

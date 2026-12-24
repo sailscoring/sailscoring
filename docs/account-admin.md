@@ -80,8 +80,11 @@ rendered HTML for published results lives outside Postgres in production
 by an unguessable slug and are *not* removed by the DB cascade. Test
 accounts generally haven't published to production, so this rarely
 matters; if a deleted account had live published pages, clean the blobs up
-separately. Locally and in CI there is no external blob store — published
-HTML sits in the `published_blobs` table — so there's nothing extra to do.
+separately. The same goes for its published results API files, which are in
+the private store under `api/v1/{publication id}/` and go on being served to
+anyone who has the publication's API address. Locally and in CI there is no
+external blob store — it all sits in the `published_blobs` table — so there's
+nothing extra to do.
 
 ## User stats
 
@@ -128,7 +131,10 @@ One-time setup:
 1. Install the Bitwarden CLI (`bw`) and `jq`, and `bw login`.
 2. Create a vault item (a Secure Note does) with custom fields named
    after the variables: `DATABASE_URL` (required; the Neon production
-   URL), `BLOB_READ_WRITE_TOKEN` and `NEXT_PUBLIC_APP_URL` (needed by
+   URL), `BLOB_READ_WRITE_TOKEN` and `BLOB_PRIVATE_READ_WRITE_TOKEN` (the
+   public and private Blob stores' tokens, needed together by anything that
+   changes what `/p` shows; see [DEPLOY.md](../DEPLOY.md), step 4),
+   `NEXT_PUBLIC_APP_URL` (needed by
    `republish` and `published-views`; `oauth-client create` checks a new
    client secret against it), `COMPETITOR_ID_KEY` (needed by
    `published-views`; the same value as the Production environment's, see
@@ -153,7 +159,7 @@ Each run prompts for the master password, unlocks the vault, reads the
 one item, locks the vault again when the command exits, and says which
 database host it is about to use before running anything. If the shell
 already holds an unlocked `BW_SESSION`, that is used and left alone.
-Only the three variables above are exported; the session key never is.
+Only the variables above are exported; the session key never is.
 
 The prompt needs a terminal, so a `:prod` script cannot run from a
 non-interactive shell — the wrapper says so and exits rather than

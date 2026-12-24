@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { del, put } from '@vercel/blob';
 import { eq } from 'drizzle-orm';
 
+import { publicBlobToken } from './blob-tokens';
 import { getDb } from './db/client';
 import * as schema from './db/schema';
 
@@ -11,8 +12,8 @@ import * as schema from './db/schema';
  * two-backend shape as `blob-storage.ts` for published HTML, so the upload flow
  * is identical everywhere:
  *
- *   - Production (`BLOB_READ_WRITE_TOKEN` set): Vercel Blob, public access. The
- *     locator is the absolute blob URL.
+ *   - Production (`BLOB_READ_WRITE_TOKEN` set): Vercel Blob, the public store.
+ *     The locator is the absolute blob URL.
  *   - Local dev / CI / e2e (no token): the `logo_blobs` Postgres table, bytes
  *     base64-encoded in a text column. The locator is `db:{key}`.
  *
@@ -22,12 +23,6 @@ import * as schema from './db/schema';
  */
 
 const DB_PREFIX = 'db:';
-
-/** Passed on every call, as in `blob-storage.ts`, so that Blob's client never
- *  picks a store for itself. */
-function blobToken(): string | undefined {
-  return process.env.BLOB_READ_WRITE_TOKEN || undefined;
-}
 
 /** SHA-256 of the asset bytes, hex. Feeds the content-addressed blob key and
  *  the manifest-style provenance the canonical tier records (§5). */
@@ -41,7 +36,7 @@ export async function putLogo(
   bytes: Buffer,
   contentType: string,
 ): Promise<string> {
-  const token = blobToken();
+  const token = publicBlobToken();
   if (token) {
     const blob = await put(key, bytes, {
       access: 'public',
@@ -122,5 +117,5 @@ export async function deleteLogo(locator: string): Promise<void> {
     await getDb().delete(schema.logoBlobs).where(eq(schema.logoBlobs.key, key));
     return;
   }
-  await del(locator, { token: blobToken() });
+  await del(locator, { token: publicBlobToken() ?? undefined });
 }
