@@ -22,15 +22,24 @@
  *    view it copies (`StoredView.copied`), and the app's next write drops the
  *    mark, so the two are never confused.
  *
- * Nothing in the public store is changed or deleted. The script also lists
- * what is in the public store and shouldn't be, which is what reading an
+ * Copying changes and deletes nothing in the public store. It also lists what
+ * is in the public store and shouldn't be, which is what reading an
  * out-of-date copy while publishing would have left there.
+ *
+ *   pnpm api-files:copy:prod --delete-old           # say what would be deleted
+ *   pnpm api-files:copy:prod --delete-old --apply   # delete it
+ *
+ * The last step of the move: delete the files the app no longer reads from the
+ * public store, the public site snapshot's (`site/v1/`) as well as the API's
+ * (`api/v1/`). It can't be undone, and deletes nothing at all unless the
+ * private store has everything it should. Published pages, their data files
+ * and logos stay where they are.
  *
  * Exits 0 when there is nothing more to do, 1 when something needs another run
  * or a person.
  */
 
-import { get, list } from '@vercel/blob';
+import { BlobServiceRateLimited, del, get, list, type ListBlobResultBlob } from '@vercel/blob';
 import { eq } from 'drizzle-orm';
 
 import {
@@ -54,7 +63,7 @@ import {
 } from '@/lib/public-api/store';
 import { navKey } from '@/lib/public-site/format';
 import { publicWorkspaceIds } from '@/lib/public-site/refresh';
-import { BLOB_LIMIT_MS, withTimeLimit } from '@/lib/time-limits';
+import { BLOB_LIMIT_MS, isUnavailable, withTimeLimit } from '@/lib/time-limits';
 
 /** Well under what Blob allows on our plan (75 writes and 120 reads a second),
  *  which the running app shares. */
@@ -65,13 +74,21 @@ const AT_ONCE = 8;
  *  database to explain it is not one still being published. */
 const IN_PROGRESS_MS = 10 * 60 * 1000;
 
+/** What the app keeps in the private store, and used to keep in the public one. */
+const MOVED = ['api/v1/', 'site/v1/'];
+/** Files deleted by one request. Each counts as a write to Blob. */
+const DELETE_BATCH = 40;
+/** The public store must have gone this long without a write to `MOVED`: a
+ *  newer one means that some deployment still uses it. */
+const QUIET_MS = 30 * 60 * 1000;
+
 /** Storage key → when it was written. */
 type Listing = Map<string, Date>;
 
 const read = pace(READS_PER_SECOND, () => 1);
 
-async function listStore(token: string, prefix: string): Promise<Listing> {
-  const found: Listing = new Map();
+async function listBlobs(token: string, prefix: string): Promise<ListBlobResultBlob[]> {
+  const found: ListBlobResultBlob[] = [];
   let cursor: string | undefined;
   do {
     const page = await read(() =>
@@ -79,10 +96,14 @@ async function listStore(token: string, prefix: string): Promise<Listing> {
         list({ token, prefix, cursor, limit: 1000, abortSignal }),
       ),
     );
-    for (const blob of page.blobs) found.set(blob.pathname, blob.uploadedAt);
+    found.push(...page.blobs);
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
   return found;
+}
+
+async function listStore(token: string, prefix: string): Promise<Listing> {
+  return new Map((await listBlobs(token, prefix)).map((blob) => [blob.pathname, blob.uploadedAt]));
 }
 
 function readPublic(key: string): Promise<string | null> {
@@ -274,9 +295,9 @@ function section(title: string, lines: readonly string[]): void {
 }
 
 export async function runCli(argv: string[]): Promise<number> {
-  const unknown = argv.filter((a) => a !== '--apply');
+  const unknown = argv.filter((a) => a !== '--apply' && a !== '--delete-old');
   if (unknown.length > 0) {
-    console.error('usage: api-files:copy [--apply]');
+    console.error('usage: api-files:copy [--delete-old] [--apply]');
     return 2;
   }
   const apply = argv.includes('--apply');
@@ -286,6 +307,7 @@ export async function runCli(argv: string[]): Promise<number> {
     console.log('No Blob stores are configured, so these files are in Postgres: there is nothing to copy.');
     return 0;
   }
+  if (argv.includes('--delete-old')) return deleteOld(publicToken, privateToken, apply);
   paceObjectWrites(WRITES_PER_SECOND);
   console.log(
     apply
@@ -436,6 +458,110 @@ export async function runCli(argv: string[]): Promise<number> {
   const again = failed.length + incomplete.length + problems.length + unexplained.length + snapshotsMissing > 0;
   console.log(again ? '\nNot finished: see above.' : apply ? '\nDone.' : '\nDry run finished.');
   return again ? 1 : 0;
+}
+
+/** Why the public copy of a publication is still needed, or null. */
+async function stillNeeded(row: Row, inPublic: readonly string[], inPrivate: Listing): Promise<string | null> {
+  const viewKey = publishedViewKey(row.id);
+  const [publicText, privateText] = await Promise.all([
+    inPublic.includes(viewKey) ? readPublic(viewKey) : null,
+    readPrivate(viewKey),
+  ]);
+  const ours = parseView(privateText);
+  if (!ours) return 'not in the private store';
+  const missing = [...namedKeys(row.id, ours)].filter((key) => !inPrivate.has(key));
+  if (missing.length > 0) return `missing from the private store: ${missing.join(' ')}`;
+  const theirs = parseView(publicText);
+  if (!theirs || publicText === null) return null;
+  const behind = ours.copied
+    ? ours.copied.from !== resourceHash(publicText)
+    : hasNewer(theirs, ours, new Set(row.pages.map(publishedPageKey)));
+  return behind ? 'published to the public store since it was copied' : null;
+}
+
+/** Delete from the public store what the app now keeps in the private one. */
+async function deleteOld(publicToken: string, privateToken: string, apply: boolean): Promise<number> {
+  // The database first, so that whatever it has was written to the stores
+  // before they are listed.
+  const [rows, workspaces] = await Promise.all([readPublications(), publicWorkspaceIds()]);
+  const [inPublic, inPrivate] = await Promise.all([listBlobs(publicToken, ''), listBlobs(privateToken, '')]);
+  // The private store has files under the same names, so be sure which is which.
+  if (
+    inPublic.some((blob) => !new URL(blob.url).hostname.endsWith('.public.blob.vercel-storage.com')) ||
+    inPrivate.some((blob) => !new URL(blob.url).hostname.endsWith('.private.blob.vercel-storage.com'))
+  ) {
+    console.error('BLOB_READ_WRITE_TOKEN is not a public store\'s, or the other not a private one\'s. Nothing was deleted.');
+    return 1;
+  }
+  const isOld = (blob: ListBlobResultBlob) => MOVED.some((prefix) => blob.pathname.startsWith(prefix));
+  const old = inPublic.filter(isOld);
+  const kept = new Map<string, number>();
+  for (const blob of inPublic) {
+    if (isOld(blob)) continue;
+    const top = blob.pathname.includes('/') ? `${blob.pathname.split('/')[0]}/` : blob.pathname;
+    kept.set(top, (kept.get(top) ?? 0) + 1);
+  }
+  const newest = Math.max(0, ...old.map((blob) => blob.uploadedAt.getTime()));
+
+  section('Public store', [
+    ...MOVED.map(
+      (prefix) => `${apply ? 'to delete' : 'would delete'}: ${old.filter((b) => b.pathname.startsWith(prefix)).length} files under ${prefix}`,
+    ),
+    ...(old.length > 0 ? [`the newest of them was written ${new Date(newest).toISOString()}`] : []),
+    ...[...kept].map(([top, n]) => `not touched: ${n} files under ${top}`),
+  ]);
+  if (old.length === 0) {
+    console.log('\nDone: there is nothing to delete.');
+    return 0;
+  }
+
+  const files: Listing = new Map(inPrivate.map((blob) => [blob.pathname, blob.uploadedAt]));
+  const publicIds = byPublication(
+    new Map(old.filter((b) => b.pathname.startsWith('api/v1/')).map((b) => [b.pathname, b.uploadedAt])),
+  );
+  const wrong: string[] = [];
+  if (rows.length === 0) wrong.push('there are no publications in this database: is it the right one?');
+  if (newest > Date.now() - QUIET_MS) {
+    wrong.push('files were written there in the last half hour, so a deployment may still be using it');
+  }
+  for (const id of workspaces) {
+    if (!files.has(navKey(id))) wrong.push(`workspace ${id} has no public site snapshot in the private store`);
+  }
+  await mapWithConcurrency(rows, AT_ONCE, async (row) => {
+    const mine = publicIds.get(row.id);
+    const why = mine && (await stillNeeded(row, mine, files));
+    if (why) wrong.push(`${nameOf(row)}: ${why}`);
+  });
+  if (wrong.length > 0) {
+    section('Still needed, so nothing was deleted:', wrong);
+    return 1;
+  }
+  console.log(
+    `\nThe private store has the ${rows.filter((r) => publicIds.has(r.id)).length} publications these files are of, ` +
+      `and the snapshots of all ${workspaces.length} public workspaces.`,
+  );
+  if (!apply) {
+    console.log('\nDry run finished: nothing was deleted. Run with --apply to delete them. It can\'t be undone.');
+    return 0;
+  }
+
+  const inTurn = pace(WRITES_PER_SECOND / DELETE_BATCH, (err) => {
+    if (err instanceof BlobServiceRateLimited) return err.retryAfter;
+    return isUnavailable(err) ? 0 : null;
+  });
+  for (let i = 0; i < old.length; i += DELETE_BATCH) {
+    const urls = old.slice(i, i + DELETE_BATCH).map((blob) => blob.url);
+    await inTurn(() =>
+      withTimeLimit(BLOB_LIMIT_MS, 'deleting old files', (abortSignal) =>
+        del(urls, { token: publicToken, abortSignal }),
+      ),
+    );
+    const done = i + urls.length;
+    if (done % 2000 === 0) console.log(`deleted ${done} of ${old.length}`);
+  }
+  const left = (await Promise.all(MOVED.map((prefix) => listBlobs(publicToken, prefix)))).flat().length;
+  console.log(left > 0 ? `\nNot finished: ${left} files are still there. Run this again.` : `\nDone: deleted ${old.length} files.`);
+  return left > 0 ? 1 : 0;
 }
 
 /**

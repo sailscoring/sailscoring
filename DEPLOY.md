@@ -264,9 +264,17 @@ running until then doesn't read.
 **The old copies stay in the public store**, under `site/v1/` and `api/v1/`, and
 nothing updates them any more. Rolling back to the old deployment is therefore
 possible, but its API would show each series as it was at the switch, including
-any unpublished since. Deleting those copies is a separate, later step, once
-rolling back is out of the question: they are still readable by anyone who has
-their address. No command does it.
+any unpublished since. They are also still readable by anyone who has their
+address, so once rolling back is out of the question, delete them:
+
+```sh
+pnpm api-files:copy:prod --delete-old           # report only
+pnpm api-files:copy:prod --delete-old --apply   # can't be undone
+```
+
+It deletes nothing unless the private store has every publication and snapshot
+it should. After this a rolled-back deployment's API has no published results
+until each series is next published with something changed.
 
 ## 5. Provision Resend
 

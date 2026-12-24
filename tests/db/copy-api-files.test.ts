@@ -24,7 +24,12 @@ import * as series from '@/lib/api-handlers/series';
 import { servePublishedResource } from '@/lib/public-api/serve';
 import { publishedResourceKey, publishedViewKey, resourceHash, type StoredView } from '@/lib/public-api/store';
 import { navKey, type SiteNav } from '@/lib/public-site/format';
-import { deferPublicSiteRefresh, rebuildWorkspace, withPublicSiteRefresh } from '@/lib/public-site/refresh';
+import {
+  deferPublicSiteRefresh,
+  publicWorkspaceIds,
+  rebuildWorkspace,
+  withPublicSiteRefresh,
+} from '@/lib/public-site/refresh';
 import { getPublishedBySeries } from '@/lib/published-repository';
 import { runCli } from '@/scripts/copy-api-files';
 import { FakeStore, startFakeBlob, type FakeBlob } from '../fake-blob-stores';
@@ -408,6 +413,104 @@ describe.skipIf(!DATABASE_URL)('copying the API files to the private store', () 
     expect(output).toContain('should have: 2\n');
     expect(output).toContain('left-behind.json');
     expect(output).not.toContain('still-here.json');
+  });
+
+  describe('deleting the old files from the public store', () => {
+    /** The test database may hold other tests' workspaces, and get more at any
+     *  moment: whenever the stores are listed, each has a snapshot. */
+    const giveOthersSnapshots = async (request: string) => {
+      if (!request.startsWith('GET vercel.com/api/blob')) return;
+      for (const id of await publicWorkspaceIds()) {
+        if (id !== ctx.workspaceId) closed.put(navKey(id), '{}');
+      }
+    };
+    const apiFiles = () =>
+      new Map([...closed.files].filter(([key]) => key.startsWith('api/v1/')));
+    const age = () => {
+      for (const file of open.files.values()) file.uploadedAt = new Date(Date.now() - 60 * 60 * 1000);
+    };
+
+    beforeEach(async () => {
+      open.put('p/club/league/index-abc', '<html>', 'text/html; charset=utf-8');
+      open.put('logos/burgee.png', 'png', 'image/png');
+      open.put('site/v1/workspaces.json', '{}');
+      open.put(publishedResourceKey(uuid(), 'standings'), '{}');
+      await copy('--apply');
+      closed.put(navKey(ctx.workspaceId), '{}');
+      blob.onRequest = giveOthersSnapshots;
+      age();
+    });
+
+    test('says what it would delete, and deletes nothing, unless told to', async () => {
+      const before = new Map(open.files);
+      expect(await copy('--delete-old')).toBe(0);
+      expect(output).toContain('would delete: 1 files under site/v1/');
+      expect(output).toContain(`not touched: ${open.keys('p/').length} files under p/`);
+      expect(output).toContain('not touched: 1 files under logos/');
+      expect(output).toContain('Dry run finished');
+      expect(open.files).toEqual(before);
+    });
+
+    test('deletes them, leftovers too, and nothing else', async () => {
+      const id = await publicationId();
+      const kept = apiFiles();
+      const others = open.keys().filter((key) => !/^(api|site)\//.test(key));
+      expect(others).toContain('p/club/league/index-abc');
+      blob.refuse = { writes: 2, retryAfter: 0 };
+      expect(await copy('--delete-old', '--apply')).toBe(0);
+      expect(open.keys()).toEqual(others);
+      expect(apiFiles()).toEqual(kept);
+      expect((await served(id, 'standings')).status).toBe(200);
+
+      expect(await copy('--delete-old', '--apply')).toBe(0);
+      expect(output).toContain('there is nothing to delete');
+    });
+
+    test.each<[string, () => Promise<void> | void, string]>([
+      ['a publication was never copied', async () => {
+        const id = await publicationId();
+        for (const key of closed.keys(`api/v1/${id}/`)) closed.files.delete(key);
+      }, 'not in the private store'],
+      ['a file is missing from the private store', async () => {
+        closed.files.delete(publishedResourceKey(await publicationId(), 'standings'));
+      }, 'missing from the private store: api/v1/'],
+      ['something was published there since', async () => {
+        await rename(seriesId, sailors[0]!, 0, 'Helm Renamed');
+        await beforeSwitch(() => publishSeries(ctx, seriesId, {}));
+        age();
+      }, 'published to the public store since it was copied'],
+      ['a workspace has no snapshot', () => {
+        closed.files.delete(navKey(ctx.workspaceId));
+      }, 'has no public site snapshot'],
+      ['a deployment may still be writing there', () => {
+        open.put('site/v1/workspaces.json', '{}');
+      }, 'written there in the last half hour'],
+      ['the two tokens are the wrong way round', () => {
+        vi.stubEnv('BLOB_READ_WRITE_TOKEN', closed.token);
+        vi.stubEnv('BLOB_PRIVATE_READ_WRITE_TOKEN', open.token);
+      }, 'Nothing was deleted'],
+    ])('deletes nothing if %s', async (_, spoil, says) => {
+      await spoil();
+      const before = [new Map(open.files), apiFiles()];
+      try {
+        expect(await copy('--delete-old', '--apply')).toBe(1);
+      } finally {
+        vi.stubEnv('BLOB_READ_WRITE_TOKEN', open.token);
+        vi.stubEnv('BLOB_PRIVATE_READ_WRITE_TOKEN', closed.token);
+      }
+      expect(output).toContain(says);
+      expect([open.files, apiFiles()]).toEqual(before);
+    });
+
+    test('goes ahead where the app has published since the switch', async () => {
+      const id = await publicationId();
+      await rename(seriesId, sailors[0]!, 0, 'Helm Renamed');
+      await app(() => publishSeries(ctx, seriesId, {}));
+      age();
+      expect(await copy('--delete-old', '--apply')).toBe(0);
+      expect(open.keys('api/v1/')).toEqual([]);
+      expect((await served(id, 'standings')).text).toContain('Helm Renamed');
+    });
   });
 
   test('the snapshot is built in the private store, and again without what was unpublished since', async () => {
