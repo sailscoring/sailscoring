@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { pace } from '@/lib/pace';
 
@@ -37,4 +37,21 @@ it('passes on an error it is not told to try again', async () => {
     }),
   ).rejects.toThrow('no such store');
   expect(calls).toBe(1);
+});
+
+it('never asks for a negative wait when the clock moves on between two looks at it', async () => {
+  let now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now++);
+  const warnings: string[] = [];
+  const onWarning = (w: Error) => warnings.push(w.name);
+  process.on('warning', onWarning);
+  try {
+    expect(await pace(30, () => null)(async () => 'done')).toBe('done');
+    // Node emits its warnings a tick later.
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.off('warning', onWarning);
+    clock.mockRestore();
+  }
+  expect(warnings).toEqual([]);
 });

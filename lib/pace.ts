@@ -19,7 +19,7 @@ export function pace(perSecond: number, retryAfter: (err: unknown) => number | n
     for (let attempt = 1; ; attempt++) {
       const at = Math.max(Date.now(), nextAt);
       nextAt = at + 1000 / perSecond;
-      await sleep(at - Date.now());
+      await sleep(Math.max(0, at - Date.now()));
       try {
         return await call();
       } catch (err) {
