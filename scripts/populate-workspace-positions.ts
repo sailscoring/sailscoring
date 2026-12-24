@@ -166,6 +166,11 @@ if (require.main === module) {
       code = await runCli(process.argv.slice(2));
     } catch (err) {
       console.error(err instanceof Error ? err.message : String(err));
+      // A failed query's own message is only its SQL; why it failed is beneath.
+      for (let cause = (err as Error)?.cause; cause; cause = (cause as Error)?.cause) {
+        const { code, message } = cause as { code?: string; message?: string };
+        console.error('caused by:', [code, message || String(cause)].filter(Boolean).join(' '));
+      }
     }
     await getDbClient().end();
     process.exit(code);
