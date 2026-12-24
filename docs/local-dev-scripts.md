@@ -188,6 +188,13 @@ locally rather than accepting the default of half the cores, which on a
 12-core machine meant six workers and a load average near 27. Override
 the worker count for one run with `pnpm test:e2e --workers=N`.
 
+The suite doesn't reach the production logo host. `.env.test` leaves
+`NEXT_PUBLIC_CANONICAL_LOGOS_URL` empty, so the build under test serves the
+built-in logos (the sponsors' among them) from its own `/canonical-logos/`,
+and `playwright.config.ts` stops the browser resolving
+`logos.sailscoring.ie`. A page that hardcodes that host shows a broken image,
+and `e2e/sponsor-logos.spec.ts` fails.
+
 ### `pnpm test:e2e:mobile`
 
 The same suite in a second Playwright project, `mobile`: a Pixel 7 (touch,

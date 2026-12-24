@@ -75,6 +75,18 @@ export default defineConfig({
     // no locator in the report. Bounding them keeps the failure attached to
     // the action that actually hung.
     actionTimeout: 20_000,
+    // Keep the browser off the production logo host. The build under test
+    // serves the built-in logos itself (NEXT_PUBLIC_CANONICAL_LOGOS_URL is
+    // empty in .env.test), so nothing should ask for it; this makes sure of
+    // it when a URL is hardcoded, or when a local run reuses a server built
+    // with other settings. The host sees a request for every page the suite
+    // opens otherwise, and they are billed. At launch rather than with
+    // `route()`, because that covers every context a spec opens for itself
+    // and leaves the HTTP cache on. e2e/sponsor-logos.spec.ts checks that the
+    // logos still show.
+    launchOptions: {
+      args: ['--host-resolver-rules=MAP logos.sailscoring.ie ~NOTFOUND'],
+    },
   },
   // One project per run: the desktop one (`pnpm test:e2e`), or the whole
   // suite again at phone size (`pnpm test:e2e:mobile`, which sets
