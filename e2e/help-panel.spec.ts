@@ -112,6 +112,13 @@ test('the /help pages keep their plain link and grow no panel', async ({ page })
   // On the help pages the header control is the link it always was — a panel
   // here would duplicate every section id in the document.
   await expect(page.getByRole('link', { name: 'Help', exact: true })).toBeVisible();
+  // A search that answers shows the page is listening for keys. Pressed any
+  // earlier, `h` could be lost, and the check below would pass regardless.
+  const search = page.getByTestId('help-search');
+  await search.fill('discard');
+  await expect(page.getByTestId('help-search-results')).toContainText('Discard rules');
+  await search.blur();
+  await expect(search).not.toBeFocused();
   await page.keyboard.press('h');
   await expect(page.getByTestId('help-panel')).toHaveCount(0);
 });
