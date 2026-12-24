@@ -32,7 +32,7 @@ type Open =
 /**
  * The pages of a series and everything done to them. The same card at every
  * stage and for every kind of series: the title and Publish, the URL to give
- * out, a row per page, and + Add page.
+ * out, a row per page, + Add page, and Unpublish series.
  */
 export function PagesCard({
   pub,
@@ -110,7 +110,19 @@ export function PagesCard({
               ))}
             </ul>
           </div>
-          <AddPage pub={pub} onClick={() => setOpen({ kind: 'add' })} />
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 empty:hidden">
+            <AddPage pub={pub} onClick={() => setOpen({ kind: 'add' })} />
+            {pub.isPublished && canPublish && (
+              <Button
+                variant="link"
+                className="h-auto px-0 py-0 underline decoration-primary/40"
+                onClick={() => pub.handleUnpublishSeries()}
+                disabled={pub.busy}
+              >
+                Unpublish series…
+              </Button>
+            )}
+          </div>
           <FtpPublishNote pub={pub} />
         </>
       )}

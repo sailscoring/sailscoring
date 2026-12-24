@@ -573,7 +573,7 @@ test('workspace Published page lists a publication and unpublishing frees the sl
 
   // Unpublishing from the Publishing tab: the confirmation lands on top of
   // it, and answering it leaves the tab back in its first-publish state.
-  await tab.getByRole('button', { name: 'Unpublish series…' }).click();
+  await tab.getByTestId('pages-card').getByRole('button', { name: 'Unpublish series…' }).click();
   await expect(page.getByTestId('confirm-dialog')).toContainText(
     'Unpublish HYC Autumn League 2026?',
   );

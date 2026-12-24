@@ -207,8 +207,8 @@ export default function Publishing() {
           goes offline straight away and drops out of the links on the series’ other pages, which
           stay live. If the series still has the page it goes back to{' '}
           <strong className="text-foreground">Not published</strong>, unticked, so it stays unpublished until
-          you tick it again. <strong className="text-foreground">Unpublish…</strong> at the foot of the tab
-          does the same for every page of the series.
+          you tick it again. <strong className="text-foreground">Unpublish series…</strong> below the
+          list of pages takes every page of the series offline at once.
         </p>
         <p>
           <strong className="text-foreground">Pages the series no longer has:</strong>{' '}

@@ -1,6 +1,5 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
 import { useFeatures } from '@/components/features-provider';
 import { useSeriesPublish } from '@/components/series-publish';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
@@ -62,17 +61,6 @@ export function PublishingTab({ series, fleets }: { series: Series; fleets: Flee
       <YourWebsiteCard pub={pub} />
 
       <PageSettingsCard pub={pub} editable={settingsEditable} />
-
-      {pub.isPublished && canPublish && (
-        <Button
-          variant="link"
-          className="h-auto px-1 py-0 underline decoration-primary/40"
-          onClick={() => pub.handleUnpublishSeries()}
-          disabled={pub.busy}
-        >
-          Unpublish series…
-        </Button>
-      )}
     </div>
   );
 }
