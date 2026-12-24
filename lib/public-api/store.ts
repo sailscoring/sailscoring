@@ -40,22 +40,30 @@ export function publishedResourceKey(publicationId: string, path: string): strin
   return `${ROOT}/${publicationId}/${path === '' ? 'publication' : path}.json`;
 }
 
-function viewKey(publicationId: string): string {
+/** The storage key of a publication's stored view. */
+export function publishedViewKey(publicationId: string): string {
   return `${ROOT}/${publicationId}/_view.json`;
 }
 
 const WRITE_CONCURRENCY = 16;
 
-interface StoredView {
+export interface StoredView {
   version: 1;
   view: PublishedViewState;
   facts: PublicationFacts;
   /** Resource path → content hash of what is stored there. */
   hashes: Record<string, string>;
+  /**
+   * Only on a view `scripts/copy-api-files.ts` copied from the public store:
+   * the hash of the text it copied, and whether everything it names came too.
+   * The app's next write leaves this out, which is how the script knows not to
+   * copy over it.
+   */
+  copied?: { from: string; complete: boolean };
 }
 
 async function readStoredView(publicationId: string): Promise<StoredView | null> {
-  const text = await readPublishedObject(viewKey(publicationId));
+  const text = await readPublishedObject(publishedViewKey(publicationId));
   if (!text) return null;
   const stored = JSON.parse(text) as StoredView;
   return stored.version === 1 ? stored : null;
@@ -111,7 +119,8 @@ async function identitySlugs(
   return new Map(rows.flatMap((r) => (r.slug ? [[r.competitorId, r.slug] as const] : [])));
 }
 
-function hashOf(text: string): string {
+/** The hash a stored view keeps of a resource's text. */
+export function resourceHash(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
@@ -164,7 +173,7 @@ export async function writePublishedView(args: {
   const writes: Array<{ path: string; json: string }> = [];
   for (const [path, body] of resources) {
     const json = JSON.stringify(body);
-    hashes[path] = hashOf(json);
+    hashes[path] = resourceHash(json);
     if (previous[path] !== hashes[path]) writes.push({ path, json });
   }
   await mapWithConcurrency(writes, WRITE_CONCURRENCY, ({ path, json }) =>
@@ -175,7 +184,7 @@ export async function writePublishedView(args: {
     deletePublishedObject(publishedResourceKey(publicationId, path)),
   );
   const next: StoredView = { version: 1, view, facts, hashes };
-  await putPublishedObject(viewKey(publicationId), JSON.stringify(next));
+  await putPublishedObject(publishedViewKey(publicationId), JSON.stringify(next));
   if (writes.length > 0 || removed.length > 0) await purgePublishedApiCache(publicationId);
 }
 
@@ -186,6 +195,6 @@ export async function deletePublishedView(publicationId: string): Promise<void> 
   await mapWithConcurrency(paths, WRITE_CONCURRENCY, (path) =>
     deletePublishedObject(publishedResourceKey(publicationId, path)),
   );
-  await deletePublishedObject(viewKey(publicationId));
+  await deletePublishedObject(publishedViewKey(publicationId));
   if (paths.length > 0) await purgePublishedApiCache(publicationId);
 }

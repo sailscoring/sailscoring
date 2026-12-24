@@ -21,7 +21,7 @@ export async function GET(req: Request): Promise<Response> {
   if (req.headers.get('authorization') !== `Bearer ${secret}`) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const changed = await rebuildAllPublicSites();
+  const { changed } = await rebuildAllPublicSites();
   if (changed.length > 0) {
     // A forced rebuild that changes anything means some writer missed its
     // refresh: worth seeing in the logs.

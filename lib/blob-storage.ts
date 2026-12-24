@@ -1,12 +1,13 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { del, get, put } from '@vercel/blob';
+import { BlobServiceRateLimited, del, get, put } from '@vercel/blob';
 import { eq } from 'drizzle-orm';
 
 import { privateBlobToken, publicBlobToken } from './blob-tokens';
 import { getDb } from './db/client';
 import * as schema from './db/schema';
-import { BLOB_LIMIT_MS, withTimeLimit } from './time-limits';
+import { pace, type Pace } from './pace';
+import { BLOB_LIMIT_MS, isUnavailable, withTimeLimit } from './time-limits';
 
 /**
  * Storage for what publishing writes (ADR-008 Phase 9). Two kinds of file:
@@ -97,11 +98,29 @@ export async function deletePublishedHtml(locator: string): Promise<void> {
   await deleteFromBlob(locator, publicBlobToken() ?? undefined);
 }
 
+let objectWrites: Pace = (call) => call();
+
+/**
+ * Write and delete published objects no faster than `perSecond` from here on,
+ * waiting and trying again when Blob refuses one. For a script that writes
+ * thousands of them: Blob allows 75 writes a second on our plan, deletes
+ * included, the app's own among them, and its client doesn't try again
+ * when it is refused for going over.
+ */
+export function paceObjectWrites(perSecond: number): void {
+  objectWrites = pace(perSecond, (err) => {
+    if (err instanceof BlobServiceRateLimited) return err.retryAfter;
+    return isUnavailable(err) ? 0 : null;
+  });
+}
+
 /** Store `text` at `key`, overwriting any previous content. */
 export async function putPublishedObject(key: string, text: string): Promise<void> {
   const token = privateBlobToken();
   if (token) {
-    await writeToBlob(key, text, { access: 'private', token, contentType: OBJECT_TYPE });
+    await objectWrites(() =>
+      writeToBlob(key, text, { access: 'private', token, contentType: OBJECT_TYPE }),
+    );
     return;
   }
   await writeFallback(key, text);
@@ -169,7 +188,7 @@ export async function readPublishedObjectIfChanged(
 /** Delete the object at `key`. Idempotent. */
 export async function deletePublishedObject(key: string): Promise<void> {
   const token = privateBlobToken();
-  if (token) await deleteFromBlob(key, token);
+  if (token) await objectWrites(() => deleteFromBlob(key, token));
   else await deleteFallback(key);
 }
 

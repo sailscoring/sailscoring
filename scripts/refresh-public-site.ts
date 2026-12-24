@@ -12,10 +12,13 @@
  * changed, so it is cheap to run when in doubt.
  *
  * Run from a terminal, it can't reach the CDN, so it prints the purge command
- * for the workspaces whose snapshot changed.
+ * for the workspaces whose snapshot changed. Exits 1 if any could not be
+ * rebuilt; running it again is safe.
  */
 
 import { printPublicCacheReminder } from './public-cache-reminder';
+import { paceObjectWrites } from '@/lib/blob-storage';
+import { blobTokenProblem } from '@/lib/blob-tokens';
 import {
   rebuildAllPublicSites,
   rebuildInstance,
@@ -25,19 +28,27 @@ import {
 /** Past this many, the purge reminder names the whole CDN, not each workspace. */
 const MAX_LISTED = 16;
 
+/** Well under what Blob allows, which the running app shares. */
+const WRITES_PER_SECOND = 30;
+
 function usage(): never {
   console.error('usage: public-site:refresh <workspace-id>… | --all');
   process.exit(2);
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<number> {
   const args = process.argv.slice(2);
   if (args.length === 0) usage();
   if (args.some((a) => a.startsWith('-') && a !== '--all')) usage();
 
+  const problem = blobTokenProblem();
+  if (problem) throw new Error(problem);
+  paceObjectWrites(WRITES_PER_SECOND);
+
   let changed: string[];
+  let failed: string[] = [];
   if (args.includes('--all')) {
-    changed = await rebuildAllPublicSites();
+    ({ changed, failed } = await rebuildAllPublicSites());
   } else {
     changed = [];
     for (const id of args) {
@@ -46,7 +57,7 @@ async function main(): Promise<void> {
     await rebuildInstance({ force: true });
   }
   if (changed.length === 0) {
-    console.log('every snapshot was already current');
+    if (failed.length === 0) console.log('every snapshot was already current');
   } else if (changed.length <= MAX_LISTED) {
     console.log(`rebuilt ${changed.length} workspace snapshot(s): ${changed.join(' ')}`);
     printPublicCacheReminder(changed);
@@ -58,10 +69,15 @@ async function main(): Promise<void> {
         '  pnpm vercel cache purge',
     );
   }
+  if (failed.length > 0) {
+    console.error(`could not rebuild ${failed.length} snapshot(s): ${failed.join(' ')}. Run this again.`);
+    return 1;
+  }
+  return 0;
 }
 
 main().then(
-  () => process.exit(0),
+  (code) => process.exit(code),
   (err) => {
     console.error(err);
     for (let cause = (err as Error)?.cause; cause; cause = (cause as Error)?.cause) {

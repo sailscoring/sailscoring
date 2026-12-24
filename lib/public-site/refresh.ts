@@ -263,16 +263,22 @@ function refreshDirectoryNow(): Promise<void> {
  * Rebuild every snapshot from scratch, ignoring the digests: the daily
  * backstop for a writer that missed its refresh, or an input a digest misses.
  * Only objects whose content changed are written, and only workspaces whose
- * snapshot changed are purged. Returns the workspaces that changed.
+ * snapshot changed are purged. Returns the workspaces that changed, and what
+ * could not be rebuilt, which is logged.
  */
-export async function rebuildAllPublicSites(): Promise<string[]> {
-  const rows = await getDb().execute<{ id: string }>(sql`
-    select id from organization o
-    where exists (select 1 from published_series p where p.workspace_id = o.id)
-       or exists (select 1 from rankings k where k.workspace_id = o.id and k.published_at is not null)
-       or exists (select 1 from as_published_rankings a where a.workspace_id = o.id)`);
+export async function rebuildAllPublicSites(): Promise<{ changed: string[]; failed: string[] }> {
   const changed: string[] = [];
-  for (const { id } of rows) {
+  const failed: string[] = [];
+  const rebuildQuietly = async (rebuild: () => Promise<boolean>, what: string) => {
+    try {
+      return await rebuild();
+    } catch (err) {
+      console.error(`public site rebuild failed for ${what} (non-fatal):`, err);
+      failed.push(what);
+      return false;
+    }
+  };
+  for (const id of await publicWorkspaceIds()) {
     if (await rebuildQuietly(() => rebuildWorkspace(id, { force: true }), id)) {
       changed.push(id);
       await purgePublishedCache(id);
@@ -281,16 +287,17 @@ export async function rebuildAllPublicSites(): Promise<string[]> {
   if (await rebuildQuietly(() => rebuildInstance({ force: true }), 'instance')) {
     await purgeDirectoryCache();
   }
-  return changed;
+  return { changed, failed };
 }
 
-async function rebuildQuietly(rebuild: () => Promise<boolean>, what: string): Promise<boolean> {
-  try {
-    return await rebuild();
-  } catch (err) {
-    console.error(`public site rebuild failed for ${what} (non-fatal):`, err);
-    return false;
-  }
+/** Every workspace with something public, and so with a snapshot. */
+export async function publicWorkspaceIds(): Promise<string[]> {
+  const rows = await getDb().execute<{ id: string }>(sql`
+    select id from organization o
+    where exists (select 1 from published_series p where p.workspace_id = o.id)
+       or exists (select 1 from rankings k where k.workspace_id = o.id and k.published_at is not null)
+       or exists (select 1 from as_published_rankings a where a.workspace_id = o.id)`);
+  return rows.map((r) => r.id);
 }
 
 /**
