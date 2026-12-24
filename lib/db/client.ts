@@ -8,6 +8,7 @@ export type SailScoringDb = PostgresJsDatabase<typeof schema>;
 
 let cachedClient: Sql | null = null;
 let cachedDb: SailScoringDb | null = null;
+let cachedLockDb: SailScoringDb | null = null;
 
 function ensureDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -51,4 +52,15 @@ export function getDbClient(): Sql {
     cachedClient = connect();
   }
   return cachedClient;
+}
+
+/**
+ * A pool of its own for the transactions that do nothing but hold a lock
+ * (`lib/db/advisory-lock.ts`). Each keeps its connection for as long as the
+ * work it covers takes, and that work needs connections too: from one pool,
+ * enough holders at once would leave none for any of them to finish with.
+ */
+export function getLockDb(): SailScoringDb {
+  cachedLockDb ??= drizzle(connect(), { schema });
+  return cachedLockDb;
 }

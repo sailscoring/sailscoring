@@ -43,6 +43,7 @@ import { pageContentHash } from '@/lib/publish-page-hash';
 import type { UnscorableRace } from '@/lib/results-export';
 import type { ExportRepos } from '@/lib/public-export';
 import { publicationFacts } from '@/lib/public-api/facts';
+import { withPublicationLock } from '@/lib/publication-lock';
 import { publishedPageKey } from '@/lib/public-api/published-view';
 import { deletePublishedView, writePublishedView } from '@/lib/public-api/store';
 import type {
@@ -613,6 +614,30 @@ export async function publishSeries(
   input: PublishInput,
   opts: PublishOptions = {},
 ): Promise<PublishResult> {
+  const { result, uploadToFtp } = await withPublicationLock(seriesId, () =>
+    updatePublication(workspace, seriesId, input, opts),
+  );
+  // Not under the lock: an upload can take minutes, and the next publish of
+  // the series needn't wait for it.
+  const ftp = await uploadToFtp();
+  return ftp ? { ...result, ftp } : result;
+}
+
+/** A publish that has been saved, and the upload to the club's own site that
+ *  is still to make. */
+interface SavedPublish {
+  result: PublishResult;
+  uploadToFtp: () => Promise<PublishResult['ftp']>;
+}
+
+/** The part of {@link publishSeries} that reads the publication and writes it
+ *  back, for the holder of its lock. */
+async function updatePublication(
+  workspace: WorkspaceContext,
+  seriesId: string,
+  input: PublishInput,
+  opts: PublishOptions,
+): Promise<SavedPublish> {
   const repos = createRepos({ workspaceId: workspace.workspaceId });
   const target = await resolvePublicationTarget(workspace, seriesId, input, opts);
   const { series, existing, id, slug, others } = target;
@@ -705,34 +730,33 @@ export async function publishSeries(
   // FTP paths — after the publication is saved, which stands whatever the
   // upload does. Not on a rebuild: the operator re-render is not the scorer
   // sending results anywhere.
-  const withFtp = async (
-    result: PublishResult,
-    livePages: PublishedSeriesPage[],
-  ): Promise<PublishResult> => {
-    if (opts.rebuildOnly) return result;
-    const ftp = await publishToFtp({
-      workspace,
-      series,
-      files: toBuild,
-      publicationBase: `${appBase()}/p/${workspace.workspaceSlug}/${slug}`,
-      livePageAt: new Map(livePages.map((p) => [p.subPath, p.fleetName])),
-      ...(build.summary?.splitFleet
-        ? {
-            championship: {
-              raceResults: subPathFor({ fleetName: RACE_RESULTS_PAGE, isDefault: false }),
-              ...(scoringNotesLive
-                ? { scoringNotes: subPathFor({ fleetName: SCORING_NOTES_PAGE, isDefault: false }) }
-                : {}),
-              rebuild: async (hrefs) => (await buildPages(hrefs))?.files ?? [],
-            },
-          }
-        : {}),
-      ...(renderSchedule ? { renderSchedule } : {}),
-      ...(opts.ftpUpload ? { upload: opts.ftpUpload } : {}),
-      ...(opts.ftpSleep ? { sleep: opts.ftpSleep } : {}),
-    });
-    return ftp ? { ...result, ftp } : result;
-  };
+  const saved = (result: PublishResult, livePages: PublishedSeriesPage[]): SavedPublish => ({
+    result,
+    uploadToFtp: async () => {
+      if (opts.rebuildOnly) return undefined;
+      return publishToFtp({
+        workspace,
+        series,
+        files: toBuild,
+        publicationBase: `${appBase()}/p/${workspace.workspaceSlug}/${slug}`,
+        livePageAt: new Map(livePages.map((p) => [p.subPath, p.fleetName])),
+        ...(build.summary?.splitFleet
+          ? {
+              championship: {
+                raceResults: subPathFor({ fleetName: RACE_RESULTS_PAGE, isDefault: false }),
+                ...(scoringNotesLive
+                  ? { scoringNotes: subPathFor({ fleetName: SCORING_NOTES_PAGE, isDefault: false }) }
+                  : {}),
+                rebuild: async (hrefs) => (await buildPages(hrefs))?.files ?? [],
+              },
+            }
+          : {}),
+        ...(renderSchedule ? { renderSchedule } : {}),
+        ...(opts.ftpUpload ? { upload: opts.ftpUpload } : {}),
+        ...(opts.ftpSleep ? { sleep: opts.ftpSleep } : {}),
+      });
+    },
+  });
 
   // Hash over exactly what this publish yields: freshly-rendered pages for the
   // built fleets, the data file's JSON, plus each carried page's blob URL as a
@@ -767,7 +791,7 @@ export async function publishSeries(
       if (JSON.stringify(leftOut) !== JSON.stringify(existing.leftOut ?? null)) {
         await savePublished({ ...existing, leftOut });
       }
-      return withFtp(toResult(workspace.workspaceSlug, existing), existing.pages);
+      return saved(toResult(workspace.workspaceSlug, existing), existing.pages);
     }
     // Superseded = the pages being rebuilt this round; a page that carries
     // keeps its blob.
@@ -1006,7 +1030,7 @@ export async function publishSeries(
     });
   }
 
-  return withFtp(toResult(workspace.workspaceSlug, published), pages);
+  return saved(toResult(workspace.workspaceSlug, published), pages);
 }
 
 /**
@@ -1245,11 +1269,16 @@ export async function unpublishById(
   workspace: WorkspaceContext,
   id: string,
 ): Promise<void> {
-  const published = await getPublishedById(id);
-  if (!published || published.workspaceId !== workspace.workspaceId) {
-    throw new NotFoundError('publication');
-  }
-  await unpublish(workspace, published);
+  const mine = async () => {
+    const published = await getPublishedById(id);
+    if (!published || published.workspaceId !== workspace.workspaceId) {
+      throw new NotFoundError('publication');
+    }
+    return published;
+  };
+  const { seriesId } = await mine();
+  // Read again under the lock: a publish may have replaced its pages.
+  await withPublicationLock(seriesId ?? id, async () => unpublish(workspace, await mine()));
 }
 
 /** Unpublish a live series' publication — the publish dialog's convenience
@@ -1258,12 +1287,14 @@ export async function unpublishBySeries(
   workspace: WorkspaceContext,
   seriesId: string,
 ): Promise<void> {
-  const published = await getPublishedBySeries(seriesId);
-  if (!published) return;
-  if (published.workspaceId !== workspace.workspaceId) {
-    throw new NotFoundError('publication');
-  }
-  await unpublish(workspace, published);
+  await withPublicationLock(seriesId, async () => {
+    const published = await getPublishedBySeries(seriesId);
+    if (!published) return;
+    if (published.workspaceId !== workspace.workspaceId) {
+      throw new NotFoundError('publication');
+    }
+    await unpublish(workspace, published);
+  });
 }
 
 /**
@@ -1283,6 +1314,15 @@ export async function unpublishBySeries(
  * asked for, and one that already has a name. The caller is told to use it.
  */
 export async function retractPage(
+  workspace: WorkspaceContext,
+  seriesId: string,
+  subPath: string,
+): Promise<void> {
+  await withPublicationLock(seriesId, () => removePage(workspace, seriesId, subPath));
+}
+
+/** {@link retractPage}, for the holder of the publication's lock. */
+async function removePage(
   workspace: WorkspaceContext,
   seriesId: string,
   subPath: string,
@@ -1368,6 +1408,16 @@ export async function retractPage(
  * says changed.
  */
 export async function movePage(
+  workspace: WorkspaceContext,
+  seriesId: string,
+  subPath: string,
+  input: MovePageInput,
+): Promise<PublishResult> {
+  return withPublicationLock(seriesId, () => changePagePath(workspace, seriesId, subPath, input));
+}
+
+/** {@link movePage}, for the holder of the publication's lock. */
+async function changePagePath(
   workspace: WorkspaceContext,
   seriesId: string,
   subPath: string,

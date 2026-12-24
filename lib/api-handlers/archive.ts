@@ -49,6 +49,7 @@ import { archivePageView, archiveSection } from '@/lib/public-api/archive-view';
 import { publicationFacts } from '@/lib/public-api/facts';
 import { publishedPageKey, type PageView } from '@/lib/public-api/published-view';
 import { deletePublishedView, writePublishedView } from '@/lib/public-api/store';
+import { withPublicationLock } from '@/lib/publication-lock';
 import { summariseArchiveDoc } from '@/lib/publication-summary';
 import { sharedFolderSegment } from '@/lib/published-tree';
 import type { PageNote, PublishedSeries, PublishedSeriesPage, SeriesSponsor } from '@/lib/types';
@@ -383,7 +384,7 @@ export async function putArchiveSeries(
     }
   });
 
-  const published = await publishArchiveSeries(workspace, doc);
+  const published = await withPublicationLock(seriesId, () => publishArchiveSeries(workspace, doc));
 
   // Pinned folder metadata (ADR-011), re-asserted on every ingest like the
   // slug itself: a season files the slug's folder under a workspace season
@@ -429,7 +430,7 @@ export async function putArchiveSeries(
  * after every applying ingest so the public pages exist without a separate
  * publish step. Each standalone fleet is one page; a combined page (#321)
  * stacks its member fleets' results as sections of one page — the members give
- * up their standalone pages.
+ * up their standalone pages. For the holder of the publication's lock.
  */
 async function publishArchiveSeries(
   workspace: WorkspaceContext,
@@ -714,23 +715,25 @@ export async function deleteArchiveSeries(
   if (!existing.asPublished) {
     throw new BadRequestError('not an as-published series');
   }
-  const published = await getPublishedBySeries(seriesId);
-  if (published) {
-    for (const page of published.pages) {
-      await deletePublishedHtml(page.blobUrl);
-    }
-    await deletePublishedView(published.id);
-    // Through the repository rather than a direct delete: that is where the
-    // public site refresh lives, and bypassing it left this path serving a
-    // removed archive.
-    await deletePublished(published.id);
-  }
   const [row] = await getDb()
     .select({ name: schema.series.name })
     .from(schema.series)
     .where(eq(schema.series.id, seriesId))
     .limit(1);
-  await getDb().delete(schema.series).where(eq(schema.series.id, seriesId));
+  await withPublicationLock(seriesId, async () => {
+    const published = await getPublishedBySeries(seriesId);
+    if (published) {
+      for (const page of published.pages) {
+        await deletePublishedHtml(page.blobUrl);
+      }
+      await deletePublishedView(published.id);
+      // Through the repository rather than a direct delete: that is where the
+      // public site refresh lives, and bypassing it left this path serving a
+      // removed archive.
+      await deletePublished(published.id);
+    }
+    await getDb().delete(schema.series).where(eq(schema.series.id, seriesId));
+  });
   await recordActivity(workspace, {
     action: 'series.archive-removed',
     seriesId,

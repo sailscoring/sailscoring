@@ -47,15 +47,23 @@ of hundreds of series rebuilds the workspace once rather than per series.
 A rebuild computes three digests in Postgres — the site part, the people
 part, the instance — and rebuilds only the parts whose digest changed, and
 then writes only objects whose key is new. Afterwards it rechecks the
-digests and goes round again if a concurrent write moved them. The instance
-digest covers every workspace, so its rebuild runs under a Postgres advisory
-lock: a refresh that finds it taken leaves its write to the holder, which
-rechecks the digest after letting go. Two writes don't return
-until the holder has dealt with them, for up to 15 seconds: one from a
-workspace that `workspaces.json` doesn't have yet, on its first publish or at
-a new slug, since all its pages are a 404 until it does; and a change to how a
-workspace is listed in the directory. Keys the nav stops naming are deleted
-a day later, so a reader holding the old nav can still follow it.
+digests and goes round again if a concurrent write moved them.
+
+One rebuild of a workspace runs at a time, under a Postgres advisory lock
+(`lib/db/advisory-lock.ts`), and another waits its turn for up to 15 seconds.
+Each works from the nav and `people.json` the last one wrote, so two at once
+could leave an old timeline in place, or one that nothing names and so nothing
+deletes. Changes to a publication take turns in the same way
+(`lib/publication-lock.ts`), and the refresh follows once that lock is let go.
+
+The instance digest covers every workspace, so its rebuild has a lock of its
+own, which isn't always waited for: a refresh that finds it taken leaves its
+write to the holder, which rechecks the digest after letting go. Two writes
+don't return until the holder has dealt with them, for up to 15 seconds: one
+from a workspace that `workspaces.json` doesn't have yet, on its first publish
+or at a new slug, since all its pages are a 404 until it does; and a change to
+how a workspace is listed in the directory. Keys the nav stops naming are
+deleted a day later, so a reader holding the old nav can still follow it.
 
 Every query, Blob call and purge has a time limit (`lib/time-limits.ts`), so a
 refresh fails rather than hang. A failed refresh never fails the write it

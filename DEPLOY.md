@@ -718,6 +718,10 @@ closing, since the database's error never arrives. So the app's client
   the next query opens a new one.
 - **Starting a transaction:** 10s waiting for a connection.
 - **Opening a connection:** 10s an attempt.
+- **Holding a lock:** a publish and a public site rebuild each hold an
+  advisory lock in a transaction that is otherwise idle, on a second pool of
+  connections (`lib/db/advisory-lock.ts`). It runs a query every 20s, so that
+  the 60s idle limit doesn't end it.
 - **Scripts:** 75s for a query or a transaction's wait and 30s to connect, so
   that the database's 60s is what stops a long statement such as deleting a
   workspace.

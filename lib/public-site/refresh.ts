@@ -3,6 +3,7 @@ import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { mapWithConcurrency } from '../concurrency';
+import { LOCK_POLL_MS, tryWithLock, withLock } from '../db/advisory-lock';
 import { getDb } from '../db/client';
 import { UnavailableError } from '../time-limits';
 import { sql } from 'drizzle-orm';
@@ -53,11 +54,10 @@ const ROUNDS = 3;
  *  its digest, before leaving the rest to the next refresh or the daily
  *  rebuild. */
 const INSTANCE_SETTLE_MS = 60_000;
-/** How long a refresh that can't leave its write to a running instance
- *  rebuild waits for it, and how often it looks. A rebuild that waits its
- *  turn instead looks as often, for as long as another can keep going. */
+/** How long a refresh waits for a rebuild already running: of its workspace,
+ *  or of the instance where it can't leave its write to it. A forced rebuild
+ *  waits for {@link INSTANCE_SETTLE_MS} instead, either way. */
 const HOLDER_WAIT_MS = 15_000;
-const HOLDER_POLL_MS = 100;
 /** How long an object the nav stopped naming is kept for readers that
  *  fetched the previous nav. */
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -304,16 +304,29 @@ async function publicWorkspaceIds(): Promise<string[]> {
  * Rebuild a workspace's snapshot where its digests say it changed (every
  * part when `force`). Returns whether anything was written.
  *
- * Two writes landing together each refresh, and the one whose rebuild read
- * the older state may finish last. So after writing, the digests are taken
- * again: if they moved while this rebuild ran, it goes round again, and the
- * last refresh to finish leaves the snapshot matching the database.
+ * One rebuild of a workspace runs at a time, and another waits its turn. Each
+ * works from the nav and the timeline manifest the last one wrote: two at once
+ * could leave an older timeline in place that the manifest says is the newer,
+ * or one that nothing names any more and so nothing deletes.
+ *
+ * After writing, the digests are taken again, and if they moved while this
+ * rebuild ran it goes round again. So a refresh that gave up waiting for this
+ * one has had its write dealt with: it was committed before the wait began.
  */
 export async function rebuildWorkspace(
   workspaceId: string,
   opts: { force?: boolean } = {},
 ): Promise<boolean> {
-  let force = opts.force === true;
+  const force = opts.force === true;
+  return withLock(
+    `public-site:workspace:${workspaceId}`,
+    force ? INSTANCE_SETTLE_MS : HOLDER_WAIT_MS,
+    () => rebuildWorkspaceAlone(workspaceId, force),
+  );
+}
+
+/** {@link rebuildWorkspace}, for the holder of the workspace's lock. */
+async function rebuildWorkspaceAlone(workspaceId: string, force: boolean): Promise<boolean> {
   let wrote = false;
   for (let round = 0; round < ROUNDS; round++) {
     const [workspace, prev, site, people] = await Promise.all([
@@ -512,10 +525,8 @@ async function removeWorkspace(workspaceId: string, nav: SiteNav): Promise<void>
  * holds: for a write whose own result would look undone in the meantime. It
  * throws if that takes too long.
  *
- * Either kind of wait tries for the lock again rather than queue for it: each
- * one queued would keep a database connection that the holder may need to
- * finish, and would run into the time limit on a query, which is shorter than
- * a rebuild can take.
+ * Either kind of wait tries for the lock again rather than queue for it, as
+ * {@link withLock} does and for the same reasons.
  */
 export async function rebuildInstance(
   opts: { force?: boolean; wait?: boolean; until?: () => Promise<boolean> } = {},
@@ -528,8 +539,8 @@ export async function rebuildInstance(
   const startedAt = Date.now();
   const giveUpAt = startedAt + INSTANCE_SETTLE_MS;
   for (;;) {
-    const result = await withInstanceLock(() => rebuildInstanceOnce(force));
-    if (result === 'busy') {
+    const attempt = await tryWithLock('public-site:instance', () => rebuildInstanceOnce(force));
+    if (!attempt.ran) {
       if (covered) return wrote;
       if (wait) {
         if (Date.now() > giveUpAt) {
@@ -537,7 +548,7 @@ export async function rebuildInstance(
             `another instance rebuild kept the lock for ${INSTANCE_SETTLE_MS / 1000}s`,
           );
         }
-        await new Promise((resolve) => setTimeout(resolve, HOLDER_POLL_MS));
+        await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
         continue;
       }
       if (!opts.until || (await opts.until())) return wrote;
@@ -546,13 +557,13 @@ export async function rebuildInstance(
           `another instance rebuild has not shown this change after ${HOLDER_WAIT_MS / 1000}s`,
         );
       }
-      await new Promise((resolve) => setTimeout(resolve, HOLDER_POLL_MS));
+      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
       continue;
     }
     covered = true;
-    wrote ||= result.wrote;
+    wrote ||= attempt.value.wrote;
     force = false;
-    if ((await instanceDigest()) === result.digest) return wrote;
+    if ((await instanceDigest()) === attempt.value.digest) return wrote;
     if (Date.now() > giveUpAt) {
       console.warn(`public site instance rebuild did not settle in ${INSTANCE_SETTLE_MS / 1000}s`);
       return wrote;
@@ -586,20 +597,6 @@ function rebuiltFromNow(): () => Promise<boolean> {
     seen.add((await readCurrent<SiteWorkspaces>(workspacesKey()))?.digest);
     return seen.size > 2;
   };
-}
-
-/** Run `fn` holding the instance rebuild lock, or return `'busy'` when
- *  another rebuild has it. The lock is a transaction's, so
- *  it is released however `fn` ends — and it works through a connection
- *  pooler, where a session's lock would not. */
-async function withInstanceLock<T>(fn: () => Promise<T>): Promise<T | 'busy'> {
-  return getDb().transaction(async (tx) => {
-    const rows = await tx.execute<{ locked: boolean }>(
-      sql`select pg_try_advisory_xact_lock(hashtextextended('public-site:instance', 0)) as locked`,
-    );
-    if (!rows[0]?.locked) return 'busy' as const;
-    return fn();
-  });
 }
 
 /** One instance rebuild: the digest it started from, and whether it wrote. */

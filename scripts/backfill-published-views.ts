@@ -34,6 +34,7 @@ import { archivePageView, archiveSection } from '@/lib/public-api/archive-view';
 import { publicationFacts } from '@/lib/public-api/facts';
 import { publishedPageKey, type PageContribution } from '@/lib/public-api/published-view';
 import { writePublishedView } from '@/lib/public-api/store';
+import { withPublicationLock } from '@/lib/publication-lock';
 import { printPublicCacheReminder } from '@/scripts/public-cache-reminder';
 import { buildFleetHtmlFiles } from '@/lib/results-export';
 import type { PublicationSummary, PublishedSeriesPage } from '@/lib/types';
@@ -46,6 +47,7 @@ interface Row {
   workspaceId: string;
   workspaceSlug: string;
   pages: PublishedSeriesPage[];
+  contentHash: string;
   dataSubPath: string | null;
   summary: PublicationSummary | null;
   publishedAt: Date;
@@ -111,6 +113,41 @@ async function plan(row: Row): Promise<Outcome> {
     : { kind: 'skip', reason: 'series not buildable' };
 }
 
+/** Write a publication's view, for the holder of its lock. False, having
+ *  written nothing, if the publication has changed since `row` was read. */
+async function write(row: Row, contributions: PageContribution[]): Promise<boolean> {
+  const asRead = and(
+    eq(publishedSeries.id, row.id),
+    eq(publishedSeries.contentHash, row.contentHash),
+    eq(publishedSeries.apiView, false),
+  );
+  const [same] = await getDb().select({ id: publishedSeries.id }).from(publishedSeries).where(asRead);
+  if (!same) return false;
+  const publishedAt = row.publishedAt.getTime();
+  await writePublishedView({
+    publicationId: row.id,
+    workspaceSlug: row.workspaceSlug,
+    seriesId: row.seriesId!,
+    contributions,
+    livePages: new Set(row.pages.map(publishedPageKey)),
+    facts: await publicationFacts({
+      workspaceSlug: row.workspaceSlug,
+      slug: row.slug,
+      seriesId: row.seriesId,
+      name: row.seriesName ?? row.slug,
+      kind: row.asPublished ? 'archive' : row.summary?.splitFleet ? 'championship' : 'series',
+      status: row.asPublished ? null : row.resultsStatus === 'final' ? 'final' : 'provisional',
+      pages: row.pages,
+      dataSubPath: row.dataSubPath,
+      summary: row.summary,
+      publishedAt,
+    }),
+    publishedAt,
+  });
+  await getDb().update(publishedSeries).set({ apiView: true }).where(eq(publishedSeries.id, row.id));
+  return true;
+}
+
 export async function runCli(argv: string[]): Promise<number> {
   const apply = argv.includes('--apply');
   // A view names competitors by ids hashed under the instance's key and links
@@ -132,6 +169,7 @@ export async function runCli(argv: string[]): Promise<number> {
       workspaceId: publishedSeries.workspaceId,
       workspaceSlug: organization.slug,
       pages: publishedSeries.pages,
+      contentHash: publishedSeries.contentHash,
       dataSubPath: publishedSeries.dataSubPath,
       summary: publishedSeries.summary,
       publishedAt: publishedSeries.publishedAt,
@@ -168,34 +206,16 @@ export async function runCli(argv: string[]): Promise<number> {
       console.log(`${name}  SKIP  ${outcome.reason}`);
       continue;
     }
-    console.log(
-      `${name}  ${apply ? 'WRITTEN' : 'WOULD WRITE'}  from ${outcome.source}: ${outcome.contributions.length} page view(s)`,
-    );
-    if (apply) {
-      const publishedAt = row.publishedAt.getTime();
-      await writePublishedView({
-        publicationId: row.id,
-        workspaceSlug: row.workspaceSlug,
-        seriesId: row.seriesId!,
-        contributions: outcome.contributions,
-        livePages: new Set(row.pages.map(publishedPageKey)),
-        facts: await publicationFacts({
-          workspaceSlug: row.workspaceSlug,
-          slug: row.slug,
-          seriesId: row.seriesId,
-          name: row.seriesName ?? row.slug,
-          kind: row.asPublished ? 'archive' : row.summary?.splitFleet ? 'championship' : 'series',
-          status: row.asPublished ? null : row.resultsStatus === 'final' ? 'final' : 'provisional',
-          pages: row.pages,
-          dataSubPath: row.dataSubPath,
-          summary: row.summary,
-          publishedAt,
-        }),
-        publishedAt,
-      });
-      await getDb().update(publishedSeries).set({ apiView: true }).where(eq(publishedSeries.id, row.id));
-      touched.add(row.workspaceId);
+    const { contributions } = outcome;
+    if (apply && !(await withPublicationLock(row.seriesId!, () => write(row, contributions)))) {
+      skipped++;
+      console.log(`${name}  SKIP  published again while this ran`);
+      continue;
     }
+    console.log(
+      `${name}  ${apply ? 'WRITTEN' : 'WOULD WRITE'}  from ${outcome.source}: ${contributions.length} page view(s)`,
+    );
+    if (apply) touched.add(row.workspaceId);
     written++;
   }
   // The workspace indexes now link the views written.
