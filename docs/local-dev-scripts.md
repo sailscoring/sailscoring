@@ -60,9 +60,6 @@ from?", start here.
 | `pnpm published-placings` | Operator pass: capture the placings of publications made before placings were captured, which the public ranking, competitor timelines and competitor index read; from the live series, flagging any edited since publishing; report only without `--apply`, `--workspace` to narrow (uses `.env.local`) | Yes |
 | `pnpm published-placings:test` | Same, but against the local container | Yes — run `pnpm db:up` first |
 | `pnpm published-placings:prod` | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon) |
-| `pnpm workspace-positions` | Operator pass: give known clubs' workspaces their venue position from the canonical logo set; report only without `--apply`, `--workspace` to narrow, `--club <workspace>=<club id>` to name a club by hand (see [workspace-provisioning.md](workspace-provisioning.md#the-venue-position)) (uses `.env.local`) | Yes |
-| `pnpm workspace-positions:test` | Same, but against the local container | Yes — run `pnpm db:up` first |
-| `pnpm workspace-positions:prod` | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon, Blob tokens from Bitwarden) |
 | `pnpm redirects`         | Admin CLI: list/add/remove public-URL redirects (ADR-011; uses `.env.local`) | Yes |
 | `pnpm redirects:test`    | Same, but against the local container                | Yes — run `pnpm db:up` first   |
 | `pnpm redirects:prod`    | Same, but against production, with the secrets fetched from Bitwarden for the run (see [account-admin.md](account-admin.md#production-usage)) | Yes (Neon) |

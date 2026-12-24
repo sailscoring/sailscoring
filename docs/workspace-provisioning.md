@@ -185,19 +185,7 @@ on its map, and the club's public page gives it to search engines.
 Choosing a built-in club logo as the workspace's logo sets the position
 too, when the
 [canonical logo set](https://github.com/sailscoring/canonical-logos)
-records where the club is and the workspace has none. For workspaces set
-up before that, or whose club has since been added to the set:
-
-```bash
-pnpm workspace-positions:prod                      # report what it would set
-pnpm workspace-positions:prod --apply              # set them
-pnpm workspace-positions:prod --club bsc=bray-sc   # say which club a workspace is
-```
-
-It takes a workspace's club from its built-in logo, then its name, then
-its slug, and lists the workspaces it couldn't match. It never changes a
-position somebody has set, and leaves existing series alone. It prints the
-CDN purge to run afterwards.
+records where the club is and the workspace has none.
 
 ## Support access
 
