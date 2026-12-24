@@ -27,8 +27,11 @@ import { BLOB_LIMIT_MS, withTimeLimit } from './time-limits';
 
 const DB_PREFIX = 'db:';
 
-function blobTokenConfigured(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+/** The store's token, passed on every call rather than left for Blob's client
+ *  to find: with none given, it can pick another credential, and so another
+ *  store, from the environment. */
+function blobToken(): string | undefined {
+  return process.env.BLOB_READ_WRITE_TOKEN || undefined;
 }
 
 /** Store `body` at `key`, overwriting any previous content. Returns a locator.
@@ -39,10 +42,12 @@ export async function putPublishedHtml(
   body: string,
   contentType = 'text/html; charset=utf-8',
 ): Promise<string> {
-  if (blobTokenConfigured()) {
+  const token = blobToken();
+  if (token) {
     const blob = await withTimeLimit(BLOB_LIMIT_MS, `writing ${key} to Blob`, (abortSignal) =>
       put(key, body, {
         access: 'public',
+        token,
         contentType,
         addRandomSuffix: false,
         allowOverwrite: true,
@@ -123,12 +128,14 @@ export async function readPublishedObject(
   key: string,
   opts: { immutable?: boolean } = {},
 ): Promise<string | null> {
-  if (!blobTokenConfigured()) return readFallbackObject(key);
+  const token = blobToken();
+  if (!token) return readFallbackObject(key);
   // An object written once at a content-addressed key and never overwritten
   // can come from Blob's edge cache: no version of it can be stale.
   return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
     const result = await get(key, {
       access: 'public',
+      token,
       useCache: opts.immutable === true,
       abortSignal,
     });
@@ -147,7 +154,8 @@ export async function readPublishedObjectIfChanged(
   key: string,
   etag?: string,
 ): Promise<{ unchanged: true } | { unchanged: false; text: string; etag: string } | null> {
-  if (!blobTokenConfigured()) {
+  const token = blobToken();
+  if (!token) {
     const text = await readFallbackObject(key);
     if (text === null) return null;
     const tag = createHash('md5').update(text).digest('hex');
@@ -156,6 +164,7 @@ export async function readPublishedObjectIfChanged(
   return withTimeLimit(BLOB_LIMIT_MS, `reading ${key} from Blob`, async (abortSignal) => {
     const result = await get(key, {
       access: 'public',
+      token,
       useCache: false,
       abortSignal,
       ...(etag ? { ifNoneMatch: etag } : {}),
@@ -181,7 +190,7 @@ async function readFallbackObject(key: string): Promise<string | null> {
 
 /** Delete the object at `key`, as stored by `putPublishedHtml`. Idempotent. */
 export async function deletePublishedObject(key: string): Promise<void> {
-  if (!blobTokenConfigured()) {
+  if (!blobToken()) {
     await getDb().delete(schema.publishedBlobs).where(eq(schema.publishedBlobs.key, key));
     return;
   }
@@ -190,6 +199,6 @@ export async function deletePublishedObject(key: string): Promise<void> {
 
 function deleteFromBlob(urlOrKey: string): Promise<void> {
   return withTimeLimit(BLOB_LIMIT_MS, `deleting ${urlOrKey} from Blob`, (abortSignal) =>
-    del(urlOrKey, { abortSignal }),
+    del(urlOrKey, { token: blobToken(), abortSignal }),
   );
 }

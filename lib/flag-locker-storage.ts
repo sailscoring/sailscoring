@@ -23,8 +23,10 @@ import * as schema from './db/schema';
 
 const DB_PREFIX = 'db:';
 
-function blobTokenConfigured(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+/** Passed on every call, as in `blob-storage.ts`, so that Blob's client never
+ *  picks a store for itself. */
+function blobToken(): string | undefined {
+  return process.env.BLOB_READ_WRITE_TOKEN || undefined;
 }
 
 /** SHA-256 of the asset bytes, hex. Feeds the content-addressed blob key and
@@ -39,9 +41,11 @@ export async function putLogo(
   bytes: Buffer,
   contentType: string,
 ): Promise<string> {
-  if (blobTokenConfigured()) {
+  const token = blobToken();
+  if (token) {
     const blob = await put(key, bytes, {
       access: 'public',
+      token,
       contentType,
       addRandomSuffix: false,
       allowOverwrite: true,
@@ -118,5 +122,5 @@ export async function deleteLogo(locator: string): Promise<void> {
     await getDb().delete(schema.logoBlobs).where(eq(schema.logoBlobs.key, key));
     return;
   }
-  await del(locator);
+  await del(locator, { token: blobToken() });
 }
