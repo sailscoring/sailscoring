@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { CANONICAL_LOGOS } from '@/lib/canonical-logos';
 import { renderPublicShell } from '@/lib/published-shell';
 import { injectBeforeBodyEnd } from '@/lib/published-tree';
 import {
@@ -50,6 +51,42 @@ describe('SPONSORS_REVISION', () => {
     // lapses reaches browsers holding a revalidatable copy of an otherwise
     // unchanged publication.
     expect(SPONSORS_REVISION).toMatch(/^[0-9a-f]{1,8}$/);
+  });
+});
+
+describe('where the sponsor logos are loaded from', () => {
+  beforeEach(() => vi.resetModules());
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function sponsorsWithLogoHost(logoHost: string) {
+    vi.stubEnv('NEXT_PUBLIC_CANONICAL_LOGOS_URL', logoHost);
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example');
+    return import('@/lib/sponsors');
+  }
+
+  it('is the logo host in production', async () => {
+    const { SPONSORS } = await sponsorsWithLogoHost('https://logos.sailscoring.ie');
+    expect(SPONSORS.map((s) => s.logoUrl)).toEqual([
+      'https://logos.sailscoring.ie/hyc.small.png',
+      'https://logos.sailscoring.ie/royal-cork-yc.svg',
+    ]);
+  });
+
+  it('is the app itself where no logo host is configured, still as absolute URLs', async () => {
+    // Test builds rely on this to keep every page they open off production.
+    const { SPONSORS } = await sponsorsWithLogoHost('');
+    expect(SPONSORS.map((s) => s.logoUrl)).toEqual([
+      'https://app.example/canonical-logos/hyc.small.png',
+      'https://app.example/canonical-logos/royal-cork-yc.svg',
+    ]);
+  });
+
+  it('names files the logo set holds', async () => {
+    const files = new Set(CANONICAL_LOGOS.flatMap((l) => [l.file, l.small]));
+    const { SPONSORS } = await sponsorsWithLogoHost('');
+    for (const { logoUrl } of SPONSORS) {
+      expect(files).toContain(logoUrl.split('/').at(-1));
+    }
   });
 });
 

@@ -17,11 +17,14 @@
  * pages we serve, and is always current rather than frozen at whatever the
  * sponsor list held on the evening the series was published.
  *
- * Burgee assets come from the canonical logo origin that already serves club
+ * Burgee assets come from the canonical logo set that already serves club
  * marks to published results, so there is one copy of each and it tracks the
- * official version.
+ * official version. They follow its address rule too (`canonicalLogoUrl`): the
+ * dedicated logo host where one is configured, as in production, and otherwise
+ * the app's own copy, so a test run never loads them from production.
  */
 
+import { canonicalLogoUrl } from './canonical-logos';
 import { escapeHtml as esc } from './html';
 
 export type SponsorTier = 'founding' | 'burgee';
@@ -39,12 +42,15 @@ export interface Sponsor {
   since: number;
 }
 
+/** Makes a logo the app serves itself absolute, as `Sponsor.logoUrl` must be. */
+const APP_BASE = process.env.NEXT_PUBLIC_APP_URL ?? '';
+
 export const SPONSORS: readonly Sponsor[] = [
   {
     id: 'hyc',
     tier: 'founding',
     name: 'Howth Yacht Club',
-    logoUrl: 'https://logos.sailscoring.ie/hyc.small.png',
+    logoUrl: canonicalLogoUrl('hyc.small.png', APP_BASE),
     href: 'https://www.hyc.ie',
     since: 2026,
   },
@@ -52,7 +58,7 @@ export const SPONSORS: readonly Sponsor[] = [
     id: 'royal-cork-yc',
     tier: 'founding',
     name: 'Royal Cork Yacht Club',
-    logoUrl: 'https://logos.sailscoring.ie/royal-cork-yc.svg',
+    logoUrl: canonicalLogoUrl('royal-cork-yc.svg', APP_BASE),
     href: 'https://www.royalcork.com',
     since: 2026,
   },
