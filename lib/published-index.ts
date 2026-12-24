@@ -444,11 +444,13 @@ export function renderWorkspaceIndexHtml(
     /** Each published category's page, by category name: a category's
      *  heading links to it, as does the picker once filtered to it. */
     categoryHrefs?: Map<string, string>;
+    /** The club's position, for its description to search engines. */
+    position?: { lat: number; lng: number };
   } = {},
 ): string {
   const head =
     (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
-    organizationScript(workspaceSlug, workspaceName);
+    organizationScript(workspaceSlug, workspaceName, opts.position);
   const heading = `${esc(workspaceName)} &mdash; published results`;
   const hero = renderPublicHero(heading, logoUrl);
   // Forward links to the competitor and ranking indexes, when there's

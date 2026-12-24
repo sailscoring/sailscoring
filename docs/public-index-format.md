@@ -167,6 +167,7 @@ workspaces never are. Served the same way as the workspace index (CORS-open,
       "index": "https://app.sailscoring.ie/p/hyc/index.json",   // its workspace index, above
       "logo": "https://…",                  // absent when it has none
       "description": "…",                   // absent when it has none
+      "position": { "lat": 53.3886, "lng": -6.0676 },   // where it sails from; absent when it hasn't said
       "lastPublishedAt": "2026-10-04T18:12:00.000Z",
       "currentSeason": "2026",              // null when nothing published has a season
       "latest": { "name": "Autumn League 2026", "url": "…", "publishedAt": "…" },

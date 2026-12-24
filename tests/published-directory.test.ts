@@ -18,7 +18,7 @@ const day = (d: number) => new Date(Date.UTC(2026, 9, d, 12));
 
 const rows: DirectoryRows = {
   workspaces: [
-    { id: 'w-hyc', slug: 'hyc', name: 'Howth Yacht Club', logo: '/logos/hyc', description: 'Racing off Howth' },
+    { id: 'w-hyc', slug: 'hyc', name: 'Howth Yacht Club', logo: '/logos/hyc', description: 'Racing off Howth', position: { lat: 53.392, lng: -6.066 } },
     { id: 'w-iodai', slug: 'iodai', name: 'IODAI', logo: '', description: null },
     { id: 'w-empty', slug: 'empty', name: 'Nothing Yet', logo: '', description: null },
   ],
@@ -117,6 +117,7 @@ describe('directoryJson', () => {
     expect(json.workspaces[0]).toEqual({
       slug: 'hyc',
       name: 'Howth Yacht Club',
+      position: { lat: 53.392, lng: -6.066 },
       url: 'https://app.example/p/hyc',
       index: 'https://app.example/p/hyc/index.json',
       logo: 'https://app.example/logos/hyc',
@@ -134,6 +135,23 @@ describe('directoryJson', () => {
       publishedAt: day(6).toISOString(),
       workspace: 'hyc',
     });
+  });
+});
+
+describe('positions', () => {
+  const dir = buildDirectory(rows, pages);
+
+  test('a club that has said where it is carries its position; others none', () => {
+    const { workspaces } = directoryJson(dir, 'https://app.example');
+    expect(workspaces.find((w) => w.slug === 'hyc')?.position).toEqual({ lat: 53.392, lng: -6.066 });
+    expect(workspaces.find((w) => w.slug === 'iodai')).not.toHaveProperty('position');
+  });
+
+  test('the map goes above the cards, with its styles only when there is one', () => {
+    const html = renderDirectoryHtml(dir, '<section class="map">MAP</section>');
+    expect(html.indexOf('MAP')).toBeLessThan(html.indexOf('class="cards"'));
+    expect(html).toContain('.pin summary');
+    expect(renderDirectoryHtml(dir)).not.toContain('.pin summary');
   });
 });
 

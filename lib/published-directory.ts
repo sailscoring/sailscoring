@@ -15,6 +15,7 @@
  * a data file.
  */
 
+import { DIRECTORY_MAP_CSS } from './directory-map';
 import { escapeHtml as esc } from './html';
 import { instanceTimeZone } from './instance-time-zone';
 import {
@@ -80,6 +81,8 @@ export interface DirectoryWorkspace {
   latest: DirectoryLink;
   counts: { seasons: number; series: number; races: number; entries: number };
   badges: DirectoryBadge[];
+  /** Where it is on the map; absent when it hasn't said. */
+  position?: { lat: number; lng: number };
 }
 
 export interface Directory {
@@ -197,6 +200,7 @@ export function buildDirectory(
         entries: summaries.reduce((n, s) => n + s.boats, 0),
       },
       badges: badgesOf(summaries),
+      ...(ws.position ? { position: ws.position } : {}),
     });
   }
   workspaces.sort((a, b) => b.lastPublishedAt - a.lastPublishedAt);
@@ -250,6 +254,7 @@ export function directoryJson(directory: Directory, origin: string) {
       index: abs(`/p/${w.slug}/index.json`),
       ...(w.logo ? { logo: abs(w.logo) } : {}),
       ...(w.description ? { description: w.description } : {}),
+      ...(w.position ? { position: w.position } : {}),
       lastPublishedAt: new Date(w.lastPublishedAt).toISOString(),
       currentSeason: w.currentSeason,
       latest: link(w.latest),
@@ -357,8 +362,9 @@ ${badges}
 </li>`;
 }
 
-/** The directory page at `/p/`. */
-export function renderDirectoryHtml(directory: Directory): string {
+/** The directory page at `/p/`. `mapHtml` is its map of clubs, from
+ *  `renderDirectoryMap`, or empty when there is none to show. */
+export function renderDirectoryHtml(directory: Directory, mapHtml = ''): string {
   const hero = renderPublicHero('Results scored with Sail Scoring');
   const intro = `<p class="intro">Clubs, classes and events publishing their results with Sail Scoring. Every page here is live results, scored in the app.</p>`;
   if (directory.workspaces.length === 0) {
@@ -385,8 +391,8 @@ export function renderDirectoryHtml(directory: Directory): string {
   return renderPublicShell(
     'Results scored with Sail Scoring',
     hero,
-    `${intro}${recent}${cards}${data}${RELATIVE_SCRIPT}`,
-    DIRECTORY_CSS,
+    `${intro}${recent}${mapHtml}${cards}${data}${RELATIVE_SCRIPT}`,
+    mapHtml ? DIRECTORY_CSS + DIRECTORY_MAP_CSS : DIRECTORY_CSS,
     jsonAlternateLink('/p/index.json'),
   );
 }

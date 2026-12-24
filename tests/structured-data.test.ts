@@ -76,6 +76,14 @@ describe('results pages', () => {
     expect(Object.keys(event)).toEqual(['@context', '@type', 'name', 'sport']);
   });
 
+  test('a position with no venue name is still a location', () => {
+    const event = sportsEventLd({ seriesName: 'Frostbites', venuePosition: { lat: 53.39, lng: -6.07 } });
+    expect(event.location).toEqual({
+      '@type': 'Place',
+      geo: { '@type': 'GeoCoordinates', latitude: 53.39, longitude: -6.07 },
+    });
+  });
+
   test('a one-day event ends on the day it starts', () => {
     const event = sportsEventLd({ seriesName: 'Lambay Race', startDate: '2026-06-13', endDate: '' });
     expect(event).toMatchObject({ startDate: '2026-06-13', endDate: '2026-06-13' });
@@ -145,8 +153,22 @@ describe('listing pages', () => {
     ]);
   });
 
+  test('a club that has said where it is, is described there', () => {
+    const [club] = jsonLd(
+      renderWorkspaceIndexHtml('hyc', 'Howth YC', [], '', { position: { lat: 53.39, lng: -6.07 } }),
+    );
+    expect(club.location).toEqual({
+      '@type': 'Place',
+      name: 'Howth YC',
+      geo: { '@type': 'GeoCoordinates', latitude: 53.39, longitude: -6.07 },
+    });
+  });
+
   test('a personal workspace page describes nobody', () => {
-    expect(jsonLd(renderWorkspaceIndexHtml('u-0123456789abcdef', 'Pat Murphy', []))).toEqual([]);
+    const position = { lat: 53.39, lng: -6.07 };
+    expect(
+      jsonLd(renderWorkspaceIndexHtml('u-0123456789abcdef', 'Pat Murphy', [], '', { position })),
+    ).toEqual([]);
   });
 
   const listItem = (name: string, path: string) => [

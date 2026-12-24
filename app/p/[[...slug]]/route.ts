@@ -6,6 +6,7 @@ import { renderCareerArcHtml } from '@/lib/career-arc-render';
 import { instanceTimeZone } from '@/lib/instance-time-zone';
 import { renderCompetitorIndexHtml } from '@/lib/published-competitor-index';
 import { DIRECTORY_CACHE_TAG, publishedCacheTag } from '@/lib/published-cache';
+import { renderDirectoryMap } from '@/lib/directory-map';
 import {
   directoryJson,
   PUBLIC_DIRECTORY_VERSION,
@@ -428,6 +429,7 @@ async function workspaceIndex(
       categoryHrefs: new Map(
         nav.categories.map((c) => [c.name, categoryPagePath(workspaceSlug, c.slug)]),
       ),
+      position: workspace.position,
     },
   );
   return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
@@ -489,7 +491,8 @@ async function directory(req: NextRequest): Promise<Response> {
   const etag = `"${await contentHash([`v:${PUBLIC_DIRECTORY_VERSION}`, snapshot.hash])}"`;
   const cached = notModified(req, etag);
   if (cached) return cached;
-  return htmlResponse(req, renderDirectoryHtml(snapshot.directory), etag, DIRECTORY_CACHE_TAG);
+  const map = await renderDirectoryMap(snapshot.directory.workspaces);
+  return htmlResponse(req, renderDirectoryHtml(snapshot.directory, map), etag, DIRECTORY_CACHE_TAG);
 }
 
 /** `/p/index.json` — the directory as JSON (#670), each workspace linking

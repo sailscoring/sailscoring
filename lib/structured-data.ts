@@ -21,6 +21,14 @@ export interface JsonLdNode {
   [key: string]: unknown;
 }
 
+function geoLd(position: { lat: number; lng: number }): JsonLdNode {
+  return {
+    '@type': 'GeoCoordinates',
+    latitude: position.lat,
+    longitude: position.lng,
+  };
+}
+
 /** The opening tag of our own block, which is how the serve-time step finds it
  *  in a stored page. Page content is escaped, so it cannot forge one. */
 const OPEN = '<script type="application/ld+json" data-sailscoring>';
@@ -57,22 +65,15 @@ export function sportsEventLd(input: SportsEventInput): JsonLdNode {
     name,
     sport: 'Sailing',
   });
-  const location = venue
-    ? {
-        '@type': 'Place',
-        name: venue,
-        ...(venueUrl ? { url: venueUrl } : {}),
-        ...(venuePosition
-          ? {
-              geo: {
-                '@type': 'GeoCoordinates',
-                latitude: venuePosition.lat,
-                longitude: venuePosition.lng,
-              },
-            }
-          : {}),
-      }
-    : null;
+  const location =
+    venue || venuePosition
+      ? {
+          '@type': 'Place',
+          ...(venue ? { name: venue } : {}),
+          ...(venue && venueUrl ? { url: venueUrl } : {}),
+          ...(venuePosition ? { geo: geoLd(venuePosition) } : {}),
+        }
+      : null;
   // A series stores no end date when it runs on one day; an event's end is
   // still that day, and search engines expect to be told it.
   const endDate = input.endDate || input.startDate;
@@ -103,14 +104,20 @@ export function itemListScript(items: readonly { name: string; href: string }[])
   });
 }
 
-/** The workspace page's club. Empty string for a personal workspace. */
-export function organizationScript(workspaceSlug: string, name: string): string {
+/** The workspace page's club, and where it is when it has said. Empty string
+ *  for a personal workspace. */
+export function organizationScript(
+  workspaceSlug: string,
+  name: string,
+  position?: { lat: number; lng: number },
+): string {
   if (isPersonalWorkspaceSlug(workspaceSlug)) return '';
   return jsonLdScript({
     '@context': 'https://schema.org',
     '@type': 'SportsOrganization',
     name,
     url: `/p/${workspaceSlug}`,
+    ...(position ? { location: { '@type': 'Place', name, geo: geoLd(position) } } : {}),
   });
 }
 

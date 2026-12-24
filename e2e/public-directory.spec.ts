@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 import { signedInTest as test, expect } from './fixtures';
 import {
   addMemberByEmail,
@@ -7,6 +9,24 @@ import {
   publishFirstTime,
   publicationLink,
 } from './helpers';
+
+/** Something published in the active workspace: one boat, one race. */
+async function publishASeries(page: Page) {
+  await createSeriesQuick(page, { name: 'Bay Series', date: '2026-09-06' });
+  await page.getByRole('button', { name: 'Add competitor' }).click();
+  await page.getByLabel('Sail number').fill('7');
+  await page.getByLabel('Competitor name').fill('Aurelia');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('link', { name: 'Races' }).click();
+  await page.getByRole('button', { name: 'Add race' }).click();
+  await page.getByText('Race 1').click();
+  await page.getByLabel('Sail number').fill('7');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
+  await page.getByRole('link', { name: 'Standings' }).click();
+  await publishFirstTime(page);
+  await expect(publicationLink(page.getByTestId('publishing-tab'))).toBeVisible();
+}
 
 /**
  * The public directory of club workspaces at `/p` (#670): a club that has
@@ -28,22 +48,7 @@ test('a club that publishes appears in the directory until it opts out', async (
   await addMemberByEmail(org.id, signedInEmail, 'owner');
   await setActiveWorkspace(page, org.id);
 
-  // Something to publish: one boat, one race.
-  await createSeriesQuick(page, { name: 'Bay Series', date: '2026-09-06' });
-  await page.getByRole('button', { name: 'Add competitor' }).click();
-  await page.getByLabel('Sail number').fill('7');
-  await page.getByLabel('Competitor name').fill('Aurelia');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByRole('link', { name: 'Races' }).click();
-  await page.getByRole('button', { name: 'Add race' }).click();
-  await page.getByText('Race 1').click();
-  await page.getByLabel('Sail number').fill('7');
-  await page.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
-  await page.getByRole('link', { name: 'Standings' }).click();
-  await publishFirstTime(page);
-  const tab = page.getByTestId('publishing-tab');
-  await expect(publicationLink(tab)).toBeVisible();
+  await publishASeries(page);
 
   // Listed by default; give it a line under its name.
   await page.goto('/workspace');
@@ -117,5 +122,66 @@ test('a club that publishes appears in the directory until it opts out', async (
   expect(await (await reader.request.get('/p/sitemap.xml')).text()).not.toContain(
     `${sitemapAt}</loc>`,
   );
+  await anon.close();
+});
+
+/**
+ * Clubs that have said where they are get a pin on the directory's map
+ * (#801), and their published pages give the position to search engines.
+ */
+test('clubs that have set a position are on the directory’s map', async ({
+  page,
+  browser,
+  signedInEmail,
+}) => {
+  const clubs: { slug: string; name: string }[] = [];
+  // Far from any real club, so that no other workspace shares their pins.
+  for (const [i, position] of ['-46.60, 168.35', '-41.28, 174.78'].entries()) {
+    const name = `Map Club ${i + 1} ${Date.now()}`;
+    const org = await createOrgWorkspace(name);
+    await addMemberByEmail(org.id, signedInEmail, 'owner');
+    await setActiveWorkspace(page, org.id);
+    const put = await page.request.put('/api/v1/workspace/position', {
+      data: {
+        position: { lat: Number(position.split(', ')[0]), lng: Number(position.split(', ')[1]) },
+      },
+    });
+    expect(put.ok()).toBe(true);
+    await page.goto('/');
+    await publishASeries(page);
+    clubs.push({ slug: org.slug, name });
+  }
+
+  const anon = await browser.newContext();
+  const reader = await anon.newPage();
+  await reader.goto('/p');
+  const map = reader.locator('section.map');
+  for (const club of clubs) {
+    const pin = map.locator('details', { has: reader.locator(`a[href$="/p/${club.slug}"]`) });
+    await pin.locator('summary').click();
+    await expect(pin.getByRole('link', { name: club.name })).toBeVisible();
+  }
+
+  const json = await (await reader.request.get('/p/index.json')).json();
+  expect(
+    json.workspaces.find((w: { slug: string }) => w.slug === clubs[0].slug).position,
+  ).toEqual({ lat: -46.6, lng: 168.35 });
+
+  // The club's page and its results both say where that is.
+  const geo = { '@type': 'GeoCoordinates', latitude: -46.6, longitude: 168.35 };
+  for (const path of ['', '/2026/bay-series/standings']) {
+    await reader.goto(`/p/${clubs[0].slug}${path}`);
+    const data = await reader.locator('script[type="application/ld+json"]').allTextContents();
+    expect(data.map((d) => JSON.parse(d))).toContainEqual(
+      expect.objectContaining({ location: expect.objectContaining({ geo }) }),
+    );
+  }
+
+  // Clearing it takes the club off the map, not out of the directory.
+  const cleared = await page.request.put('/api/v1/workspace/position', { data: { position: null } });
+  expect(cleared.ok()).toBe(true);
+  await reader.goto('/p');
+  await expect(reader.locator(`li.card[data-workspace="${clubs[1].slug}"]`)).toBeVisible();
+  await expect(map.locator(`a[href$="/p/${clubs[1].slug}"]`)).toHaveCount(0);
   await anon.close();
 });

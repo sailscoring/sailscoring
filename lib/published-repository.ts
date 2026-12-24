@@ -310,6 +310,8 @@ export interface PublicWorkspace {
   name: string;
   logo: string;
   features: OrgMetadata['enabledFeatures'];
+  /** Where the club sails from, when it has said. */
+  position?: OrgMetadata['position'];
 }
 
 /** Resolve a workspace from its public slug. Drives the public route's
@@ -344,15 +346,16 @@ async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> 
     .from(schema.organization)
     .where(where)
     .limit(1);
-  return row
-    ? {
-        id: row.id,
-        slug: row.slug,
-        name: row.name,
-        logo: row.logo ?? '',
-        features: parseOrgMetadata(row.metadata, row.slug).enabledFeatures,
-      }
-    : null;
+  if (!row) return null;
+  const { enabledFeatures, position } = parseOrgMetadata(row.metadata, row.slug);
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    logo: row.logo ?? '',
+    features: enabledFeatures,
+    ...(position ? { position } : {}),
+  };
 }
 
 /** The display name of a series, or null if it no longer exists (orphaned
@@ -649,6 +652,7 @@ export interface DirectoryRows {
     name: string;
     logo: string;
     description: string | null;
+    position?: OrgMetadata['position'];
   }[];
   publications: {
     id: string;
@@ -697,6 +701,7 @@ export async function readDirectoryRows(): Promise<DirectoryRows> {
         name: o.name,
         logo: o.logo ?? '',
         description: meta.directory?.description ?? null,
+        ...(meta.position ? { position: meta.position } : {}),
       },
     ];
   });
