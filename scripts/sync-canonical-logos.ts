@@ -57,6 +57,8 @@ interface ManifestEntry {
   /** The org's official website, when known — the default click-through target
    *  a series applies when this canonical logo is picked. Added in schema 1.1. */
   homepageUrl?: string | null;
+  /** Where a club or venue is (manifest 1.2+). */
+  position?: { lat: number; lng: number } | null;
   quality?: 'ok' | 'provisional';
   derivatives?: { small?: string };
 }
@@ -155,6 +157,7 @@ function renderManifestModule(version: string, entries: ManifestEntry[]): string
       `format: ${jsonStringEscape(e.format)}`,
       ...(small ? [`small: ${jsonStringEscape(small)}`] : []),
       ...(e.homepageUrl ? [`homepageUrl: ${jsonStringEscape(e.homepageUrl)}`] : []),
+      ...(e.position ? [`position: { lat: ${e.position.lat}, lng: ${e.position.lng} }`] : []),
       `quality: ${jsonStringEscape(e.quality ?? 'ok')}`,
     ];
     lines.push(`  { ${parts.join(', ')} },`);

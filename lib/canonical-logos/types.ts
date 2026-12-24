@@ -33,6 +33,9 @@ export interface CanonicalLogo {
    *  uses it as the default click-through target for the series venue/event slot
    *  the logo is chosen for. */
   homepageUrl?: string;
+  /** Where the club or venue is, when the dataset records it. A workspace
+   *  that takes this logo as its own takes this position with it. */
+  position?: { lat: number; lng: number };
   /** `provisional` marks a deliberately-kept sub-par best-available asset. */
   quality: 'ok' | 'provisional';
 }
