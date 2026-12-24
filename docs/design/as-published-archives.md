@@ -35,10 +35,59 @@ Each class/club has an archive git repo (`iodai-archive`, `dbsc-archive`,
   archivist key. Everything is idempotent: unchanged documents no-op by
   content hash, ids are UUIDv5 of stable inputs, identity ids are
   manifest-pinned.
+- **`published/`** and **`.github/workflows/mirror-published.yml`** — the
+  other direction: a daily copy of what the workspace publishes *on* Sail
+  Scoring, so the repo stays the whole record as the club moves over. See
+  [Mirroring what the workspace publishes](#mirroring-what-the-workspace-publishes).
 
 The toolkit (parsers, doc builders, generator, scrub) lives in the app repo
 under `lib/archive-kit/` + `scripts/archive-generate.ts`, structured for a
 future spin-out to `sailscoring/archive-kit`.
+
+## Mirroring what the workspace publishes
+
+Every archive repo gets this from the start, whether or not its club has
+published anything on Sail Scoring yet. The job is a reusable workflow in the
+app repo, `.github/workflows/mirror-published.yml`; the archive repo carries a
+caller:
+
+```yaml
+name: mirror-published
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: 17 5 * * *        # pick a different time in each repo
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  mirror:
+    uses: sailscoring/sailscoring/.github/workflows/mirror-published.yml@main
+    with:
+      workspace: <slug>
+    secrets:
+      token: ${{ secrets.SAILSCORING_ARCHIVIST_TOKEN }}
+```
+
+It runs [`published mirror`](../cli.md#mirroring-a-workspaces-publications)
+into `published/`, and if anything changed opens a pull request and merges it.
+
+- The `permissions` block is needed: a called workflow can't have more than
+  its caller, and the repos' default is read-only. The repo must also allow
+  Actions to create pull requests, and allow rebase merging.
+- It uses the archivist key the repo already has, which holds `read`. While
+  the secret is unset the job succeeds having done nothing.
+- The mirror is at `published/`, not under `sources/`: it is a record, not
+  ingest input, and a change under `sources/` starts an ingest. Nothing in it
+  is edited by hand.
+- As-published series are left out, since the repo holds their source.
+  Archived series and orphaned publications are copied like any other, and a
+  publication taken down keeps its files.
+- If a publication couldn't be copied, the rest are still merged and the run
+  then fails. The next run tries it again.
+- GitHub turns off the schedules of a public repo that has had no activity for
+  60 days, and emails first. A quiet repo's job may need turning back on, in
+  its Actions tab.
 
 ## Credentials
 
@@ -48,7 +97,7 @@ Per archive repo, two secrets:
   the app repo out for the toolkit).
 - `SAILSCORING_ARCHIVIST_TOKEN` — an API key whose user holds the
   **`archivist`** role in the target workspace only: `read` +
-  `archive-ingest`, nothing else. A leaked key can rewrite that workspace's
+  `archive-ingest`, nothing else. The ingest and the mirror both use it. A leaked key can rewrite that workspace's
   as-published series (already public) and nothing more.
 
 Provisioning: pre-create a service user (`provision-org pre-create-user

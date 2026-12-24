@@ -184,7 +184,8 @@ sailscoring published mirror --workspace <slug> --out <dir> [--include-as-publis
 
 Copies everything the workspace has published into `<dir>`: each page as it
 was stored at publish, and each `.sailscoring.json` data file. It is what an
-archive repo's scheduled job runs to keep a copy of a club's results. The
+archive repo's scheduled job runs to keep a copy of a club's results (see
+[as-published-archives.md](design/as-published-archives.md#mirroring-what-the-workspace-publishes)). The
 stored page is the published copy, as the FTP upload and the download are;
 the page `/p/` serves adds the navigation, which changes whenever anything
 else in the workspace is published, and the sponsor footer.

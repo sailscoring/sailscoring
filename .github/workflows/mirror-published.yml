@@ -1,0 +1,137 @@
+# Mirror a workspace's publications into its archive repo.
+#
+# A reusable workflow, called by a short `mirror-published.yml` in each archive
+# repo; it runs in the calling repo, with that repo's GITHUB_TOKEN. It copies
+# what the workspace has published on Sail Scoring (the stored pages and the
+# `.sailscoring.json` data files) into `published/`, and lands any change on
+# main through a pull request it merges itself. docs/design/as-published-archives.md
+# has the caller to copy.
+#
+# The caller must grant `contents: write` and `pull-requests: write`: a called
+# workflow can't have more than its caller gives it. The caller's repo must also
+# allow Actions to create pull requests, and allow rebase merging.
+name: Mirror published results (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      workspace:
+        description: Slug of the Sail Scoring workspace to mirror
+        type: string
+        required: true
+    secrets:
+      token:
+        # Not `required`, so that a repo can carry the caller before its
+        # workspace key exists: the job is skipped while the secret is unset.
+        description: An API key with `read` on the workspace; the archivist key will do
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# One at a time per repo, so a manual run can't race the scheduled one for the
+# pull request branch. Never cancelled: that could strand an unmerged branch.
+concurrency:
+  group: mirror-published-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # `secrets` isn't available in `if:`, so the steps test this instead.
+      ARMED: ${{ secrets.token != '' }}
+      BRANCH: create-pull-request/mirror-published
+    steps:
+      - name: Report that this run has no key
+        if: env.ARMED != 'true'
+        run: echo "No workspace key is configured, so nothing was mirrored." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v7
+        if: env.ARMED == 'true'
+        with:
+          path: archive
+
+      - uses: actions/checkout@v7
+        if: env.ARMED == 'true'
+        with:
+          repository: sailscoring/sailscoring
+          path: app
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        if: env.ARMED == 'true'
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@v7
+        if: env.ARMED == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install app dependencies
+        if: env.ARMED == 'true'
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      # The command exits 1 if any publication couldn't be copied, having
+      # copied the rest. Those are still worth landing, so the failure is held
+      # until the last step.
+      - name: Mirror the workspace's publications
+        id: mirror
+        if: env.ARMED == 'true'
+        continue-on-error: true
+        working-directory: app
+        env:
+          SAILSCORING_TOKEN: ${{ secrets.token }}
+          WORKSPACE: ${{ inputs.workspace }}
+        run: pnpm cli published mirror --workspace "$WORKSPACE" --out "$GITHUB_WORKSPACE/archive/published"
+
+      # Opens nothing when the mirror changed nothing.
+      - name: Create pull request
+        id: cpr
+        if: env.ARMED == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          path: archive
+          add-paths: published/
+          branch: ${{ env.BRANCH }}
+          commit-message: Mirror Sail Scoring publications
+          title: Mirror Sail Scoring publications
+          body: What the `${{ inputs.workspace }}` workspace has published on Sail Scoring since the last run.
+
+      - name: Merge pull request
+        if: steps.cpr.outputs.pull-request-number
+        working-directory: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.cpr.outputs.pull-request-number }}
+        run: |
+          # GitHub computes mergeability asynchronously and we ask barely a
+          # second after the branch is pushed; merging too early fails with a
+          # spurious "Base branch was modified". Wait for it to settle.
+          for attempt in 1 2 3 4 5; do
+            state=$(gh pr view "$PR" --json mergeable --jq .mergeable || echo UNKNOWN)
+            if [ "$state" = MERGEABLE ] && gh pr merge --rebase "$PR"; then
+              exit 0
+            fi
+            echo "attempt $attempt did not merge (mergeable=$state); retrying in 15s"
+            sleep 15
+          done
+          echo "::error::could not merge PR $PR after 5 attempts"
+          exit 1
+
+      - name: Delete pull request branch
+        if: steps.cpr.outputs.pull-request-number
+        working-directory: archive
+        run: git push origin ":$BRANCH"
+
+      - name: Fail if any publication wasn't copied
+        if: steps.mirror.outcome == 'failure'
+        run: |
+          echo "::error::some publications were not copied; see the mirror step's log"
+          exit 1
