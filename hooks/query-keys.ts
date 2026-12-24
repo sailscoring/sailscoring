@@ -87,6 +87,7 @@ export const queryKeys = {
     all: ['ftpServers'] as const,
     list: () => ['ftpServers', 'list'] as const,
   },
+  workspacePosition: () => ['workspace-position'] as const,
   logos: {
     all: ['logos'] as const,
     list: () => ['logos', 'list'] as const,

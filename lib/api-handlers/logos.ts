@@ -33,6 +33,8 @@ import {
 } from '@/lib/validation/logo';
 import type { Logo, LogoDefaults } from '@/lib/types';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
+import { canonicalLogoForUrl } from '@/lib/canonical-logos';
+import { readWorkspacePosition, writeWorkspacePosition } from '@/lib/workspace-position';
 
 // The flag locker (per-workspace logo library) is an experimental, gated
 // feature. The gate is enforced server-side on every endpoint — not just by
@@ -226,6 +228,12 @@ export async function copyLogoFromWorkspace(
   );
 }
 
+/**
+ * Set the workspace's own logo. A built-in club logo says which club this is,
+ * so the club's position comes with it, unless the workspace has one somebody
+ * set: only an empty one is filled in, or one that came with the logo being
+ * replaced.
+ */
 export async function setWorkspaceLogo(
   workspace: WorkspaceContext,
   body: unknown,
@@ -233,7 +241,15 @@ export async function setWorkspaceLogo(
   requireFeature(workspace, 'logo-library');
   const input = workspaceLogoSchema.parse(body);
   const repos = createRepos({ workspaceId: workspace.workspaceId });
+  const previous = canonicalLogoForUrl(await repos.logos.getWorkspaceLogo());
   const logo = await repos.logos.setWorkspaceLogo(input.logo.trim());
+  const position = canonicalLogoForUrl(logo)?.position;
+  if (position) {
+    const current = await readWorkspacePosition(workspace.workspaceId);
+    const fromPrevious =
+      current?.lat === previous?.position?.lat && current?.lng === previous?.position?.lng;
+    if (!current || fromPrevious) await writeWorkspacePosition(workspace.workspaceId, position);
+  }
   // Every public page of the workspace shows it, as does the directory.
   await refreshPublicSite(workspace.workspaceId);
   return { logo };

@@ -53,6 +53,7 @@ import {
   seriesResultsStatusInputSchema,
 } from '@/lib/validation/series';
 import type { Competitor, Fleet, Series } from '@/lib/types';
+import { readWorkspacePosition } from '@/lib/workspace-position';
 import { refreshPublicSite, refreshPublicSiteForSeries, refreshPublicSiteIfPublished } from '@/lib/public-site/refresh';
 
 export async function listSeries(workspace: WorkspaceContext): Promise<{ items: Series[] }> {
@@ -168,6 +169,12 @@ export async function putSeries(
     if (!merged.eventLogoUrl && defaults.eventLogoUrl) {
       merged.eventLogoUrl = defaults.eventLogoUrl;
     }
+  }
+  // So does the workspace's venue position. Copied, never read live, so
+  // moving the club's position leaves the events already held where they were.
+  if (!existing && !merged.venuePosition) {
+    const position = await readWorkspacePosition(workspace.workspaceId);
+    if (position) merged.venuePosition = position;
   }
   if (merged.pointsSystem === 'highPoint') {
     await assertCanScoreHighPoint(repos, merged, existing);

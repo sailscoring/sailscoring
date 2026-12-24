@@ -90,6 +90,8 @@ export const ACTIVITY_ACTIONS = [
   // The workspace's entry in the public directory at `/p/` changed: listed or
   // not, or its description.
   'publish.directory-updated',
+  // The workspace's venue position, which places it on that directory's map.
+  'publish.position-updated',
   'support.joined',
   'support.left',
   'member.invited',

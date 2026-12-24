@@ -538,6 +538,15 @@ export interface OrgMetadata {
    *  the defaults: a club workspace with something published is listed, with
    *  no description. Not part of feature resolution. */
   directory?: DirectoryListing;
+  /** Where the club sails from: a new series starts with it as its venue
+   *  position, and the club is shown there on the directory's map. Not part
+   *  of feature resolution. */
+  position?: WorkspacePosition;
+}
+
+export interface WorkspacePosition {
+  lat: number;
+  lng: number;
 }
 
 /** A workspace's entry in the public directory of workspaces at `/p/`. */
@@ -576,6 +585,14 @@ function parseDirectoryListing(value: unknown): DirectoryListing | undefined {
     listing.description = obj.description.trim().slice(0, DIRECTORY_DESCRIPTION_MAX);
   }
   return Object.keys(listing).length > 0 ? listing : undefined;
+}
+
+function parsePosition(value: unknown): WorkspacePosition | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { lat, lng } = value as Record<string, unknown>;
+  if (typeof lat !== 'number' || typeof lng !== 'number') return undefined;
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return undefined;
+  return { lat, lng };
 }
 
 /**
@@ -619,12 +636,14 @@ export function parseOrgMetadata(
   const kind: WorkspaceKind =
     obj.kind === 'personal' || obj.kind === 'club' ? obj.kind : fallbackKind;
   const directory = parseDirectoryListing(obj.directory);
+  const position = parsePosition(obj.position);
   return {
     kind,
     enabledFeatures: dedupe(parseFeatureArray(obj.enabledFeatures)),
     disabledFeatures: dedupe(parseFeatureArray(obj.disabledFeatures)),
     seededFeatureSamples: dedupe(parseFeatureArray(obj.seededFeatureSamples)),
     ...(directory ? { directory } : {}),
+    ...(position ? { position } : {}),
   };
 }
 
@@ -647,6 +666,7 @@ export function serializeOrgMetadata(meta: OrgMetadata): string {
     ...(meta.directory && Object.keys(meta.directory).length > 0
       ? { directory: meta.directory }
       : {}),
+    ...(meta.position ? { position: meta.position } : {}),
   });
 }
 
@@ -686,6 +706,7 @@ export function applyFeatureToggle(
     disabledFeatures: [...disabledSet],
     seededFeatureSamples: [...meta.seededFeatureSamples],
     ...(meta.directory ? { directory: { ...meta.directory } } : {}),
+    ...(meta.position ? { position: { ...meta.position } } : {}),
   };
 }
 

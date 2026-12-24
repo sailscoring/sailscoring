@@ -92,6 +92,7 @@ function WorkspaceLogoSection() {
       </div>
       <p className="text-xs text-muted-foreground">
         Shown in the workspace switcher, and the default venue logo for new series unless you set one below.
+        A built-in club logo also sets the workspace’s venue position, if it doesn’t have one.
       </p>
 
       <LogoPickerDialog

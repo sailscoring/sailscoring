@@ -5,6 +5,7 @@ import {
   DIRECTORY_DESCRIPTION_MAX,
   type FeatureKey,
 } from '@/lib/features';
+import { positionSchema } from '@/lib/validation/position';
 
 /**
  * A single self-service feature toggle from the Workspace-settings features
@@ -29,3 +30,8 @@ export const directorySettingsSchema = z.object({
 });
 
 export type DirectorySettingsInput = z.infer<typeof directorySettingsSchema>;
+
+/** The workspace's venue position; null clears it. */
+export const workspacePositionSchema = z.object({
+  position: positionSchema.nullable(),
+});

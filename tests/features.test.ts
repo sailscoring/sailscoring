@@ -358,6 +358,23 @@ describe('applyFeatureToggle', () => {
   });
 });
 
+describe('the venue position in workspace metadata', () => {
+  const HOWTH = { lat: 53.392, lng: -6.066 };
+
+  it('survives a round trip, and a feature toggle', () => {
+    const meta = { ...parseOrgMetadata(null, 'hyc'), position: HOWTH };
+    const read = parseOrgMetadata(serializeOrgMetadata(meta), 'hyc');
+    expect(read.position).toEqual(HOWTH);
+    expect(applyFeatureToggle(read, 'echo', true).position).toEqual(HOWTH);
+  });
+
+  it('anything that is not a position on the globe is dropped', () => {
+    for (const position of ['Howth', { lat: 53 }, { lat: 95, lng: 0 }, { lat: '53', lng: '-6' }]) {
+      expect(parseOrgMetadata(JSON.stringify({ position }), 'hyc').position).toBeUndefined();
+    }
+  });
+});
+
 describe('the directory listing in workspace metadata', () => {
   it('lists a club workspace by default and never a personal one', () => {
     expect(listedInDirectory(parseOrgMetadata(null, 'hyc'))).toBe(true);

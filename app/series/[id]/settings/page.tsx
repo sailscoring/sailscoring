@@ -48,10 +48,6 @@ export default function SettingsPage({
   if (isLoading || series === undefined) return <SeriesTabFallback status="loading" />;
   if (series === null) return <SeriesTabFallback status="missing" />;
 
-  // The venue position only does anything for constructed-course legs, which
-  // only an ORC fleet scores; one already set stays in sight regardless.
-  const offerVenuePosition = fleets.some((f) => f.scoringSystem === 'orc') || series.venuePosition != null;
-
   // Config the series carries for gated features that are currently off — the
   // gate hides their cards, so surface a hint instead (#280).
   const hints = disabledConfigFeatures(
@@ -131,6 +127,11 @@ export default function SettingsPage({
           }}
         />
       </div>
+      <VenuePositionCard
+        seriesId={seriesId}
+        series={series}
+        hasCourseLegs={fleets.some((f) => f.scoringSystem === 'orc')}
+      />
       <div id="sponsors" className="scroll-mt-4">
         <SponsorsCard seriesId={seriesId} series={series} />
       </div>
@@ -153,7 +154,6 @@ export default function SettingsPage({
           }}
         />
       )}
-      {offerVenuePosition && <VenuePositionCard seriesId={seriesId} series={series} />}
       {has('results-status') && (
         <ProtestTimeLimitCard
           value={series}

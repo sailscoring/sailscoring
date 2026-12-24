@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { positionSchema } from '@/lib/validation/position';
 import type {
   Series,
   DiscardThreshold,
@@ -254,7 +255,7 @@ export const seriesSchema = z.object({
   venueUrl: z.string(),
   eventUrl: z.string(),
   sponsors: seriesSponsorsSchema.optional(),
-  venuePosition: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+  venuePosition: positionSchema.optional(),
   createdAt: epochMsSchema,
   lastSavedAt: epochMsSchema.nullable(),
   lastModifiedAt: epochMsSchema,

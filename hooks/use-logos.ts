@@ -123,7 +123,10 @@ export function useSetLogoDefaults() {
  *  server-rendered memberships, so callers `router.refresh()` after success to
  *  reflect it in the header/switcher. */
 export function useSetWorkspaceLogo() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (logo: string) => logoRepo.setWorkspaceLogo(logo),
+    // A built-in club logo can bring the club's position with it.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.workspacePosition() }),
   });
 }

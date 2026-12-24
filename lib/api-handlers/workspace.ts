@@ -19,13 +19,16 @@ import {
   type FeatureDef,
   type FeatureKey,
   type DirectorySettings,
+  type WorkspacePosition,
 } from '@/lib/features';
 import {
   directorySettingsSchema,
   featureToggleSchema,
+  workspacePositionSchema,
 } from '@/lib/validation/workspace';
 import { refreshPublicDirectory, refreshPublicSite } from '@/lib/public-site/refresh';
 import { forgetPublicationChecks } from '@/lib/published-repository';
+import { readWorkspacePosition, writeWorkspacePosition } from '@/lib/workspace-position';
 
 /**
  * ADR-009 M4 — the caller's resolved identity and active workspace, for
@@ -194,4 +197,33 @@ export async function setDirectorySettings(
     await refreshPublicDirectory();
   }
   return after;
+}
+
+export async function getWorkspacePosition(
+  workspace: WorkspaceContext,
+): Promise<{ position: WorkspacePosition | null }> {
+  return { position: await readWorkspacePosition(workspace.workspaceId) };
+}
+
+/** Set the active workspace's venue position, or clear it with null. Series
+ *  already made keep the position they have. */
+export async function setWorkspacePosition(
+  workspace: WorkspaceContext,
+  body: unknown,
+): Promise<{ position: WorkspacePosition | null }> {
+  const { position } = workspacePositionSchema.parse(body);
+  const before = await readWorkspacePosition(workspace.workspaceId);
+  if (before?.lat === position?.lat && before?.lng === position?.lng) return { position };
+  await writeWorkspacePosition(workspace.workspaceId, position);
+  await recordActivity(workspace, {
+    action: 'publish.position-updated',
+    summary: position
+      ? before
+        ? 'Changed the workspace’s venue position'
+        : 'Set the workspace’s venue position'
+      : 'Cleared the workspace’s venue position',
+  });
+  // The workspace's own page describes the club by it; the directory maps it.
+  await refreshPublicSite(workspace.workspaceId);
+  return { position };
 }

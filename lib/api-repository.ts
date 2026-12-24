@@ -3,7 +3,7 @@
  * `/api/v1`. UI callers wrap these in TanStack Query (see hooks/use-*.ts).
  */
 import { apiFetch } from './api-client';
-import type { DirectorySettings, FeatureKey } from './features';
+import type { DirectorySettings, FeatureKey, WorkspacePosition } from './features';
 import type { MergeSuggestion } from './api-handlers/competitor-identity';
 import type { SeriesLocation } from './api-handlers/series';
 import type { StaleLink } from './competitor-identity-reconcile';
@@ -595,6 +595,24 @@ export function setDirectorySettings(input: {
     method: 'PUT',
     body: input,
   });
+}
+
+/** The active workspace's venue position, or null when it has none. */
+export async function getWorkspacePosition(): Promise<WorkspacePosition | null> {
+  const { position } = await apiFetch<{ position: WorkspacePosition | null }>(
+    '/api/v1/workspace/position',
+  );
+  return position;
+}
+
+export async function setWorkspacePosition(
+  position: WorkspacePosition | null,
+): Promise<WorkspacePosition | null> {
+  const saved = await apiFetch<{ position: WorkspacePosition | null }>(
+    '/api/v1/workspace/position',
+    { method: 'PUT', body: { position } },
+  );
+  return saved.position;
 }
 
 // ─── Sub-series (#203) ───────────────────────────────────────────────────────
