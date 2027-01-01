@@ -139,6 +139,8 @@ test("a row's Preview opens on that row's page", async ({ page }) => {
 
 test('g u opens the Publishing tab', async ({ page }) => {
   await createSeriesQuick(page, { name: 'Tab Chord 2026' });
+  // The URL changes before the page that listens for the keys is there.
+  await expect(page.getByRole('link', { name: 'Publishing', exact: true })).toBeVisible();
   await page.keyboard.press('g');
   await page.keyboard.press('u');
   await expect(page).toHaveURL(/\/publishing$/);
