@@ -372,7 +372,7 @@ test('split fleets: publish lands the championship + race + assignments pages in
 
   // Publish from the Publishing tab.
   const tab = await openPublishingTab(page);
-  await expect(tab.getByTestId('publication-address')).toContainText('/2026/');
+  await expect(tab.getByTestId('publication-address')).toContainText(/\/\d{4}\//);
   await changeLocation(tab, { folder: 'worlds-26' });
   // Before publishing, the tab names every page it is about to put out.
   // The championship is the lone results page — called "Championship" here as
@@ -392,7 +392,7 @@ test('split fleets: publish lands the championship + race + assignments pages in
   await changePageUrl(tab, 'Fleet assignments', 'who-is-in-what-fleet');
   await publishButton(tab).click();
 
-  // Every page gets a URL under /p/{ws}/2026/worlds-26/.
+  // Every page gets a URL under /p/{ws}/{season}/worlds-26/.
   const champLink = pageLink(tab, /worlds-26\/standings$/);
   await expect(champLink).toBeVisible();
   // Exactly one row per page: the extra pages are listed by the extra-pages

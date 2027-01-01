@@ -444,7 +444,7 @@ test('the workspace logo appears in the published index hero', async ({ page }) 
 });
 
 test('back-links chain a fleet page up to its series index and on to the workspace index', async ({ page }) => {
-  await createSeriesWithData(page);
+  await createSeriesWithData(page, { date: '2026-10-03' });
 
   await publishFirstTime(page, { folder: 'autumn-26' });
   const tab = page.getByTestId('publishing-tab');
@@ -528,7 +528,7 @@ test('re-publishing is reflected on the public page immediately', async ({ page 
 });
 
 test('workspace Published page lists a publication and unpublishing frees the slug', async ({ page }) => {
-  const seriesId = await createSeriesWithData(page);
+  const seriesId = await createSeriesWithData(page, { date: '2026-10-03' });
 
   // Publish into a chosen folder.
   await publishFirstTime(page, { folder: 'autumn-26' });
@@ -627,7 +627,7 @@ test('an orphaned snapshot (series deleted) stays listed and can be unpublished'
 
 test('two series publish into one event folder → the folder lists both, no merge ceremony', async ({ page }) => {
   // First series into the event folder, its page named for its class group.
-  await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11' });
+  await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11', date: '2026-06-06' });
   const tab = await openPublishingTab(page);
   await changeLocation(tab, { folder: 'lambay-races' });
   await changePageUrl(tab, 'Standings', 'cruisers');
@@ -641,7 +641,7 @@ test('two series publish into one event folder → the folder lists both, no mer
 
   // Second series publishes into the same event folder — no ceremony, just a
   // distinct page segment (the default `standings` would collide).
-  await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22' });
+  await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22', date: '2026-06-06' });
   await openPublishingTab(page);
   await changeLocation(tab, { folder: 'lambay-races' });
   await changePageUrl(tab, 'Standings', 'one-designs');
@@ -775,7 +775,7 @@ test('single-fleet: the default page URL is editable before first publish', asyn
 
 test('single-fleet: a page collision inside a shared folder seeds a fix to edit', async ({ page }) => {
   // A founding single-fleet series holds the `standings` page in the folder.
-  await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11' });
+  await createSeriesWithData(page, { name: 'Lambay Races Cruisers', sail: '11', date: '2026-06-06' });
   await publishFirstTime(page, { folder: 'lambay-races' });
   const tab = page.getByTestId('publishing-tab');
   const firstLink = publicationLink(tab);
@@ -787,7 +787,7 @@ test('single-fleet: a page collision inside a shared folder seeds a fix to edit'
   // A second single-fleet series publishes into the same folder with the
   // default `standings` page — the server rejects the collision, the page is
   // given the series' name instead, and the scorer shortens it.
-  await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22' });
+  await createSeriesWithData(page, { name: 'Lambay Races One Designs', sail: '22', date: '2026-06-06' });
   await openPublishingTab(page);
   await changeLocation(tab, { folder: 'lambay-races' });
   await publishButton(tab).click();

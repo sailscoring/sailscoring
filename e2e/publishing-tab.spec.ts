@@ -17,8 +17,8 @@ import {
  */
 
 /** A two-fleet series — IRC and Cruiser, one boat each finishing race 1. */
-async function createTwoFleetSeries(page: import('@playwright/test').Page, name: string): Promise<void> {
-  await createSeriesQuick(page, { name });
+async function createTwoFleetSeries(page: import('@playwright/test').Page, name: string, date?: string): Promise<void> {
+  await createSeriesQuick(page, { name, date });
   await createFleets(page, ['IRC', 'Cruiser']);
   await page.getByRole('link', { name: 'Competitors' }).click();
   await addCompetitor(page, { sailNumber: '11', name: 'Alice', fleet: 'IRC' });
@@ -35,7 +35,7 @@ async function createTwoFleetSeries(page: import('@playwright/test').Page, name:
 }
 
 test('a first publish from the tab, then an edit marks only the pages that show it changed', async ({ page }) => {
-  await createTwoFleetSeries(page, 'Tab League 2026');
+  await createTwoFleetSeries(page, 'Tab League 2026', '2026-06-06');
 
   await page.getByRole('link', { name: 'Publishing', exact: true }).click();
   const tab = page.getByTestId('publishing-tab');
