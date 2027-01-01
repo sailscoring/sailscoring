@@ -186,7 +186,7 @@ test.describe('series file save / open / update, server mode', () => {
     await page.getByRole('button', { name: 'Update' }).click();
 
     await expect(page).toHaveURL(/\/races$/);
-    await expect(page.getByRole('heading', { name: 'Updated by Co-scorer' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Updated by Co-scorer', level: 1 })).toBeVisible();
     await expect(page.getByTestId('final-badge')).toBeVisible();
     await expect(page.getByText('Race 1')).toBeVisible();
     await page.getByRole('navigation').getByRole('link', { name: 'Competitors' }).click();
