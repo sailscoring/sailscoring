@@ -24,7 +24,10 @@ Each class/club has an archive git repo (`iodai-archive`, `dbsc-archive`,
   sub-paths — plus the ADR-011 folder pins: an optional `season` for the
   slug's folder (where "2025-26" can't derive from the slug) and `folders`
   labels giving interior folders their original event names (re-asserted on
-  every ingest, like the slug). Emitted by a repo-local script from whatever
+  every ingest, like the slug). A new archive of `archive.halsail.com` pages
+  (`source: 'halsail'`) sets `helmNames: true` on each series from its first
+  ingest: without it a dinghy sailor is stored as "Unknown Competitor", and
+  adding it later moves the competitor ids. Emitted by a repo-local script from whatever
   the repo already knows (IODAI: the `events/` definitions + `manifest.json`;
   DBSC: the per-year `catalog.json`).
 - **`manifest.json`** (where the class has an identity spine) — the #218

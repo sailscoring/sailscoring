@@ -146,6 +146,11 @@ const seriesSchema = z.object({
   /** Sailwave only: name a row that publishes no helm by its owner, then its
    *  boat — for a cruiser club whose standings list boats and owners. */
   ownerNames: z.literal(true).optional(),
+  /** HalSail only: name a row that publishes no owner by its helm, ahead of
+   *  its boat. `halsail-live` always does; a `halsail` entry asks for it, since
+   *  the competitor ids of a corpus ingested without it would move. Set it
+   *  from the first ingest of a new one. */
+  helmNames: z.literal(true).optional(),
   /** Publish this event's fleets as race results alone (#347) — a one-off
    *  trophy race, not a series. Every fleet must carry its race table, so a
    *  Sailwave entry needs `includeRaces` (the build fails loudly otherwise).
@@ -178,6 +183,13 @@ const seriesSchema = z.object({
     .optional(),
   fleets: z.array(fleetSchema).min(1),
 }).superRefine((entry, ctx) => {
+  if (entry.helmNames && entry.source !== 'halsail' && entry.source !== 'halsail-live') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['helmNames'],
+      message: '`helmNames` is for HalSail sources only',
+    });
+  }
   entry.fleets.forEach((fleet, i) => {
     const sheets = entry.source === 'yr3' || entry.source === 'dbsc-spreadsheet';
     if (sheets ? !fleet.races || fleet.file : !fleet.file || fleet.races || fleet.overall) {
@@ -284,7 +296,7 @@ function buildSeries(
     const parsePage = entry.source === 'halsail' ? parseHalsailHtml : parseHalsailLiveHtml;
     return buildHalsailArchiveDoc({
       ...meta,
-      ...(entry.source === 'halsail-live' ? { helmNames: true } : {}),
+      ...(entry.source === 'halsail-live' || entry.helmNames ? { helmNames: true } : {}),
       fleets: entry.fleets.map((fleet) => {
         const page = parsePage(readCapture(join(baseDir, fileOf(fleet))));
         // A page with no standings, only its race, can only publish the race.

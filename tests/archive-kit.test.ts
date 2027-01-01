@@ -363,6 +363,29 @@ describe('halsail-html parser + doc builder', () => {
     // Race headers pick up the dates row.
     expect(doc.fleets[0].results.raceHeaders[0].label).toBe('R3 27 Apr');
   });
+
+  test('a page with a helm and no owner names the helm only when asked to', () => {
+    const page = parseHalsailHtml(HALSAIL_HTML.replaceAll('Owner', 'Helm'));
+    expect(page.overall!.leadColumns.map((c) => c.label)).toEqual([
+      'Sail Number',
+      'Name',
+      'Helm',
+      'Club',
+    ]);
+    const build = (options: { helmNames?: boolean }) =>
+      buildHalsailArchiveDoc({
+        seriesId: '99999999-8888-4777-8666-444444444444',
+        name: 'Cruisers 2024',
+        publishedSlug: '2024',
+        ...options,
+        fleets: [{ name: 'Series 1', subPath: 'cruisers/series-1', page }],
+      }).competitors.find((c) => c.boatName === 'Papytoo')!;
+
+    expect(build({ helmNames: true }).name).toBe('Mary Murphy');
+    // The default keeps the ids of a corpus ingested without the option.
+    expect(build({}).name).toBe('Papytoo');
+    expect(build({}).id).not.toBe(build({ helmNames: true }).id);
+  });
 });
 
 describe('as-published rendering fidelity', () => {

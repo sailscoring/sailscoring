@@ -53,7 +53,7 @@ export interface HalsailDocInput {
   seriesNote?: string;
   pageNotes?: Array<{ page: string; text: string }>;
   /** Name a row by its helm when the page shows no owner — a dinghy page.
-   *  Off for the archive.halsail.com corpus: its competitor ids were minted
+   *  Opt-in for archive.halsail.com pages: DBSC's competitor ids were minted
    *  from the boat name where no owner was recorded, and must not move. */
   helmNames?: boolean;
   fleets: HalsailFleetInput[];
