@@ -181,12 +181,26 @@ test.describe('published results in a club website', () => {
     await expect(page).toHaveURL(`${site}?p=${path}`);
     await expect(results.getByRole('heading', { name: 'Framed League' })).toBeVisible();
 
-    // The address can be shared down to the race, and the page opens there.
-    const anchor = (await results.locator('a.racelink').last().getAttribute('href'))!;
-    await page.goto('about:blank');
-    await page.goto(`${site}?p=${path}${anchor}`);
+    // Opening a race puts it in the club's address, and one step Back takes it
+    // out again.
+    const raceLink = results.locator('a.racelink').last();
+    const anchor = (await raceLink.getAttribute('href'))!;
     const target = results.locator(`[id="${anchor.slice(1)}"]`);
-    await expect.poll(async () => Math.abs((await target.boundingBox())?.y ?? 1000)).toBeLessThanOrEqual(2);
+    const atRace = () =>
+      expect.poll(async () => Math.abs((await target.boundingBox())?.y ?? 1000)).toBeLessThanOrEqual(2);
+    await raceLink.click();
+    await expect(page).toHaveURL(`${site}?p=${path}${anchor}`);
+    await atRace();
+    const shared = page.url();
+    await page.evaluate(() => window.history.back());
+    await expect(page).toHaveURL(`${site}?p=${path}`);
+    await expect(results.getByRole('heading', { name: 'Framed League' })).toBeVisible();
+
+    // That address, opened afresh, lands on the race.
+    await page.goto('about:blank');
+    await page.goto(shared);
+    await atRace();
+    expect(page.url()).toBe(shared);
 
     // The rest of Sail Scoring still takes over the window.
     await results.getByRole('link', { name: 'Open in Sail Scoring' }).click();

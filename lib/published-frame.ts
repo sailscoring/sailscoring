@@ -25,7 +25,7 @@ const HOST_LINKS_QUERY = '?embed=1&links=host';
 
 /** Part of a frame view's ETag: bump it when what is done to the page below
  *  changes, so a browser holding an earlier copy is sent the new one. */
-const FRAME_VIEW_REVISION = 2;
+const FRAME_VIEW_REVISION = 3;
 
 /** A frame view as asked for: who opens a link to another page of the
  *  workspace, the page itself or the host page it is shown in. */
@@ -74,7 +74,9 @@ const STORAGE_SCRIPT = `<script>try{window.localStorage}catch(e){Object.definePr
  * The scroll is there because the browser won't do it: in a frame as tall as
  * its content there is nothing to scroll inside, and a framed page isn't let
  * scroll a host on another origin. Height and scroll go in one message, as
- * following a link can also change the height (the starters checklist).
+ * following a link can also change the height (the starters checklist). The
+ * place itself goes with them, so that the host can put it in its own address:
+ * the one in the frame's address is seen by nobody.
  */
 const REPORT_SCRIPT = `<script>(function(){
 if(window.parent===window)return;
@@ -85,7 +87,7 @@ function sendHeight(){send({height:height()});}
 function sendTarget(){
   var id=location.hash.slice(1),el=null;
   try{el=document.getElementById(decodeURIComponent(id));}catch(e){}
-  send({height:height(),scrollTo:el?Math.max(0,Math.round(el.getBoundingClientRect().top+window.scrollY)):0});
+  send({height:height(),scrollTo:el?Math.max(0,Math.round(el.getBoundingClientRect().top+window.scrollY)):0,hash:location.hash});
 }
 sendHeight();
 window.addEventListener('load',function(){if(location.hash)sendTarget();else sendHeight();});

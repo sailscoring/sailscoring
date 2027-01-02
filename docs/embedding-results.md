@@ -87,6 +87,7 @@ Every message is an object with a `sailscoring` property:
 |---|---|
 | `height` | The height of the page in CSS pixels. Sent when it loads and whenever it changes: a section is opened, or a phone is turned round. |
 | `scrollTo` | Sent when the reader follows a link within the page, such as a race column to that race's results, and when the frame is loaded at a place within the page (`…?embed=1#…`): how far down the frame to scroll, in CSS pixels. Browsers don't let the framed page scroll yours, so without this those links do nothing. |
+| `hash` | Sent with `scrollTo`: the place within the page, such as `#class-1-r3`. Empty when the reader goes Back to the top of the page. With [an address for each result](#an-address-for-each-result), put it in yours, so that one race can be shared. |
 | `open` | Only with [`links=host`](#staying-on-your-site): the reader clicked a link to another page of the club's results. |
 
 More fields may be added, so ignore the ones you don't know.
@@ -162,8 +163,9 @@ Sail Scoring", and other websites. So does a click that asks for a new tab.
 nothing.
 
 This is a whole page that does it, showing the result its address names and
-the club's list of results when it names none. It takes the place of the
-snippet above:
+the club's list of results when it names none. When the reader opens a race
+within a result, it adds the race to its address, so that the race can be
+shared too. It takes the place of the snippet above:
 
 ```html
 <iframe
@@ -185,6 +187,9 @@ snippet above:
       var top = frame.getBoundingClientRect().top + window.scrollY;
       window.scrollTo({ top: top + message.scrollTo });
     }
+    if (message.hash !== undefined) {
+      history.replaceState(null, '', location.pathname + location.search + message.hash);
+    }
     if (message.open) {
       location.href = '?p=' + message.open.path + message.open.hash;
     }
@@ -198,6 +203,10 @@ snippet above:
 
 Here the frame has no `src` until the script has run and is listening, so
 the script can come after it.
+
+**Use `history.replaceState` for the race, not `pushState`.** Following the
+link in the frame has already added a step to the browser's history, and a
+second one would make the reader press Back twice.
 
 ## What not to do
 
