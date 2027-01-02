@@ -61,7 +61,9 @@ export async function readLatestMagicLink(
  * UserMenu button's accessible name is this email, and getByRole's name
  * matcher is substring-by-default, so a base36 suffix could spell a button
  * label ("add", "done", …) and trip strict-mode violations in unrelated
- * locators. Digits can't spell anything.
+ * locators. Digits can't spell anything, but they can contain a sail number:
+ * look for a bare number inside `main`, not the whole page, because the header
+ * shows this address.
  */
 export function freshTestEmail(prefix: string): string {
   const suffix = Math.floor(Math.random() * 1e9).toString().padStart(9, '0');

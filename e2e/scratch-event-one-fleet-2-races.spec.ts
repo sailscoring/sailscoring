@@ -371,7 +371,7 @@ test('unknown finish survives save and reload', async ({ page }) => {
   await page.getByText('Race 1').click();
 
   // Unknown finish is still there after reload
-  await expect(page.getByText('9999')).toBeVisible();
+  await expect(page.getByRole('main').getByText('9999')).toBeVisible();
   await expect(page.getByText('Unknown — not registered')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resolve' })).toBeVisible();
 });
@@ -410,7 +410,7 @@ test('unresolved unknown finish is excluded from standings', async ({ page }) =>
   await expect(rows.filter({ hasText: 'Alice' })).toContainText('1');
   await expect(rows.filter({ hasText: 'Bob' })).toContainText('DNC');
   // 9999 should not appear in standings at all
-  await expect(page.getByText('9999')).not.toBeVisible();
+  await expect(page.getByRole('main').getByText('9999')).not.toBeVisible();
 });
 
 test('drag handles reorder scratch rows in the finishing list', async ({ page }) => {
