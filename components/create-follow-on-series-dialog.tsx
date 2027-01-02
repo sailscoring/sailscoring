@@ -2,18 +2,18 @@
 
 /**
  * "Create follow-on series…" — roll a series into the next one of the
- * season, opened from the series-list row menu. The new series carries the
- * source's configuration, fleets, and competitors (no races or finishes),
- * with each boat's progressive starting handicap seeded from its
+ * season, or next year's. Opened from the series-list row menu, the
+ * series-header actions menu, and the Duplicate dialog. The new series
+ * carries the source's configuration, fleets, and competitors (no races or
+ * finishes), with each boat's progressive starting handicap seeded from its
  * end-of-series TCF in the source.
  *
- * Mount with a `key` of the source series id so the name suggestion
- * re-initialises per source.
+ * Mount it only while open, so each opening starts afresh.
  */
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { useCreateFollowOnSeries } from '@/hooks/use-series';
+import { useCreateFollowOnSeries, useSeriesList } from '@/hooks/use-series';
 import { suggestFollowOnName } from '@/lib/series-name';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,21 +30,19 @@ import type { Series } from '@/lib/types';
 
 export function CreateFollowOnSeriesDialog({
   source,
-  existingNames,
-  open,
-  onOpenChange,
+  onClose,
 }: {
   source: Series;
-  /** All series names in the workspace, for the name suggestion. */
-  existingNames: string[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
 }) {
   const router = useRouter();
   const createFollowOn = useCreateFollowOnSeries();
-  const [name, setName] = useState(() =>
-    suggestFollowOnName(source.name, existingNames),
-  );
+  const { data: seriesList } = useSeriesList();
+  // `null` until the scorer edits it: the suggestion follows the list of names
+  // already taken, which may still be loading when the dialog opens.
+  const [nameEdit, setNameEdit] = useState<string | null>(null);
+  const name =
+    nameEdit ?? suggestFollowOnName(source.name, (seriesList ?? []).map((s) => s.name));
   const [startDate, setStartDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,13 +50,18 @@ export function CreateFollowOnSeriesDialog({
   async function handleCreate() {
     setBusy(true);
     setError(null);
+    // Hold the name on screen: once created, the series is itself on the list
+    // the suggestion avoids.
+    if (seriesList) setNameEdit(name);
     try {
       const result = await createFollowOn.mutateAsync({
         sourceSeriesId: source.id,
-        name: name.trim() || undefined,
+        // Without the list, leave the server to pick a name that is free.
+        name: nameEdit === null && !seriesList ? undefined : name.trim(),
         startDate: startDate || undefined,
       });
       router.push(`/series/${result.id}/competitors`);
+      onClose();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not create the follow-on series.',
@@ -69,18 +72,26 @@ export function CreateFollowOnSeriesDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onOpenChange={(o) => {
-        if (!o && !busy) onOpenChange(false);
+        if (!o && !busy) onClose();
       }}
     >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Create follow-on series</DialogTitle>
-          <DialogDescription>
-            Start the next series from &ldquo;{source.name}&rdquo;: same
-            settings, fleets, and competitors, with no races. Each boat&apos;s
-            progressive handicap carries over from the last scored race.
+          <DialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                Start the next series, or next year&rsquo;s, from &ldquo;{source.name}&rdquo;:
+                same settings, fleets, and competitors, with no races or results.
+              </p>
+              <p>
+                NHC and ECHO handicaps carry on from the last scored race. To
+                start from other figures, use Update handicaps on the new
+                series&rsquo; Competitors tab.
+              </p>
+            </div>
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -89,7 +100,7 @@ export function CreateFollowOnSeriesDialog({
             <Input
               id="follow-on-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setNameEdit(e.target.value)}
               disabled={busy}
             />
           </div>
@@ -108,7 +119,7 @@ export function CreateFollowOnSeriesDialog({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button

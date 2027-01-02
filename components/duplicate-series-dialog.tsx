@@ -29,11 +29,15 @@ export function DuplicateSeriesDialog({
   seriesName,
   open,
   onOpenChange,
+  onCreateFollowOn,
 }: {
   seriesId: string;
   seriesName: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Switch to "Create follow-on series": the scorer setting up the next
+   *  series wants the entries and settings, not the results. */
+  onCreateFollowOn: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -97,10 +101,30 @@ export function DuplicateSeriesDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Duplicate &ldquo;{seriesName}&rdquo;</DialogTitle>
-          <DialogDescription>
-            Makes a copy of this series in the current workspace — competitors,
-            races, and results included. Publishing state and FTP paths are not
-            carried over.
+          <DialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                Makes a copy of this series in the current workspace — competitors,
+                races, and results included. Publishing state and FTP paths are not
+                carried over.
+              </p>
+              <p>
+                Setting up the next series, or next year&rsquo;s?{' '}
+                <button
+                  type="button"
+                  className="text-foreground underline underline-offset-2"
+                  disabled={busy}
+                  onClick={() => {
+                    close();
+                    onCreateFollowOn();
+                  }}
+                >
+                  Create a follow-on series
+                </button>{' '}
+                instead: it keeps the settings, fleets, and competitors, and
+                leaves out the races and results.
+              </p>
+            </div>
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">

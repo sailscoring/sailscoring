@@ -547,7 +547,6 @@ const SHOTS: Shot[] = [
     slug: 'follow-on-series',
     group: 'Running a series',
     async capture({ page, shot }) {
-      await ensureFeature(page, 'follow-on-series');
       await page.goto(`${BASE}/`);
       await settle(page);
       await page.getByRole('button', { name: `Actions for ${SERIES_NAME}` }).click();
@@ -1414,6 +1413,8 @@ const SHOTS: Shot[] = [
       await settle(page);
       await page.getByRole('button', { name: 'Series actions' }).click();
       await page.getByRole('menuitem', { name: /Save to File/ }).waitFor();
+      // Past the menu's fade-in, when the page still shows through it.
+      await settle(page);
       await shot('series-actions.png');
       await page.keyboard.press('Escape');
     },
@@ -2853,7 +2854,6 @@ async function openPublicFleetPage(
  *  Features card (which is itself the feature-toggles shot). */
 const BATCH_GATES = [
   'sub-series',
-  'follow-on-series',
   'race-management-metadata',
   'csv-finish-import',
   'race-scoring-options',

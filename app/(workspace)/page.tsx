@@ -9,7 +9,7 @@ import {
   Landmark,
   ChevronDown,
   ChevronRight,
-  CopyPlus,
+  FastForward,
   FolderInput,
   MoreVertical,
   RotateCcw,
@@ -37,7 +37,6 @@ import { KeyboardHelp } from '@/components/keyboard-help';
 import { OpenSeriesFlow } from '@/components/open-series-flow';
 import { CreateFollowOnSeriesDialog } from '@/components/create-follow-on-series-dialog';
 import { ArchiveManagedNote } from '@/components/archive-managed-note';
-import { useFeatures } from '@/components/features-provider';
 import { useOpenSeriesFile } from '@/hooks/use-open-series-file';
 import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
 import {
@@ -86,8 +85,7 @@ function SeriesCard({
   onUnarchive: (series: Series) => void;
   onMove: (series: Series, categoryId: string | null) => void;
   onDeleteClick: (series: Series) => void;
-  /** Absent when the follow-on-series feature is off for this workspace. */
-  onFollowOn?: (series: Series) => void;
+  onFollowOn: (series: Series) => void;
   /** Present for active rows that can be drag-reordered. */
   sortable?: SortableRenderProps;
 }) {
@@ -164,9 +162,9 @@ function SeriesCard({
                 <ArchiveRestore className="h-4 w-4" />
                 Unarchive
               </DropdownMenuItem>
-              {onFollowOn && !asPublished && (
+              {!asPublished && (
                 <DropdownMenuItem onClick={() => onFollowOn(series)}>
-                  <CopyPlus className="h-4 w-4" />
+                  <FastForward className="h-4 w-4" />
                   Create follow-on series…
                 </DropdownMenuItem>
               )}
@@ -206,9 +204,9 @@ function SeriesCard({
                   </DropdownMenuRadioGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
-              {onFollowOn && !asPublished && (
+              {!asPublished && (
                 <DropdownMenuItem onClick={() => onFollowOn(series)}>
-                  <CopyPlus className="h-4 w-4" />
+                  <FastForward className="h-4 w-4" />
                   Create follow-on series…
                 </DropdownMenuItem>
               )}
@@ -301,7 +299,6 @@ function TrashRow({
 
 export default function HomePage() {
   const router = useRouter();
-  const { has } = useFeatures();
   const { can } = useWorkspacePermissions();
   const canManage = can('manage-series');
   const { data: seriesList } = useSeriesList();
@@ -315,7 +312,7 @@ export default function HomePage() {
   const restoreFromTrash = useRestoreFromTrash();
   const purgeFromTrash = usePurgeFromTrash();
   const [pendingDelete, setPendingDelete] = useState<Series | null>(null);
-  // The series being rolled into a follow-on (feature-gated menu action).
+  // The series being rolled into a follow-on.
   const [pendingFollowOn, setPendingFollowOn] = useState<Series | null>(null);
   // The series in the permanent-delete (type-the-name) confirmation, and the
   // current text typed to confirm it.
@@ -410,7 +407,7 @@ export default function HomePage() {
       onUnarchive={handleUnarchive}
       onMove={handleMove}
       onDeleteClick={setPendingDelete}
-      onFollowOn={has('follow-on-series') ? setPendingFollowOn : undefined}
+      onFollowOn={setPendingFollowOn}
       sortable={canManage ? sortable : undefined}
     />
   );
@@ -631,15 +628,10 @@ export default function HomePage() {
         </DialogContent>
       </Dialog>
 
-      {/* Follow-on dialog — keyed by source so the name suggestion
-          re-initialises per series. */}
       {pendingFollowOn && (
         <CreateFollowOnSeriesDialog
-          key={pendingFollowOn.id}
           source={pendingFollowOn}
-          existingNames={allSeries.map((s) => s.name)}
-          open
-          onOpenChange={(open) => { if (!open) setPendingFollowOn(null); }}
+          onClose={() => setPendingFollowOn(null)}
         />
       )}
 

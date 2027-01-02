@@ -355,9 +355,11 @@ export function useCreateFollowOnSeries() {
       name?: string;
       startDate?: string;
     }) => createFollowOnSeries(sourceSeriesId, { name, startDate }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.series.list() });
-    },
+    // Refetched rather than only marked stale, and waited for: from inside a
+    // series the home list is unmounted, and it would otherwise be painted
+    // without the new series on the scorer's next visit.
+    onSuccess: () =>
+      qc.refetchQueries({ queryKey: queryKeys.series.list(), type: 'all' }),
     scope: { id: 'series' },
     // The dialog stays open on a failure and puts the message in it.
     meta: { errorShownToUser: true },

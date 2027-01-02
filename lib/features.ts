@@ -186,15 +186,6 @@ export const FEATURES = {
     label: 'Results status (Provisional vs Final)',
     helpSectionIds: ['results-status'],
   },
-  'follow-on-series': {
-    // Gates the "Create follow-on series" action on the series list: roll a
-    // finished series into the next one of the season, carrying competitors
-    // and seeding progressive starting handicaps from the end-of-series TCFs.
-    // Opt-in (default off) while the rollover semantics are proven against a
-    // real season, per the containment model.
-    label: 'Follow-on series',
-    helpSectionIds: ['creating-a-follow-on-series'],
-  },
   'fine-grained-roles': {
     // Gates offering the `scorer` role in the Members card's role selects.
     // Enforcement of role permissions is always on — this flag only controls

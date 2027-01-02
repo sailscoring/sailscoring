@@ -866,7 +866,6 @@ export default function RunningASeries() {
           </p>
         </Section>
       )}
-      {has('follow-on-series') && (
       <Section id="creating-a-follow-on-series" title="Creating a follow-on series">
         <HelpShot
           src="/help/shots/follow-on-series.webp"
@@ -874,27 +873,36 @@ export default function RunningASeries() {
           caption="Creating a follow-on series: pick the name and start date; competitors and handicaps carry over."
         />
         <p>
-          When one series of a season ends and the next begins —{' '}
-          <em>Spring Series 1</em> into <em>Spring Series 2</em> — pick{' '}
-          <strong className="text-foreground">Create follow-on series</strong> from the series’
-          row menu on the home page. The new series starts with the same settings, fleets, and
-          competitors; none of the old series’ races or results come along.
+          To set up the next series of a season —{' '}
+          <em>Spring Series 1</em> into <em>Spring Series 2</em> — or this year’s series again for
+          next year, pick{' '}
+          <strong className="text-foreground">Create follow-on series…</strong> from the series’
+          row menu on the home page, or from the{' '}
+          <strong className="text-foreground">Actions</strong> menu in the series header. The new
+          series starts with the same settings, fleets, and competitors; none of the old series’
+          races or results come along, so there is nothing to clear out. It works from an archived
+          series too.
         </p>
         <p>
-          For progressive-handicap fleets (NHC, ECHO), each boat’s starting handicap in the new
-          series is its handicap after the old series’ last scored race, so the ratings pick up
-          exactly where they left off. Boats that never raced keep the starting handicap they had.
-          Static ratings (IRC, PY, VPRS) and ORC certificates carry over unchanged. The Competitors tab of the new series
-          notes which series it was carried forward from; if handicaps in the old series change
-          later (a reinstated boat, a corrected finish), use{' '}
-          <strong className="text-foreground">Update handicaps</strong> to re-pull them.
+          For progressive-handicap fleets (NHC, ECHO), each competitor’s starting handicap in the
+          new series is its handicap after the old series’ last scored race, so the ratings pick up
+          exactly where they left off. Competitors that never raced keep the starting handicap they
+          had. Static ratings (IRC, PY, VPRS) and ORC certificates carry over unchanged.
+        </p>
+        <p>
+          For a new year, check the ratings before the first race: last year’s certificates and
+          numbers may have been replaced, and your club may start its NHC or ECHO fleets from fresh
+          figures.{' '}
+          <strong className="text-foreground">Update handicaps</strong> on the Competitors tab sets
+          them. Use it as well if handicaps in the old series change later (a reinstated
+          competitor, a corrected finish). The Competitors tab of the new series notes which series
+          it was carried forward from.
         </p>
         <p>
           The new series keeps its predecessor’s category but starts unpublished, with its own
           name and start date — both asked for when you create it.
         </p>
       </Section>
-      )}
       {has('split-fleets') && <SplitFleetsSection />}
       {has('split-fleets') && <SplitFleetBoatsSection />}
       {has('split-fleets') && <SplitFleetRepechageSection />}

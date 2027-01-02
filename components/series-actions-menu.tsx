@@ -2,10 +2,11 @@
 
 /**
  * The series-header ⋯ menu: actions on the series as a whole — save/update
- * from file, duplicate, copy to workspace, archive / delete — as distinct from the
- * configuration that lives on the Settings tab. Mounted in the series layout
- * so the actions are reachable from every tab, and the menu owns the dialogs,
- * hidden file inputs, and the global Ctrl+S binding they imply.
+ * from file, create a follow-on, duplicate, copy to workspace, archive /
+ * delete — as distinct from the configuration that lives on the Settings tab.
+ * Mounted in the series layout so the actions are reachable from every tab,
+ * and the menu owns the dialogs, hidden file inputs, and the global Ctrl+S
+ * binding they imply.
  */
 import { useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -15,6 +16,7 @@ import {
   ArchiveRestore,
   Copy,
   CopyPlus,
+  FastForward,
   FileDown,
   FileOutput,
   FileSpreadsheet,
@@ -53,6 +55,7 @@ import { useWorkspacePermissions } from '@/hooks/use-workspace-permissions';
 import { hasPermission } from '@/lib/auth/permissions';
 import { ArchiveManagedNote } from '@/components/archive-managed-note';
 import { CopySeriesToWorkspaceDialog } from '@/components/copy-series-to-workspace-dialog';
+import { CreateFollowOnSeriesDialog } from '@/components/create-follow-on-series-dialog';
 import { DuplicateSeriesDialog } from '@/components/duplicate-series-dialog';
 import { formatDayStamp } from '@/lib/format-date';
 import { Button } from '@/components/ui/button';
@@ -104,6 +107,7 @@ export function SeriesActionsMenu({ series }: { series: Series }) {
   const sailwaveInputRef = useRef<HTMLInputElement>(null);
   const [updateFlow, setUpdateFlow] = useState<UpdateFlow>({ step: 'idle' });
   const [copyOpen, setCopyOpen] = useState(false);
+  const [followOnOpen, setFollowOnOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // A Sailwave export whose warnings the scorer has yet to see: the file is
@@ -414,10 +418,16 @@ export function SeriesActionsMenu({ series }: { series: Series }) {
             <DropdownMenuSeparator />
           )}
           {!asPublished && canManageSeries && (
-            <DropdownMenuItem onSelect={() => setDuplicateOpen(true)}>
-              <CopyPlus className="h-4 w-4" />
-              Duplicate…
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuItem onSelect={() => setFollowOnOpen(true)}>
+                <FastForward className="h-4 w-4" />
+                Create follow-on series…
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDuplicateOpen(true)}>
+                <CopyPlus className="h-4 w-4" />
+                Duplicate…
+              </DropdownMenuItem>
+            </>
           )}
           {hasCopyTargets && !asPublished && (
             <DropdownMenuItem onSelect={() => setCopyOpen(true)}>
@@ -497,7 +507,15 @@ export function SeriesActionsMenu({ series }: { series: Series }) {
         seriesName={series.name}
         open={duplicateOpen}
         onOpenChange={setDuplicateOpen}
+        onCreateFollowOn={() => setFollowOnOpen(true)}
       />
+
+      {followOnOpen && (
+        <CreateFollowOnSeriesDialog
+          source={series}
+          onClose={() => setFollowOnOpen(false)}
+        />
+      )}
 
       {/* Confirm update from file */}
       <Dialog

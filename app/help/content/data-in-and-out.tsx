@@ -194,8 +194,8 @@ export default function DataInAndOut() {
       <Section id="saving-and-sharing" title="Saving and sharing a series">
         <HelpShot
           src="/help/shots/series-actions.webp"
-          alt="Save to File, Update from File, Duplicate, and Copy to workspace all live on the series actions menu."
-          caption="Save to File, Update from File, Duplicate, and Copy to workspace all live on the series actions menu."
+          alt="Save to File, Update from File, Create follow-on series, Duplicate, and Copy to workspace all live on the series actions menu."
+          caption="Save to File, Update from File, Create follow-on series, Duplicate, and Copy to workspace all live on the series actions menu."
         />
         <p>
           All changes are saved automatically to your account as you score — there is no Save

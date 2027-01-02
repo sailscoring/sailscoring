@@ -1,5 +1,5 @@
 import { signedInTest as test, expect } from './fixtures';
-import { createFleets, createSeriesQuick, enableFeatures, setScoringMode } from './helpers';
+import { createFleets, createSeriesQuick, openSeriesActionsMenu, setScoringMode } from './helpers';
 import type { Page } from '@playwright/test';
 
 /**
@@ -64,9 +64,7 @@ async function scoreOneNhcRace(page: Page): Promise<void> {
   await expect(page.getByTestId('autosave-status')).toHaveText('All changes saved');
 }
 
-test('roll a scored NHC series into a follow-on with seeded handicaps', async ({ page, signedInEmail }) => {
-  await enableFeatures(page, signedInEmail, ['follow-on-series']);
-
+test('roll a scored NHC series into a follow-on with seeded handicaps', async ({ page }) => {
   // ── 1. Source series: NHC fleet, three boats at 1.000, one scored race ────
   await createSeriesQuick(page, { name: 'Spring Series 1' });
   await configureNhcFleet(page, 'NHC');
@@ -108,4 +106,51 @@ test('roll a scored NHC series into a follow-on with seeded handicaps', async ({
   // ── 5. No races came along ─────────────────────────────────────────────────
   await page.getByRole('link', { name: 'Races' }).click();
   await expect(page.getByText('No races yet')).toBeVisible();
+});
+
+test('reach a follow-on from the series itself, and from Duplicate…', async ({ page }) => {
+  await createSeriesQuick(page, { name: '2026 Frostbites' });
+  await page.getByRole('button', { name: 'Add competitor' }).click();
+  await page.getByLabel('Sail number').fill('F1');
+  await page.getByLabel('Competitor name').fill('Fionn');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('cell', { name: 'F1' })).toBeVisible();
+  await page.getByRole('link', { name: 'Races' }).click();
+  await page.getByRole('button', { name: 'Add race' }).click();
+  await expect(page.getByText('Race 1')).toBeVisible();
+  const sourceId = page.url().match(/series\/([0-9a-f-]{36})\//)![1];
+
+  // The series' own Actions menu offers it directly.
+  await openSeriesActionsMenu(page);
+  await page.getByRole('menuitem', { name: 'Create follow-on series…' }).click();
+  const followOn = page.getByRole('dialog', { name: 'Create follow-on series' });
+  await expect(followOn.getByLabel('Name')).toHaveValue('2027 Frostbites');
+  await followOn.getByRole('button', { name: 'Cancel' }).click();
+  await expect(followOn).toBeHidden();
+
+  // A scorer who went for Duplicate… is pointed to it from there.
+  await openSeriesActionsMenu(page);
+  await page.getByRole('menuitem', { name: 'Duplicate…' }).click();
+  const duplicate = page.getByRole('dialog', { name: /^Duplicate/ });
+  await duplicate.getByRole('button', { name: 'Create a follow-on series' }).click();
+  await expect(duplicate).toBeHidden();
+  await expect(followOn.getByLabel('Name')).toHaveValue('2027 Frostbites');
+  await followOn.getByTestId('follow-on-submit').click();
+
+  // Lands on the new series, with the competitor and without the race.
+  await page.waitForURL(
+    (url) =>
+      /\/series\/[0-9a-f-]{36}\/competitors$/.test(url.pathname) &&
+      !url.pathname.includes(sourceId),
+  );
+  await expect(followOn).toBeHidden();
+  await expect(page.getByRole('heading', { name: '2027 Frostbites' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'F1' })).toBeVisible();
+  await page.getByRole('link', { name: 'Races' }).click();
+  await expect(page.getByText('No races yet')).toBeVisible();
+
+  // And it is on the series list.
+  await page.getByRole('link', { name: 'Sail Scoring — home' }).click();
+  await expect(page.getByTestId('series-row')).toHaveCount(2);
+  await expect(page.getByRole('link', { name: '2027 Frostbites' })).toBeVisible();
 });

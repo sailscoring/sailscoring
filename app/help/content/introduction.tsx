@@ -74,10 +74,13 @@ export default function Introduction() {
           <strong className="text-foreground">Copy to workspace…</strong>.
           The original stays in your personal workspace; the copy lands in the target workspace
           with a fresh history. FTP credentials and publishing state are not carried over.
-          To copy a series within its own workspace — say, to experiment with scoring settings
-          or use last season’s series as a template — choose{' '}
+          To copy a series within its own workspace, results and all — say, to experiment with
+          scoring settings — choose{' '}
           <strong className="text-foreground">Duplicate…</strong> from the same menu. The
           duplicate keeps its category and everything else except publishing state and FTP paths.
+          To set up the next series, or next year’s, from this one, use{' '}
+          <a href="/help/running-a-series#creating-a-follow-on-series" className="underline">Create follow-on series…</a>{' '}
+          instead, which leaves the races and results behind.
         </p>
         <p>
           Concurrent edits between scorers in a shared workspace are detected per row. If two
