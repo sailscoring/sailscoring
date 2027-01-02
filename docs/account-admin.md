@@ -141,7 +141,8 @@ One-time setup:
    [DEPLOY.md](../DEPLOY.md)), `OAUTH_CLIENT_SECRET_KEY` (needed by
    `oauth-client create --confidential`, which encrypts the client
    secret with it; the Production environment's value, see
-   [DEPLOY.md](../DEPLOY.md)), and `VERCEL_TOKEN` (see
+   [DEPLOY.md](../DEPLOY.md)), `INDEXNOW_KEY` (needed by
+   `indexnow:submit`; also the Production environment's value), and `VERCEL_TOKEN` (see
    [The Vercel CLI](#the-vercel-cli) below). Hidden fields are fine. No
    other field is read.
 3. Put its id in an untracked `.env.operator` at the repo root:

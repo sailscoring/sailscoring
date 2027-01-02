@@ -294,6 +294,7 @@ Development is *only* used to populate `.env.local` via `vercel env pull`.
 | `ORC_API_KEY`                  | from ORC (sas.orc.org) | same as Production | unset, or the same key in `.env.local` | yes |
 | `BLOB_READ_WRITE_TOKEN`        | from Vercel Blob (managed) | **unset** → `published_blobs` fallback | unset → `published_blobs` fallback | yes (managed) |
 | `BLOB_PRIVATE_READ_WRITE_TOKEN` | from Vercel Blob (managed) | **unset** → `published_blobs` fallback | unset → `published_blobs` fallback | yes (managed) |
+| `INDEXNOW_KEY`                 | random (set)         | unset                | unset                | no         |
 | `SCUPPER_URL`                  | `https://scupper.sailscoring.ie` | (same)   | (same), or unset     | no         |
 | `SCUPPER_API_KEY`              | from scupper project | from scupper project | from scupper project, or unset | yes |
 
@@ -390,6 +391,16 @@ page and make another. Unset, the import says ORC certificates aren't
 available on this server; the e2e suite serves the listing from fixtures and
 doesn't need it.
 
+**`INDEXNOW_KEY`** — turns on [IndexNow](https://www.indexnow.org/): after a
+publish or an unpublish, the pages it changed are sent to Bing and the other
+search engines that take part. Any 8 to 128 letters, digits and hyphens;
+generate with `openssl rand -hex 16`. It isn't a secret: the app serves it at
+`/p/{key}.txt`, which is how an engine checks that what it is sent comes from
+this site. Set it on Production only (nothing is sent from anywhere else), and
+in the operator's Bitwarden item for `pnpm indexnow:submit:prod`. To change it,
+change the variable and redeploy. Unset, nothing is sent. What was sent, and
+any failure, is logged with the prefix `indexnow:`.
+
 **`BLOB_READ_WRITE_TOKEN` / `BLOB_PRIVATE_READ_WRITE_TOKEN`** — the public and
 private stores' tokens, managed by the Vercel Blob integration (step 4), not
 added by hand. They're set on Production only, and always together. Leave them
@@ -441,6 +452,11 @@ vercel env add CREDENTIAL_KEY
 # Development: paste a different value, leave non-sensitive
 # Stash the production value in your password manager; losing it means
 # every stored FTP password becomes undecryptable.
+
+vercel env add INDEXNOW_KEY
+# Generate value: openssl rand -hex 16
+# Production: paste it, not sensitive (the app serves it)
+# Preview / Development: SKIP — do not add
 ```
 
 ## 7. Pull env vars locally

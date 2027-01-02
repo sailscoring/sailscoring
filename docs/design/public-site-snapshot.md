@@ -71,6 +71,12 @@ follows: it is logged with the stage it failed at, and tried once more after
 the response. The archive refresh call is the exception, as it has no write to
 protect: it answers 503, and the CLI tries it again.
 
+A rebuild also works out which public pages changed, by comparing the new nav's
+index rows with the old one's, and sends their addresses to search engines
+with IndexNow once the response has gone (`lib/public-site/changed-pages.ts`,
+`lib/indexnow.ts`). An archive run refreshes once at its end, so it is sent as
+one batch. Production only, and only for workspaces the sitemaps list.
+
 A missing snapshot, or one in an older format, is built on first read. A
 daily cron forces a full rebuild and purges whatever changed, so a writer
 that missed its refresh is stale for a day at most. For a change made

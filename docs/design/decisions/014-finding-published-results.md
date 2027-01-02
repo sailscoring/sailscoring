@@ -266,7 +266,9 @@ without being given a URL.
   of the ways clubs and sailors reach Sail Scoring. robots.txt names a
   sitemap index at `/p/sitemap.xml`, one sitemap per listed workspace. An
   unlisted workspace is left out of the sitemaps, but its pages are not
-  `noindex`: they stay public at their own URLs.
+  `noindex`: they stay public at their own URLs. *Amended 2027-01-02 (#832):*
+  a publish or an unpublish also sends the pages it changed to Bing and the
+  other engines that take IndexNow, leaving out what the sitemaps leave out.
 
 ### 4. The race schedule (implemented — #692)
 

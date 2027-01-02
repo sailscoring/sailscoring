@@ -314,6 +314,8 @@ export interface PublicWorkspace {
   position?: OrgMetadata['position'];
   /** The line it set for the directory, if any. */
   description?: string;
+  /** Whether the directory and the sitemaps name it. */
+  listed: boolean;
 }
 
 /** Resolve a workspace from its public slug. Drives the public route's
@@ -349,7 +351,8 @@ async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> 
     .where(where)
     .limit(1);
   if (!row) return null;
-  const { enabledFeatures, position, directory } = parseOrgMetadata(row.metadata, row.slug);
+  const meta = parseOrgMetadata(row.metadata, row.slug);
+  const { enabledFeatures, position, directory } = meta;
   return {
     id: row.id,
     slug: row.slug,
@@ -358,6 +361,7 @@ async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> 
     features: enabledFeatures,
     ...(position ? { position } : {}),
     ...(directory?.description ? { description: directory.description } : {}),
+    listed: listedInDirectory(meta),
   };
 }
 

@@ -14,7 +14,9 @@ import {
   seriesHasPublication,
   workspaceHasPublished,
 } from '../published-repository';
+import { indexNowSite, submitToIndexNow } from '../indexnow';
 import { buildInstancePart, buildPeoplePart, buildSitePart, publicSlugOf } from './build';
+import { changedPageUrls } from './changed-pages';
 import { instanceDigest, peopleDigest, siteDigest } from './digest';
 import {
   competitorKey,
@@ -27,11 +29,14 @@ import {
   type ContentRef,
   type SiteCompetitor,
   type SiteDirectory,
+  type SiteIndexRows,
+  type SiteListing,
   type SiteNav,
   type SitePeople,
   type SiteWorkspaces,
 } from './format';
-import { deleteKey, hashOf, putJson, readCurrent } from './store';
+import type { SitemapSource } from './sitemap';
+import { deleteKey, hashOf, putJson, readContent, readCurrent } from './store';
 
 /**
  * Keeping the public site snapshot current (#792).
@@ -62,6 +67,9 @@ const HOLDER_WAIT_MS = 15_000;
  *  fetched the previous nav. */
 const RETIRE_AFTER_MS = 24 * 60 * 60 * 1000;
 const WRITE_CONCURRENCY = 16;
+/** How recently a publication went out to be new to search engines, where
+ *  there is no earlier snapshot to tell by. */
+const NEWLY_PUBLISHED_MS = 24 * 60 * 60 * 1000;
 /** A refresh that takes longer than this logs what took the time. */
 const SLOW_REFRESH_MS = 10_000;
 
@@ -161,12 +169,17 @@ async function tryTwice(refresh: () => Promise<void>): Promise<void> {
       refresh().catch(() => {
         console.error('public site refresh failed twice; the daily rebuild will repair it');
       });
-    try {
-      after(again);
-    } catch {
-      // No request to run after: a script, or a test calling a handler.
-      await again();
-    }
+    await afterResponse(again);
+  }
+}
+
+/** Run a task once the response has gone, or there and then when there is no
+ *  request to run after: a script, or a test calling a handler. */
+async function afterResponse(task: () => Promise<void>): Promise<void> {
+  try {
+    after(task);
+  } catch {
+    await task();
   }
 }
 
@@ -422,6 +435,7 @@ async function rebuildWorkspaceAlone(workspaceId: string, force: boolean): Promi
     if (current === null || text !== JSON.stringify(current)) {
       await putJson(navKey(workspaceId), text);
       wrote = true;
+      await tellSearchEngines(current, next);
     }
     await mapWithConcurrency(expired, WRITE_CONCURRENCY, deleteKey);
 
@@ -434,6 +448,57 @@ async function rebuildWorkspaceAlone(workspaceId: string, force: boolean): Promi
   }
   console.warn(`public site rebuild for ${workspaceId} did not settle in ${ROUNDS} rounds`);
   return wrote;
+}
+
+/**
+ * Send search engines the pages that differ between two snapshots of a
+ * workspace, once the response has gone. By then the refresh has dropped the
+ * CDN's copies, so an engine that comes at once is served the new pages.
+ *
+ * Done from the snapshots rather than by each publish, so that an archive run
+ * that pushes hundreds of series and refreshes once at the end is sent as one
+ * batch, and a change whose own refresh failed is sent by whichever rebuild
+ * repairs it. Nothing waits for it and a failure is only logged: the sitemap
+ * has the same pages.
+ */
+async function tellSearchEngines(before: SiteNav | null, after: SiteNav): Promise<void> {
+  const site = indexNowSite();
+  if (!site || !after.workspace.listed) return;
+  // The index rows hold every published page with its content's hash.
+  if (
+    before?.indexRows?.hash === after.indexRows?.hash &&
+    before?.workspace.slug === after.workspace.slug
+  ) {
+    return;
+  }
+  const since = Date.now() - NEWLY_PUBLISHED_MS;
+  await afterResponse(async () => {
+    try {
+      const [was, is] = await Promise.all([before && sitemapSource(before), sitemapSource(after)]);
+      const urls = changedPageUrls(was, is, site.origin, since);
+      if (urls.length === 0) return;
+      await submitToIndexNow(site, urls);
+      console.log(`indexnow: sent ${urls.length} address(es) for ${after.workspace.slug}`);
+    } catch (err) {
+      console.error(`indexnow: not sent for ${after.workspace.slug} (non-fatal):`, err);
+    }
+  });
+}
+
+/** What a nav's sitemap is built from. The objects a superseded nav names are
+ *  kept for a day, so the one just replaced can still be read. */
+async function sitemapSource(nav: SiteNav): Promise<SitemapSource> {
+  const read = async <T>(ref: ContentRef): Promise<T> => {
+    const key = contentKey(nav.workspace.id, ref.name, ref.hash);
+    const value = await readContent<T>(key);
+    if (value === null) throw new Error(`${key} is missing`);
+    return value;
+  };
+  const [rows, listing] = await Promise.all([
+    nav.indexRows ? read<SiteIndexRows>(nav.indexRows) : [],
+    nav.listing ? read<SiteListing>(nav.listing) : [],
+  ]);
+  return { nav, rows, listing };
 }
 
 /** Every content key a nav names. */

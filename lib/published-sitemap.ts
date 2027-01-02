@@ -53,8 +53,20 @@ ${entries.map((e) => entryXml('url', e)).join('\n')}
 `;
 }
 
+/** The addresses a sitemap, or a sitemap index, of ours names. */
+export function sitemapLocations(xml: string): string[] {
+  return [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) =>
+    loc!
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&'),
+  );
+}
+
 /** A path's segments escaped for a URL, `/` separators kept. */
-function pathOf(...parts: string[]): string {
+export function pathOf(...parts: string[]): string {
   return parts
     .flatMap((p) => p.split('/'))
     .map(encodeURIComponent)

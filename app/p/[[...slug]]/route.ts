@@ -49,6 +49,7 @@ import {
   frameViewOf,
   renderFrameView,
 } from '@/lib/published-frame';
+import { indexNowKey, keyFileName } from '@/lib/indexnow';
 import { assemblePublishedSeasonTree } from '@/lib/published-season-tree';
 import { buildPublicIndex, PUBLIC_INDEX_VERSION } from '@/lib/published-index-json';
 import {
@@ -75,6 +76,7 @@ import {
   type SiteNav,
   type SiteRanking,
 } from '@/lib/public-site/format';
+import { workspaceSitemapInput } from '@/lib/public-site/sitemap';
 import {
   readDirectorySnapshot,
   readNamed,
@@ -283,6 +285,7 @@ function publicOrigin(req: NextRequest): string {
  *   /p/{ws}/{season}/index.json → the same, narrowed to one season
  *   /p/sitemap.xml              → sitemap index: each listed workspace's sitemap (#794)
  *   /p/{ws}/sitemap.xml         → every page of the workspace open to search
+ *   /p/{key}.txt                → the IndexNow key, where one is set
  *
  * Any of the HTML pages takes `?embed=1`, the frame view of it for a club's
  * own website (`lib/published-frame.ts`).
@@ -325,6 +328,11 @@ async function dispatch(
   if (segments.length === 1 && segments[0] === 'sitemap.xml') {
     return sitemapIndex(req);
   }
+  // The key that says addresses sent to IndexNow come from this site.
+  const key = indexNowKey();
+  if (key && segments.length === 1 && segments[0] === keyFileName(key)) {
+    return new Response(key, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
   if (segments.length > 4) return NOT_FOUND;
 
   const read = await readWorkspaceNav(segments[0]);
@@ -334,7 +342,7 @@ async function dispatch(
   // No published slug or page sub-path can contain a dot, so neither the
   // sitemap nor `index.json` ever shadows a page.
   if (segments.length === 2 && segments[1] === 'sitemap.xml') {
-    return workspaceSitemap(req, read, workspaceSlug);
+    return workspaceSitemap(req, read);
   }
 
   // The machine-readable indexes (#669).
@@ -547,7 +555,6 @@ async function sitemapIndex(req: NextRequest): Promise<Response> {
 async function workspaceSitemap(
   req: NextRequest,
   read: NavRead,
-  workspaceSlug: string,
 ): Promise<Response> {
   const { nav } = read;
   const { workspace } = nav;
@@ -562,26 +569,7 @@ async function workspaceSitemap(
     readNamed<SiteListing>(nav, nav.listing),
   ]);
   if (!rows || !listing) return NOT_FOUND;
-  // A category page lists what the workspace listing files under it, and
-  // 404s when that is nothing: name only the ones that would show.
-  const filed = new Set(
-    workspaceIndexEvents(workspaceSlug, listingFromJson(listing), folderMetaOf(nav)).map(
-      (e) => e.categoryName,
-    ),
-  );
-  const seasonSegments = seasonTreeOf(nav)
-    .seasons.filter((s) => s.folders.length > 0 && !nav.groups[s.segment])
-    .map((s) => s.segment);
-  const entries = workspaceSitemapEntries({
-    origin,
-    workspaceSlug,
-    publications: rows,
-    seasonSegments,
-    categorySlugs: nav.categories.filter((c) => filed.has(c.name)).map((c) => c.slug),
-    rankingSlugs: workspace.features.includes('rankings')
-      ? nav.rankings.map((r) => r.slug)
-      : [],
-  });
+  const entries = workspaceSitemapEntries(workspaceSitemapInput({ nav, rows, listing }, origin));
   return xmlResponse(renderUrlset(entries), etag, publishedCacheTag(workspace.id));
 }
 
