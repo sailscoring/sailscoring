@@ -87,7 +87,6 @@ Every message is an object with a `sailscoring` property:
 |---|---|
 | `height` | The height of the page in CSS pixels. Sent when it loads and whenever it changes: a section is opened, or a phone is turned round. |
 | `scrollTo` | Sent when the reader follows a link within the page, such as a race column to that race's results, and when the frame is loaded at a place within the page (`…?embed=1#…`): how far down the frame to scroll, in CSS pixels. Browsers don't let the framed page scroll yours, so without this those links do nothing. |
-
 | `open` | Only with [`links=host`](#staying-on-your-site): the reader clicked a link to another page of the club's results. |
 
 More fields may be added, so ignore the ones you don't know.
