@@ -58,6 +58,9 @@ const SAME_SPOKEN = 300;
  *  before one, can be for it; after longer than the first it is to check. */
 const TIME_SOON_AFTER = 60_000;
 const TIME_AFTER_NUMBER = 180_000;
+/** Said this soon after a sail number, a time is for it whoever else is
+ *  still waiting for theirs. */
+const TIME_RIGHT_AFTER = 5000;
 const TIME_THEN_NUMBER = 6000;
 /** A time of day called out again within this is the same one. */
 const TIME_AGAIN_WITHIN = 60_000;
@@ -566,6 +569,11 @@ function whoseTimes(
     // The next sail number's own time follows it: this one isn't for it.
     const hasOwn = (c: TimelineCall) => nextTime !== undefined && nextTime.at > c.at && calls.filter((x) => x.at > c.at && x.at < nextTime.at && groupOf.get(x) !== groupOf.get(c)).length === 0;
     const had = gBefore && of.get(gBefore);
+    // Others called out lately whose time hasn't been: it may be for them.
+    const waiting = calls
+      .filter((c) => c.until <= t.at && t.at - c.until <= TIME_SOON_AFTER)
+      .map((c) => groupOf.get(c)!)
+      .filter((g) => g !== gBefore && takesTime(g) && !of.has(g));
     if (gBefore && !had) {
       // "The Finn was 11:32:36. So, Finn 200": one called out earlier, and
       // named again straight after the time.
@@ -574,11 +582,7 @@ function whoseTimes(
         continue;
       }
       if (!takesTime(gBefore)) {
-        const timed = calls
-          .filter((c) => c.until <= t.at && t.at - c.until <= TIME_SOON_AFTER / 2)
-          .map((c) => groupOf.get(c)!)
-          .filter((g) => takesTime(g) && !of.has(g))
-          .pop();
+        const timed = waiting.filter((g) => t.at - g.mentions[g.mentions.length - 1].until <= TIME_SOON_AFTER / 2).pop();
         if (timed) {
           give(timed, t, true);
           continue;
@@ -588,7 +592,8 @@ function whoseTimes(
           continue;
         }
       }
-      give(gBefore, t, t.at - before.until > TIME_SOON_AFTER);
+      const gap = t.at - before.until;
+      give(gBefore, t, gap > TIME_SOON_AFTER || (gap > TIME_RIGHT_AFTER && waiting.length > 0));
       continue;
     }
     if (gBefore && had) {
@@ -602,6 +607,10 @@ function whoseTimes(
     }
     if (after && gAfter && !of.has(gAfter) && !hasOwn(after)) {
       give(gAfter, t, true);
+      continue;
+    }
+    if (waiting.length > 0) {
+      give(waiting[waiting.length - 1], t, true);
       continue;
     }
     const last = lone[lone.length - 1];

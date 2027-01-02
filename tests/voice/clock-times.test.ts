@@ -137,6 +137,16 @@ describe('a time called out and the rest of the evidence', () => {
     ]);
   });
 
+  it('marks times to check when two competitors were waiting for them', () => {
+    const { brief } = read([
+      ['11:31:20', 'four five two three'],
+      ['11:31:24', 'three two nine one'],
+      ['11:31:39', 'eleven thirty one thirty seven'],
+      ['11:31:50', 'eleven thirty one forty eight'],
+    ]);
+    expect(brief.map((b) => [b[0], b[3]]).sort()).toEqual([['osprey', 'whose-time'], ['plover', 'whose-time']]);
+  });
+
   it('suggests a time with no sail number on its own', () => {
     const { brief } = read([['11:31:38', 'eleven thirty one thirty seven']]);
     expect(brief).toEqual([[null, '11:31:37', 'clock', 'no-sail-number']]);
