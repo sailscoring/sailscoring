@@ -607,6 +607,7 @@ describe('renderFolderIndexHtml', () => {
   it('lists the folder pages with leaf labels and links back to the slug', () => {
     const html = renderFolderIndexHtml({
       workspaceSlug: 'hyc',
+      workspaceName: 'Howth Yacht Club',
       slug: '2025',
       folder: { segment: 'autumn-league', label: 'Autumn League' },
       pages: pagesInFolder(archivePages, 'autumn-league'),
@@ -624,6 +625,7 @@ describe('renderFolderIndexHtml', () => {
   it('labels a lone contributor\'s synthetic page "Standings" on a shared slug', () => {
     const html = renderFolderIndexHtml({
       workspaceSlug: 'm15',
+      workspaceName: 'M15 Class',
       slug: '2026',
       folder: { segment: 'september-sprint', label: 'September Sprint' },
       pages: [
@@ -640,6 +642,7 @@ describe('renderFolderIndexHtml', () => {
   it('escapes folder labels and page labels', () => {
     const html = renderFolderIndexHtml({
       workspaceSlug: 'hyc',
+      workspaceName: 'Howth Yacht Club',
       slug: '2025',
       folder: { segment: 'x', label: 'A & B <Event>' },
       pages: [{ fleetName: 'C & D', subPath: 'x/c-d' }, { fleetName: 'E', subPath: 'x/e' }],

@@ -22,6 +22,7 @@ import * as competitors from '@/lib/api-handlers/competitors';
 import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
+import { setDirectorySettings } from '@/lib/api-handlers/workspace';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
 import { forgetHeldObjects } from '@/lib/public-site/store';
 import { GET } from '@/app/p/[[...slug]]/route';
@@ -124,6 +125,21 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
     const res = await get(new URL(dataUrl).pathname);
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
+  test('index pages describe themselves, the workspace in its own words', async () => {
+    const described = async (path: string) =>
+      /<meta name="description" content="([^"]*)">/.exec(await (await get(path)).text())?.[1];
+    expect(await described(base)).toBe('Sailing results published by Snapshot Sailing Club.');
+    expect(await described(`${base}/2026`)).toMatch(
+      /^Sailing results for 2026 from Snapshot Sailing Club: /,
+    );
+    expect(await described(`${base}/frostbites`)).toMatch(
+      /^Results for .+ 2026 from Snapshot Sailing Club\.$/,
+    );
+
+    await setDirectorySettings(ctx, { listed: false, description: 'Racing all winter' });
+    expect(await described(base)).toBe('Racing all winter');
   });
 
   test('redirects and 404s come from the snapshot', async () => {

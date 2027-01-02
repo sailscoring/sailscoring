@@ -19,6 +19,7 @@
 
 import { escapeHtml as esc } from './html';
 import { humanizeSlug, isSyntheticFleetName } from './publishing';
+import { eventDescription, seasonDescription } from './published-description';
 import { jsonAlternateLink, renderPublicHero, renderPublicShell } from './published-shell';
 import { itemListScript } from './structured-data';
 import { isAuxiliaryPage, keepsItsName, loneResultsPageLabel, type SeriesIndexPage } from './published-index';
@@ -533,6 +534,7 @@ export function renderSeasonIndexHtml(opts: {
     '',
     (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
       itemListScript(folders.map((f) => ({ name: f.label, href: `/p/${workspaceSlug}/${f.slug}` }))),
+    { description: seasonDescription(workspaceName, season, folders.map((f) => f.label)) },
   );
 }
 
@@ -546,16 +548,22 @@ export function renderSeasonIndexHtml(opts: {
  */
 export function renderFolderIndexHtml(opts: {
   workspaceSlug: string;
+  workspaceName: string;
   slug: string;
   folder: TreeFolder;
   pages: TreePage[];
   soleContributor: boolean;
   slugTitle: string;
+  /** The season the slug is filed in. Where the slug is the season itself
+   *  (the archive shape) it is `slugTitle` too, and the folder is an event;
+   *  otherwise the folder is a part of the slug's event. */
+  season?: string;
   logoUrl?: string;
   nav?: string;
 }): string {
-  const { workspaceSlug, slug, folder, pages } = opts;
+  const { workspaceSlug, workspaceName, slug, folder, pages, slugTitle, season } = opts;
   const soleContributor = folderSoleContributor(pages, opts.soleContributor);
+  const event = slugTitle === season ? folder.label : `${slugTitle} — ${folder.label}`;
   const rows = pages
     .map((p) => {
       const label = leafLabel(p, pages, soleContributor);
@@ -575,6 +583,14 @@ export function renderFolderIndexHtml(opts: {
         href: `/p/${workspaceSlug}/${slug}/${p.subPath}`,
       })),
     ),
+    {
+      description: eventDescription(
+        workspaceName,
+        event,
+        season,
+        pages.filter((p) => !isAuxiliaryPage(p)).map((p) => leafLabel(p, pages, soleContributor)),
+      ),
+    },
   );
 }
 

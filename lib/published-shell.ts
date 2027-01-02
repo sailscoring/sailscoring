@@ -9,6 +9,12 @@
 
 import { escapeHtml as esc } from './html';
 
+/** Part of every served page's ETag: bump it when the shell, or what the index
+ *  pages put in it, changes. Their ETags otherwise follow only the data they
+ *  show, so a browser or a crawler holding an earlier copy would be told that
+ *  nothing had changed. */
+export const PUBLIC_SHELL_REVISION = 1;
+
 /** The sail-mark path, on the tightened `205 205 840 840` viewBox. */
 const MARK_PATH =
   'M551,757.3c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-125.9,125.9c29.4-.8,58.5-.7,87.4.3l191.1-191.1c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-177.3,177.3c33.3,1.8,66.2,4.7,98.7,8.8l59.9-59.9c-5.6-11.7-3.5-26.2,6.2-35.9,12.4-12.4,32.4-12.4,44.7,0,12.4,12.4,12.4,32.4,0,44.7-9.7,9.7-24.2,11.8-35.9,6.2l-48.4,48.4c87.3,12.9,171.9,34.6,253.4,65.8-95.4-229.3-112.6-465-9.6-706L315.1,906.2c31.6-3.2,62.9-5.5,93.9-6.9l142.1-142Z';
@@ -101,7 +107,8 @@ footer.credit a:hover { color: #fb3a3b; text-decoration: underline; }`;
  * head (callers escape their own values), e.g. {@link jsonAlternateLink}.
  * Public pages are open to search unless they ask for `noindex`: the
  * competitor index and timelines do, because each gathers one person's
- * results across years.
+ * results across years. The rest give a `description`, which is what a search
+ * engine shows under its link to the page.
  */
 export function renderPublicShell(
   title: string,
@@ -109,7 +116,7 @@ export function renderPublicShell(
   body: string,
   extraCss = '',
   headExtra = '',
-  opts: { noindex?: boolean } = {},
+  opts: { noindex?: boolean; description?: string } = {},
 ): string {
   return `<!doctype html>
 <html lang="en">
@@ -117,7 +124,7 @@ export function renderPublicShell(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 ${opts.noindex ? '<meta name="robots" content="noindex">\n' : ''}<title>${esc(title)}</title>
-${FAVICON}${headExtra ? `\n${headExtra}` : ''}
+${opts.description ? `<meta name="description" content="${esc(opts.description)}">\n` : ''}${FAVICON}${headExtra ? `\n${headExtra}` : ''}
 <style type="text/css">
 ${STYLE}
 ${extraCss}

@@ -13,7 +13,7 @@
  */
 
 import { escapeHtml as esc } from './html';
-import { kebab } from './publishing';
+import { isSyntheticFleetName, kebab } from './publishing';
 import { itemListScript, organizationScript } from './structured-data';
 import {
   folderSoleContributor,
@@ -176,6 +176,12 @@ export interface SeriesIndexGroup {
 
 // The shared chrome lives in published-shell.ts; re-exported here for the
 // long-standing external callers (career arc, competitor index, rankings).
+import {
+  eventDescription,
+  rankingIndexDescription,
+  seasonDescription,
+  workspaceDescription,
+} from './published-description';
 import { jsonAlternateLink, renderPublicHero, renderPublicShell } from './published-shell';
 export { renderPublicHero, renderPublicShell };
 
@@ -446,11 +452,14 @@ export function renderWorkspaceIndexHtml(
     categoryHrefs?: Map<string, string>;
     /** The club's position, for its description to search engines. */
     position?: { lat: number; lng: number };
+    /** The line the club set for the directory, if it has one. */
+    description?: string;
   } = {},
 ): string {
   const head =
     (opts.indexJsonHref ? jsonAlternateLink(opts.indexJsonHref) : '') +
     organizationScript(workspaceSlug, workspaceName, opts.position);
+  const description = workspaceDescription(workspaceName, opts.description);
   const heading = `${esc(workspaceName)} &mdash; published results`;
   const hero = renderPublicHero(heading, logoUrl);
   // Forward links to the competitor and ranking indexes, when there's
@@ -469,6 +478,7 @@ export function renderWorkspaceIndexHtml(
       `${competitorsLink}<p class="empty">No published results yet.</p>`,
       '',
       head,
+      { description },
     );
   }
 
@@ -533,6 +543,7 @@ export function renderWorkspaceIndexHtml(
     `${competitorsLink}${picker.controls}${sections}${picker.script}`,
     '',
     head,
+    { description },
   );
 }
 
@@ -742,6 +753,9 @@ export function renderSeriesIndexHtml(
   /** The `index.json` twin (#669) to declare in the head — a slug that is a
    *  season (the archive shape) is that season's index. */
   indexJsonHref = '',
+  /** The season the slug is filed in; `title` itself when the slug is the
+   *  season. */
+  season?: string,
 ): string {
   // What the page lists, in the order shown, for its structured data.
   const listed: { name: string; href: string }[] = [];
@@ -805,6 +819,29 @@ ${pages
     `${back}\n${nav}${sections}`,
     '',
     (indexJsonHref ? jsonAlternateLink(indexJsonHref) : '') + itemListScript(listed),
+    { description: seriesIndexDescription(workspaceName, title, groups, season) },
+  );
+}
+
+/** A slug's page names the series on it when it is a season, or shared, and
+ *  otherwise the one series' own results pages. */
+function seriesIndexDescription(
+  workspaceName: string,
+  title: string,
+  groups: SeriesIndexGroup[],
+  season: string | undefined,
+): string {
+  const seriesNames = groups.map((g) => g.seriesName);
+  if (title === season) return seasonDescription(workspaceName, title, seriesNames);
+  const names =
+    groups.length > 1
+      ? seriesNames
+      : groups.flatMap((g) => g.pages.filter((p) => !isAuxiliaryPage(p)).map((p) => p.fleetName));
+  return eventDescription(
+    workspaceName,
+    title,
+    season,
+    names.filter((n) => !isSyntheticFleetName(n)),
   );
 }
 
@@ -832,5 +869,8 @@ export function renderRankingIndexHtml(
     `${workspaceName} — rankings`,
     hero,
     `${back}\n<ul class="listing">\n${rows}\n</ul>`,
+    '',
+    '',
+    { description: rankingIndexDescription(workspaceName, entries.map((e) => e.name)) },
   );
 }

@@ -14,6 +14,7 @@ import {
   renderIndexEventRow,
   type IndexEvent,
 } from './published-index';
+import { categoryDescription } from './published-description';
 import { renderPublicHero, renderPublicShell } from './published-shell';
 import { folderSegmentOf } from './published-tree';
 
@@ -128,6 +129,7 @@ export function renderCategoryIndexHtml(opts: {
               `<section class="cseason">\n<h2 class="series">${esc(s.season ?? 'Undated')}</h2>\n${list(s.groups.flatMap((g) => g.items))}\n</section>`,
           )
           .join('\n');
+  const shown = seasons.flatMap((s) => s.groups.flatMap((g) => g.items));
   const back = `<p class="back"><a href="/p/${esc(workspaceSlug)}">&larr; ${esc(workspaceName)} &mdash; published results</a></p>`;
   const hero = renderPublicHero(esc(categoryName), opts.logoUrl ?? '');
   return renderPublicShell(
@@ -135,10 +137,14 @@ export function renderCategoryIndexHtml(opts: {
     hero,
     `${back}\n${sections}`,
     '',
-    itemListScript(
-      seasons
-        .flatMap((s) => s.groups.flatMap((g) => g.items))
-        .map((e) => ({ name: e.label, href: e.href })),
-    ),
+    itemListScript(shown.map((e) => ({ name: e.label, href: e.href }))),
+    {
+      description: categoryDescription(
+        workspaceName,
+        categoryName,
+        seasons.map((s) => s.season),
+        shown.map((e) => e.label),
+      ),
+    },
   );
 }

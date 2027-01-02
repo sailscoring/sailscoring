@@ -10,6 +10,7 @@
  */
 
 import { escapeHtml as esc } from './html';
+import { rankingDescription } from './published-description';
 import { renderPublicHero, renderPublicShell } from './published-index';
 import type { AsPublishedRankingTable } from './archive-kit/types';
 import { formatPlace, type RankingConfig } from './ranking';
@@ -62,12 +63,21 @@ export function renderRankingHtml(
         .join(', ')}.${fleetNote}${placesNote}</p>`
     : '';
 
+  const description = rankingDescription(
+    workspaceName,
+    rankingName,
+    null,
+    standings.includedSeries.map((s) => s.name),
+  );
+
   if (rows.length === 0) {
     return renderPublicShell(
       rankingName,
       hero,
       `${back}<p class="empty">No ranked sailors yet.</p>${basis}`,
       RANKING_CSS,
+      '',
+      { description },
     );
   }
 
@@ -154,6 +164,8 @@ ${body}
     hero,
     `${back}\n${table}\n${adjustmentNoteLines}\n${basis}`,
     RANKING_CSS,
+    '',
+    { description },
   );
 }
 
@@ -230,5 +242,7 @@ ${body}
     hero,
     `${back}\n${tableHtml}\n${captionLine}${ruleLine}${provenance}`,
     RANKING_CSS,
+    '',
+    { description: rankingDescription(workspaceName, record.name, String(record.season), []) },
   );
 }

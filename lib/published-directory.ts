@@ -22,6 +22,7 @@ import {
   assemblePublishedSeasonTree,
   type DirectoryRows,
 } from './published-repository';
+import { DIRECTORY_DESCRIPTION } from './published-description';
 import { jsonAlternateLink, renderPublicHero, renderPublicShell } from './published-shell';
 import { publicationPath } from './published-tree';
 import type { PublicationSummary, PublishedSeriesPage } from './types';
@@ -374,6 +375,7 @@ export function renderDirectoryHtml(directory: Directory, mapHtml = ''): string 
       `${intro}<p class="empty">Nothing published yet.</p>`,
       DIRECTORY_CSS,
       jsonAlternateLink('/p/index.json'),
+      { description: DIRECTORY_DESCRIPTION },
     );
   }
   const recent = directory.recent.length
@@ -394,5 +396,6 @@ export function renderDirectoryHtml(directory: Directory, mapHtml = ''): string 
     `${intro}${recent}${mapHtml}${cards}${data}${RELATIVE_SCRIPT}`,
     mapHtml ? DIRECTORY_CSS + DIRECTORY_MAP_CSS : DIRECTORY_CSS,
     jsonAlternateLink('/p/index.json'),
+    { description: DIRECTORY_DESCRIPTION },
   );
 }

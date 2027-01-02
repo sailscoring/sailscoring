@@ -26,7 +26,11 @@ import {
   featureToggleSchema,
   workspacePositionSchema,
 } from '@/lib/validation/workspace';
-import { refreshPublicDirectory, refreshPublicSite } from '@/lib/public-site/refresh';
+import {
+  refreshPublicDirectory,
+  refreshPublicSite,
+  refreshPublicSiteIfPublished,
+} from '@/lib/public-site/refresh';
 import { forgetPublicationChecks } from '@/lib/published-repository';
 import { readWorkspacePosition, writeWorkspacePosition } from '@/lib/workspace-position';
 
@@ -155,7 +159,8 @@ export async function getDirectorySettings(
  * description. A personal workspace is never listed, so it can't be opted in
  * (a 403, not a silent no-op). Logged to the activity feed — whether a club
  * is advertised is a decision the rest of its panel should be able to see —
- * and the directory's CDN copy is dropped so the change shows at once.
+ * and the directory and the workspace's own page, which gives search engines
+ * the description, are brought up to date so the change shows at once.
  */
 export async function setDirectorySettings(
   workspace: WorkspaceContext,
@@ -194,6 +199,7 @@ export async function setDirectorySettings(
             : 'Took the workspace out of the public directory'
           : 'Changed the workspace’s directory description',
     });
+    await refreshPublicSiteIfPublished(workspace.workspaceId);
     await refreshPublicDirectory();
   }
   return after;

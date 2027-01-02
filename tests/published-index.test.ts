@@ -376,11 +376,13 @@ describe('renderSeriesIndexHtml', () => {
     expect(html).toContain('href="/p/hyc/2026-lambay-races/cruisers-1"');
     expect(html).toContain('href="/p/hyc/2026-lambay-races/squibs"');
     // The Cruisers heading sorts before its own fleets and before One Designs.
-    expect(html.indexOf('Lambay Races Cruisers')).toBeLessThan(
-      html.indexOf('cruisers-1'),
+    // The head names the series too, in the page's description.
+    const body = html.slice(html.indexOf('<body>'));
+    expect(body.indexOf('Lambay Races Cruisers')).toBeLessThan(
+      body.indexOf('cruisers-1'),
     );
-    expect(html.indexOf('cruisers-2')).toBeLessThan(
-      html.indexOf('Lambay Races One Designs'),
+    expect(body.indexOf('cruisers-2')).toBeLessThan(
+      body.indexOf('Lambay Races One Designs'),
     );
   });
 

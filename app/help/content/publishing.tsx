@@ -341,7 +341,8 @@ export default function Publishing() {
           owner or admin opens{' '}
           <strong className="text-foreground">Workspace settings</strong> and uses the{' '}
           <strong className="text-foreground">Public directory</strong> card: switch the
-          listing off, or set the one line shown under your name. Taking a workspace out of
+          listing off, or set the one line shown under your name. Search engines are given
+          the same line to show with a link to your results. Taking a workspace out of
           the directory only stops it being advertised there — every published page stays
           live at its own address. Personal workspaces are never listed. To put your club on
           the map, set its{' '}

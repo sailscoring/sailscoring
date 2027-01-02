@@ -233,6 +233,7 @@ describe('listing pages', () => {
   test('a folder page lists its pages', () => {
     const html = renderFolderIndexHtml({
       workspaceSlug: 'hyc',
+      workspaceName: 'Howth YC',
       slug: '2026',
       folder: { segment: 'autumn', label: 'Autumn League' } as never,
       pages: [

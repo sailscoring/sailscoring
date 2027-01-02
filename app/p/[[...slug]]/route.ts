@@ -12,6 +12,7 @@ import {
   PUBLIC_DIRECTORY_VERSION,
   renderDirectoryHtml,
 } from '@/lib/published-directory';
+import { PUBLIC_SHELL_REVISION } from '@/lib/published-shell';
 import { renderSponsorFooterHtml, SPONSORS_REVISION } from '@/lib/sponsors';
 import { completeJsonLd, STRUCTURED_DATA_REVISION } from '@/lib/structured-data';
 import { contentHash, humanizeSlug } from '@/lib/publishing';
@@ -125,11 +126,12 @@ const CDN_CACHE_CONTROL = 'public, s-maxage=86400';
  *  it in, a sponsorship that starts or lapses would never reach a browser
  *  holding a revalidatable copy of a publication that hasn't otherwise
  *  changed, and "always current" is the whole point of that surface. The
- *  structured-data revision is folded in for the same reason, and the frame
+ *  page shell's and the structured data's are folded in for the same reason:
+ *  a crawler told "not modified" never sees what they added. The frame
  *  view, which is another page at the same path, has a tag of its own. */
 function pageEtag(req: NextRequest, contentEtag: string): string {
   const frame = frameEtag(frameViewOf(req.nextUrl.searchParams));
-  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+d${STRUCTURED_DATA_REVISION}${frame}"`;
+  return `"${contentEtag.replaceAll('"', '')}+s${SPONSORS_REVISION}+p${PUBLIC_SHELL_REVISION}+d${STRUCTURED_DATA_REVISION}${frame}"`;
 }
 
 /** 304 when the caller's `If-None-Match` already has this version, else null.
@@ -392,6 +394,11 @@ function folderMetaOf(nav: SiteNav): Map<string, { label: string | null; season:
   return new Map(nav.folderMeta);
 }
 
+/** The season a published slug is filed in, or undefined when it has none. */
+function seasonLabelOf(tree: SeasonNavTree, slug: string): string | undefined {
+  return tree.seasons.find((s) => s.folders.some((f) => f.slug === slug))?.label;
+}
+
 /** `/p/{ws}` — the public workspace listing. */
 async function workspaceIndex(
   req: NextRequest,
@@ -430,6 +437,7 @@ async function workspaceIndex(
         nav.categories.map((c) => [c.name, categoryPagePath(workspaceSlug, c.slug)]),
       ),
       position: workspace.position,
+      description: workspace.description,
     },
   );
   return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
@@ -852,6 +860,7 @@ async function seriesIndex(
     workspace.logo,
     cascade,
     seasonForSlug ? `/p/${workspaceSlug}/${seriesSlug}/index.json` : '',
+    seasonLabelOf(seasonTree, seriesSlug),
   );
   return htmlResponse(req, html, etag, publishedCacheTag(workspace.id));
 }
@@ -1060,11 +1069,13 @@ async function folderIndex(
   );
   const html = renderFolderIndexHtml({
     workspaceSlug,
+    workspaceName: workspace.name,
     slug: seriesSlug,
     folder,
     pages: pagesInFolder(pages, subPath),
     soleContributor: group.length === 1,
     slugTitle,
+    season: seasonLabelOf(seasonTree, seriesSlug),
     logoUrl: workspace.logo,
     nav: cascade,
   });

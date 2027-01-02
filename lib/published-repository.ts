@@ -312,6 +312,8 @@ export interface PublicWorkspace {
   features: OrgMetadata['enabledFeatures'];
   /** Where the club sails from, when it has said. */
   position?: OrgMetadata['position'];
+  /** The line it set for the directory, if any. */
+  description?: string;
 }
 
 /** Resolve a workspace from its public slug. Drives the public route's
@@ -347,7 +349,7 @@ async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> 
     .where(where)
     .limit(1);
   if (!row) return null;
-  const { enabledFeatures, position } = parseOrgMetadata(row.metadata, row.slug);
+  const { enabledFeatures, position, directory } = parseOrgMetadata(row.metadata, row.slug);
   return {
     id: row.id,
     slug: row.slug,
@@ -355,6 +357,7 @@ async function readPublicWorkspace(where: SQL): Promise<PublicWorkspace | null> 
     logo: row.logo ?? '',
     features: enabledFeatures,
     ...(position ? { position } : {}),
+    ...(directory?.description ? { description: directory.description } : {}),
   };
 }
 

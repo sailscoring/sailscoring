@@ -169,7 +169,8 @@ every club workspace is one we onboarded. Personal workspaces are never
 listed. An owner or admin can opt out, and set the one-line description
 shown under the workspace's name, from the **Public directory** card on
 `/workspace`; opting out stops the directory advertising the workspace
-but leaves every published page live at its own URL. Both settings live
+but leaves every published page live at its own URL. Search engines are
+given the description too, for the workspace's own page. Both settings live
 in `organization.metadata` (`directory.unlisted`,
 `directory.description`), not in the feature table below — this is not a
 feature gate. When onboarding a club, mention the card so they know
