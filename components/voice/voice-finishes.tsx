@@ -43,6 +43,8 @@ function shortWhy(s: Suggestion): string {
       return `${c.numbers} sail number${c.numbers === 1 ? '' : 's'}, ${c.nows} NOW${c.nows === 1 ? '' : 's'}`;
     case 'called-time':
       return 'time from the call';
+    case 'settled':
+      return `chosen by ${c.by}`;
     case 'run-together':
       return 'several run together';
     case 'maybe-time':

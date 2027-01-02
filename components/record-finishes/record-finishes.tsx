@@ -43,6 +43,7 @@ import { groupRaces, raceWindow, sheetFromSubmission, uploadOf } from '@/lib/rec
 import { todayIsoDate } from '@/lib/race-schedule';
 import { normalizeTimeInput } from '@/lib/time-parse';
 import type { Finish } from '@/lib/types';
+import { voiceEntries } from '@/lib/voice/descriptions';
 import { submittableRows } from '@/lib/voice/sheet';
 
 /**
@@ -275,6 +276,10 @@ function RaceRecording({ dated, userId, onBack }: { dated: DatedRace; userId: st
       })),
     [inRaceCompetitors, enabledFields],
   );
+  const voiceReads = useMemo(
+    () => voiceEntries(inRaceCompetitors, (id) => fleetById.get(id)?.name),
+    [inRaceCompetitors, fleetById],
+  );
   const voiceName = useCallback(
     (competitorId: string) => voiceCompetitors.find((c) => c.id === competitorId),
     [voiceCompetitors],
@@ -283,7 +288,7 @@ function RaceRecording({ dated, userId, onBack }: { dated: DatedRace; userId: st
     enabled: voiceOn,
     raceId: race.id,
     userId,
-    entries: inRaceCompetitors,
+    entries: voiceReads,
     finishes: shown.finishes,
     patch: patchCache,
     takesTime,
@@ -371,7 +376,7 @@ function RaceRecording({ dated, userId, onBack }: { dated: DatedRace; userId: st
       {voiceOn && storedCompetitors !== undefined && series !== undefined && draftLoaded && (
         <VoiceFinishes
           voice={voice}
-          entries={inRaceCompetitors}
+          entries={voiceReads}
           finishes={shown.finishes}
           competitors={voiceCompetitors}
           name={voiceName}

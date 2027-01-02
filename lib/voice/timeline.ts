@@ -28,6 +28,7 @@ import {
   type PreparedList,
 } from './calls';
 import { clockTime, findTimes, unglue, type TimeState } from './clock-times';
+import { classNumberWords, whichDescribed, type SettledBy } from './descriptions';
 import {
   DEFAULT_LAG_SECONDS,
   type VoiceDismissal,
@@ -71,7 +72,9 @@ export const isNumberish = (w: string) => isNumberWord(w) || soundsLikeDigit(w);
 export const isNowWord = (w: string) => NOW_WORDS.has(w);
 
 /** How sure a call is of its competitor (see `CallMatch` in calls.ts). */
-export type CallHow = 'whole' | 'ending' | 'sounds' | 'ambiguous' | 'unknown';
+/** `settled`: it fits several competitors, and their class or name was called
+ *  out with it. */
+export type CallHow = Exclude<CallMatch['how'], 'none'> | 'settled';
 
 /** A sail number called out, within a snippet. */
 export interface TimelineCall {
@@ -95,6 +98,8 @@ export interface TimelineCall {
   /** More than one sail number run together, that the words alone don't
    *  settle: the competitors of each way to read them, if there are any. */
   together: string[][] | null;
+  /** What was called out that settled which competitor it is. */
+  settledBy: SettledBy | null;
   /** Its snippet, and its words' place in it: [from, to). */
   snippet: string;
   from: number;
@@ -270,7 +275,15 @@ export function readSnippet(
   const { times, parts, maybe } = findTimes(words, clockAt, (w) => sailIn(w, list), state);
   const calls: SnippetReading['calls'] = [];
   let start = 0;
-  for (const [from, to] of [...parts, [ws.length, ws.length]]) {
+  const entries = list.boats.map((b) => b.entry);
+  const classWords = [...parts.reduce<[number, number][]>((left, [from, to]) => left.flatMap(([a, b]): [number, number][] => (from >= a && to <= b ? [[a, from], [to, b]] : [[a, b]])), [[0, ws.length]])]
+    .flatMap(([a, b]) => numberRuns(ws.slice(a, b)).map(([x, y]): [number, number] => [a + x, a + y]))
+    .flatMap(([a, b]): [number, number][] => {
+      const n = classNumberWords(ws, a, b, entries, (w) => sailIn(w, list) !== null);
+      return n > 0 ? [[a, a + n]] : [];
+    });
+  const taken = [...parts, ...classWords].sort((a, b) => a[0] - b[0]);
+  for (const [from, to] of [...taken, [ws.length, ws.length]]) {
     for (const f of callsIn(ws.slice(start, from), list, finished)) {
       const at: [number, number] = [f.from + start, f.to + start];
       calls.push({ from: at[0], to: at[1], match: f.match, together: f.together, maybeTime: maybe.some(([a, b]) => a >= at[0] && b <= at[1]) });
@@ -278,6 +291,45 @@ export function readSnippet(
     start = to;
   }
   return { calls, times, timeWords: parts };
+}
+
+/** What is said of a competitor is said this close to their sail number. */
+const DESCRIBED_WITHIN = 6000;
+
+/**
+ * Settle which competitor was called out, where a sail number fits several,
+ * by the class or the name said with it: in the same breath, or in the one
+ * before or after where that has no sail number of its own.
+ */
+function settle(calls: TimelineCall[], snippets: readonly Snippet[], entries: ReadonlyMap<string, CallEntry>): void {
+  const open = (c: TimelineCall) => c.how === 'ambiguous' && !c.together;
+  const choose = (c: TimelineCall, id: string, by: SettledBy) => Object.assign(c, { how: 'settled', competitorId: id, settledBy: by });
+  for (const [i, s] of snippets.entries()) {
+    for (const [j, c] of s.calls.entries()) {
+      if (!open(c)) continue;
+      const [prev, next] = [snippets[i - 1], snippets[i + 1]];
+      // A call read from a whole snippet has the words around its number in it.
+      const numbers = s.words.map((w, k) => (k >= c.from && k < c.to && isNumberish(cleanWord(w)) ? k : -1)).filter((k) => k >= 0);
+      const before = s.words.slice(s.calls[j - 1]?.to ?? 0, numbers[0] ?? c.from);
+      const after = s.words.slice((numbers[numbers.length - 1] ?? c.to - 1) + 1, s.calls[j + 1]?.from ?? s.words.length);
+      if (j === 0 && prev && prev.calls.length === 0 && s.at - prev.until <= DESCRIBED_WITHIN) before.unshift(...prev.words);
+      if (j === s.calls.length - 1 && next && next.calls.length === 0 && next.at - s.until <= DESCRIBED_WITHIN) after.push(...next.words);
+      const which = whichDescribed(c.couldBe.flatMap((id) => entries.get(id) ?? []), before, after);
+      if (which) choose(c, which.entry.id, which.by);
+    }
+  }
+  // The same sail number again, without saying whose, is the same one.
+  const settled = calls.filter((c) => c.how === 'settled');
+  for (const c of calls.filter(open)) {
+    const near = settled.filter((x) => x.couldBe.join() === c.couldBe.join() && Math.abs(x.at - c.at) <= MENTIONS_WITHIN);
+    if (new Set(near.map((x) => x.competitorId)).size === 1) choose(c, near[0].competitorId!, near[0].settledBy!);
+  }
+  const seen = new Set<string>();
+  for (const c of calls) {
+    if (!c.competitorId) continue;
+    c.again = seen.has(c.competitorId);
+    seen.add(c.competitorId);
+  }
 }
 
 /** How surely some words are a sail number on the entry list. */
@@ -342,6 +394,7 @@ export function readTimeline(
         again: competitorId !== null && called.has(competitorId),
         maybeTime: f.maybeTime,
         together: f.together ?? null,
+        settledBy: null,
         snippet: snippet.key,
         from: f.from,
         to: f.to,
@@ -371,6 +424,8 @@ export function readTimeline(
     snippets.push(snippet);
   }
 
+  settle(calls, snippets, new Map(entries.map((e) => [e.id, e])));
+
   const nows: TimelineNow[] = input.presses.map((p) => ({ key: `p${p.id}`, at: p.at, pressId: p.id, word: null }));
   for (const s of spoken) {
     const press = nows.find((n) => n.pressId !== null && n.word === null && Math.abs(n.at - s.at) <= SAME_NOW);
@@ -390,6 +445,8 @@ export type CheckWhy =
   /** The sail numbers and the NOWs around them don't agree in number. */
   | { why: 'counts'; numbers: number; nows: number }
   | { why: 'called-time' }
+  /** It fits several, and the class or name called out with it chose one. */
+  | { why: 'settled'; by: SettledBy }
   /** More than one sail number run together. */
   | { why: 'run-together'; ways: string[][] }
   /** The words of the sail number could as well be the time. */
@@ -712,6 +769,7 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
   const checkNumber = (g: Group): CheckWhy | null => {
     const c = g.first;
     if (c.together) return { why: 'run-together', ways: c.together };
+    if (c.settledBy) return { why: 'settled', by: c.settledBy };
     if (c.how === 'sounds') return { why: 'close-match' };
     if (c.how === 'ambiguous') return { why: 'could-be' };
     if (c.how === 'unknown') return { why: 'not-on-list' };
@@ -845,6 +903,8 @@ export function checkText(s: Pick<Suggestion, 'check' | 'heard' | 'couldBe'>, na
       return capital(`${counted(c.nows, 'NOW', 'NOWs')} for ${counted(c.numbers, 'sail number', 'sail numbers')}`);
     case 'called-time':
       return 'Time taken from when the sail number was called out';
+    case 'settled':
+      return `Could be ${s.couldBe.map(name).join(' or ')}: chosen by the ${c.by} called out`;
     case 'run-together':
       return c.ways.length > 0
         ? `More than one sail number run together: ${c.ways.map((w) => w.map(name).join(' and ')).join(', or ')}`

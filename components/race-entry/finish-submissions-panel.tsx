@@ -181,7 +181,7 @@ function ReviewDialog({
     const anyTimed = competitors.some((c) => needsFinishTime(c.id));
     return (competitorId: string | null) => (competitorId ? needsFinishTime(competitorId) : anyTimed);
   }, [competitors, needsFinishTime]);
-  const voice = useSubmissionVoice(submission, competitors, takesTime);
+  const voice = useSubmissionVoice(submission, competitors, fleets, takesTime);
   const read = useMemo(
     () => readSubmission(voice.finishes, candidates, (id) => byId.get(id)?.sailNumber, seriesCodes),
     [voice.finishes, candidates, byId, seriesCodes],

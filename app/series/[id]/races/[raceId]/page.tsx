@@ -27,7 +27,7 @@ import { useRaceStartsByRace, useRaceStartsBySeries } from '@/hooks/use-race-sta
 import { useSplitFleetState } from '@/hooks/use-split-fleets';
 import { boatsOutsideCompanionRace, resolveVocabulary, stageRaceLabel } from '@/lib/split-fleets';
 import { competitorsInRace, raceFleetIds, withRaceSailNumbers } from '@/lib/race-membership';
-import type { Competitor, Race, RaceStart } from '@/lib/types';
+import type { Competitor, Fleet, Race, RaceStart } from '@/lib/types';
 import {
   defaultEnabledCompetitorFields,
   DEFAULT_PRIMARY_PERSON_LABEL,
@@ -76,6 +76,9 @@ import { RatingsTab } from '@/components/ratings-tab';
 import { RaceFleetsSection } from '@/components/race-fleets-section';
 import { fleetChangeFor, setFleetInRace, withRaceFleets } from '@/lib/race-fleets';
 import { SeriesTabFallback } from '@/components/series-tab-fallback';
+
+/** One empty list, so a page still loading its fleets doesn't redo its work. */
+const NO_FLEETS: readonly Fleet[] = [];
 
 export default function ResultEntryPage({
   params,
@@ -608,7 +611,7 @@ export default function ResultEntryPage({
       )}
 
       {activeTab === 'finish' && has('voice-recording') && competitors && (
-        <RaceVoiceRecordings raceId={raceId} competitors={competitors} />
+        <RaceVoiceRecordings raceId={raceId} competitors={competitors} fleets={fleets ?? NO_FLEETS} />
       )}
 
       {activeTab === 'finish' && (

@@ -7,9 +7,10 @@ import { Mic, Play } from 'lucide-react';
 import { useFeatures } from '@/components/features-provider';
 import { Button } from '@/components/ui/button';
 import { formatRelativeTime } from '@/lib/relative-time';
-import type { Competitor, FinishSubmission, SubmittedFinish } from '@/lib/types';
+import type { Competitor, FinishSubmission, Fleet, SubmittedFinish } from '@/lib/types';
 import { deleteRecording, fetchSegment, listRaceRecordings, type RecordingInfo } from '@/lib/voice/client/api';
 import { fileStem, playSpan, recordingWav, saveFile, timelineFile, type ReadPiece } from '@/lib/voice/client/playback';
+import { voiceEntries } from '@/lib/voice/descriptions';
 import { clockTime } from '@/lib/voice/sheet';
 import { readTimeline, suggestFinishes, type Suggestion } from '@/lib/voice/timeline';
 import type { DismissTarget, FinishEdit, Nameable } from '@/lib/voice/timeline-rows';
@@ -90,11 +91,12 @@ function nameablesOf(competitors: readonly Competitor[]): Nameable[] {
 function useRecordingSource(
   recording: RecordingInfo | null,
   competitors: readonly Competitor[],
+  fleets: readonly Fleet[],
   takesTime: (competitorId: string | null) => boolean,
   extra: { finishes: readonly VoiceFinish[]; dismissals: readonly VoiceDismissal[]; removed: ReadonlySet<string> } | null,
 ): TimelineSource | null {
   const read = useSound(recording?.id);
-  const entries = useMemo(() => competitors.map((c) => ({ id: c.id, sailNumber: c.sailNumber })), [competitors]);
+  const entries = useMemo(() => voiceEntries(competitors, (id) => fleets.find((f) => f.id === id)?.name), [competitors, fleets]);
   const doc = recording?.document;
   const lagSeconds = doc?.engine?.lagSeconds ?? DEFAULT_LAG_SECONDS;
   const timeline = useMemo(() => (doc ? readTimeline(doc, entries, { lagSeconds }) : null), [doc, entries, lagSeconds]);
@@ -174,6 +176,7 @@ function withDecisions(
 export function useSubmissionVoice(
   submission: FinishSubmission,
   competitors: readonly Competitor[],
+  fleets: readonly Fleet[],
   takesTime: (competitorId: string | null) => boolean,
 ) {
   const { data } = useRaceRecordings(submission.raceId);
@@ -184,7 +187,7 @@ export function useSubmissionVoice(
     removed: new Set(),
   }));
   const [open, setOpen] = useState(false);
-  const source = useRecordingSource(recording, competitors, takesTime, scorer);
+  const source = useRecordingSource(recording, competitors, fleets, takesTime, scorer);
   const recorded = useMemo(() => recording?.document.finishes ?? [], [recording]);
   const finishes = useMemo(
     () => withDecisions(submission.finishes, recorded, scorer.finishes, scorer.removed, takesTime),
@@ -346,13 +349,13 @@ export function SubmissionTimeline({
   );
 }
 
-function RecordingRow({ recording, competitors }: { recording: RecordingInfo; competitors: readonly Competitor[] }) {
+function RecordingRow({ recording, competitors, fleets }: { recording: RecordingInfo; competitors: readonly Competitor[]; fleets: readonly Fleet[] }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const takesTime = useCallback(() => true, []);
-  const source = useRecordingSource(recording, competitors, takesTime, null);
+  const source = useRecordingSource(recording, competitors, fleets, takesTime, null);
   const nameables = useMemo(() => nameablesOf(competitors), [competitors]);
   const name = useCallback((id: string) => nameables.find((c) => c.id === id), [nameables]);
   const remove = useMutation({
@@ -424,7 +427,7 @@ function RecordingRow({ recording, competitors }: { recording: RecordingInfo; co
  * to after the sheet is applied, to check a finish or answer a scoring
  * inquiry, for as long as each is kept. Renders nothing where there are none.
  */
-export function RaceVoiceRecordings({ raceId, competitors }: { raceId: string; competitors: readonly Competitor[] }) {
+export function RaceVoiceRecordings({ raceId, competitors, fleets }: { raceId: string; competitors: readonly Competitor[]; fleets: readonly Fleet[] }) {
   const { data } = useRaceRecordings(raceId);
   if (!data || data.length === 0) return null;
   return (
@@ -435,7 +438,7 @@ export function RaceVoiceRecordings({ raceId, competitors }: { raceId: string; c
       </h3>
       <ul className="space-y-3">
         {data.map((r) => (
-          <RecordingRow key={r.id} recording={r} competitors={competitors} />
+          <RecordingRow key={r.id} recording={r} competitors={competitors} fleets={fleets} />
         ))}
       </ul>
     </section>

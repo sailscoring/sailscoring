@@ -14,6 +14,12 @@
 export interface CallEntry {
   id: string;
   sailNumber: string;
+  /** What else may be called out about them (see `descriptions.ts`); no
+   *  part of reading a sail number. */
+  boatClass?: string;
+  fleetNames?: readonly string[];
+  names?: readonly string[];
+  boatName?: string;
 }
 
 /** A word the recogniser heard, and when (seconds on the session's clock). */
@@ -224,7 +230,7 @@ function editDistance<T>(a: ArrayLike<T>, b: ArrayLike<T>, cost: (x: T, y: T) =>
   return prev[b.length];
 }
 const letters = (a: string, b: string) => (a === b ? 0 : 1);
-function wordDistance(a: string, b: string): number {
+export function wordDistance(a: string, b: string): number {
   const [x, y] = [soundOfWord(a), soundOfWord(b)];
   if (x === y) return 0;
   return editDistance(x, y, letters) / Math.max(x.length, y.length);

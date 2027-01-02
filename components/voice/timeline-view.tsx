@@ -127,7 +127,7 @@ function Chip({ call, name }: { call: TimelineCall; name: NameOf }) {
   const style =
     call.how === 'whole' || call.how === 'ending'
       ? 'border-border bg-muted'
-      : call.how === 'sounds'
+      : call.how === 'sounds' || call.how === 'settled'
         ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
         : 'border-dashed border-amber-500 text-amber-800 dark:text-amber-300';
   return (
@@ -135,6 +135,7 @@ function Chip({ call, name }: { call: TimelineCall; name: NameOf }) {
       <span className="font-mono font-bold">{who ? digitsOf(who.sailNumber) || who.sailNumber : call.digits || '?'}</span>
       {who && <span>{who.name}</span>}
       {call.how === 'sounds' && <span className="text-[11px]">close match</span>}
+      {call.settledBy && <span className="text-[11px]">chosen by {call.settledBy}</span>}
       {call.together && <span className="text-[11px]">several run together</span>}
       {!call.together && call.how === 'unknown' && <span className="text-[11px]">not on the entry list</span>}
       {!call.together && call.how === 'ambiguous' && <span className="text-[11px]">could be {call.couldBe.length}</span>}
@@ -633,7 +634,7 @@ function initialState(target: EditorTarget, name: NameOf): EditorState {
       return { competitorId: null, query: '', at: target.now.at, timeFrom: target.now.pressId ? 'press' : 'spoken', pressId: target.now.pressId, calledAt: null };
     case 'call': {
       const c = target.call;
-      const named = c.how === 'whole' || c.how === 'ending' || c.how === 'sounds' ? c.competitorId : null;
+      const named = c.how === 'whole' || c.how === 'ending' || c.how === 'sounds' || c.how === 'settled' ? c.competitorId : null;
       return { competitorId: named, query: text(named, c.digits), at: c.at, timeFrom: 'called', pressId: null, calledAt: c.at };
     }
     case 'time':
