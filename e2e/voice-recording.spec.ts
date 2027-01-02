@@ -130,9 +130,16 @@ test('finishes recorded by voice reach the scorer with their recording', async (
   // Not a number on the list as heard, but it sounds like just one.
   await say(page, 'twenty too');
   await expect(list.getByTestId('voice-chip').filter({ hasText: 'Bob Dickson' })).toContainText('close match');
+  // The time of day is a time, not a sail number; the editor offers it.
+  const told = await page.evaluate(() => new Date().toTimeString().slice(0, 8));
+  const chips = await list.getByTestId('voice-chip').count();
+  await say(page, told.replaceAll(':', ' '));
+  await expect(list).toContainText(told.replaceAll(':', ' '));
+  await expect(list.getByTestId('voice-chip')).toHaveCount(chips);
   // A spare pair of hands accepts a finish without stopping.
   await list.getByTestId('voice-row-now').click();
   const editor = screen.getByTestId('voice-editor');
+  await expect(editor.getByRole('button', { name: `Called out ${told}` })).toBeVisible();
   await expect(editor.getByLabel('Competitor')).toHaveValue(/Alice Pearson/);
   await editor.getByTestId('voice-editor-save').click();
   await expect(list.getByTestId('voice-row-now').getByTestId('voice-pill-finish')).toContainText('Alice Pearson');
