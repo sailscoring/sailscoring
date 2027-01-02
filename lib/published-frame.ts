@@ -10,7 +10,8 @@
  *
  * A host page that has an address of its own for each result can ask to open
  * them itself (`&links=host`): then a link to another page of the workspace
- * is a message to the host instead.
+ * is a message to the host instead. One that shows the workspace's logo itself
+ * can ask for the page without it (`&logo=host`).
  *
  * `docs/embedding-results.md` is the guide for website builders. The query
  * parameters and the shape of the messages are promised there, so change them
@@ -19,37 +20,40 @@
 
 import { injectBeforeBodyEnd, injectBeforeHeadEnd } from './published-tree';
 
-/** The query that asks for each kind of frame view, as a redirect passes it on. */
-const FRAME_QUERY = '?embed=1';
-const HOST_LINKS_QUERY = '?embed=1&links=host';
-
 /** Part of a frame view's ETag: bump it when what is done to the page below
  *  changes, so a browser holding an earlier copy is sent the new one. */
 const FRAME_VIEW_REVISION = 3;
 
-/** A frame view as asked for: who opens a link to another page of the
- *  workspace, the page itself or the host page it is shown in. */
+/** A frame view as asked for: what the host page does itself, that the framed
+ *  page would do otherwise. */
 export interface FrameView {
+  /** Opens a link to another page of the workspace. */
   hostOpensLinks: boolean;
+  /** Shows the workspace's logo. */
+  hostShowsLogo: boolean;
 }
 
 /** The frame view a request asks for, or null when it asks for the page. */
 export function frameViewOf(params: URLSearchParams): FrameView | null {
   if (params.get('embed') !== '1') return null;
-  return { hostOpensLinks: params.get('links') === 'host' };
+  return {
+    hostOpensLinks: params.get('links') === 'host',
+    hostShowsLogo: params.get('logo') === 'host',
+  };
 }
 
-/** The query string that asks for this view again, empty for none. */
+/** The query string that asks for this view again, empty for none: what a
+ *  redirect passes on. */
 export function frameQuery(view: FrameView | null): string {
   if (!view) return '';
-  return view.hostOpensLinks ? HOST_LINKS_QUERY : FRAME_QUERY;
+  return `?embed=1${view.hostOpensLinks ? '&links=host' : ''}${view.hostShowsLogo ? '&logo=host' : ''}`;
 }
 
 /** What the view adds to a page's ETag: each is a page of its own at the same
  *  path. */
 export function frameEtag(view: FrameView | null): string {
   if (!view) return '';
-  return `+f${FRAME_VIEW_REVISION}${view.hostOpensLinks ? 'h' : ''}`;
+  return `+f${FRAME_VIEW_REVISION}${view.hostOpensLinks ? 'h' : ''}${view.hostShowsLogo ? 'l' : ''}`;
 }
 
 /**
@@ -132,15 +136,44 @@ const BACK_LINE = /<p class="(?:breadcrumb|back)">[\s\S]*?<\/p>\n?/g;
  *  that what looks like a link inside one is left alone. */
 const LINK = /<(script|style)\b[\s\S]*?<\/\1>|<a\b[^>]*>/gi;
 
+/** The workspace's logo in a listing's banner. */
+const BANNER_LOGO = /<div class="wslogo">[\s\S]*?<\/div>/g;
+
+/** A logo beside a results page's title, with the link around it if it has
+ *  one: a link with nothing in it would still be a stop for the keyboard. */
+const HEADER_LOGO = /(?:<a\b[^>]*>)?<img class="headerlogo[^"]*" src="([^"]*)"[^>]*>(?:<\/a>)?/g;
+
+/**
+ * The page without the workspace's own logo. A listing's banner holds no
+ * other, but the two beside a results page's title are whatever the series
+ * has: a class's, a sponsor's or another club's stays. They are told apart by
+ * address, so a copy of the workspace's logo from somewhere else stays too.
+ */
+function withoutWorkspaceLogo(html: string, pageUrl: string, workspaceLogo: string): string {
+  const address = (src: string) => (URL.canParse(src, pageUrl) ? new URL(src, pageUrl).href : src);
+  const page = html.replace(BANNER_LOGO, '');
+  if (!workspaceLogo) return page;
+  const own = address(workspaceLogo);
+  return page.replace(HEADER_LOGO, (logo, src: string) =>
+    address(src.replaceAll('&amp;', '&')) === own ? '' : logo,
+  );
+}
+
 /**
  * The frame view of a finished page. `pageUrl` is the page's own public
  * address, which its links are read against: a link within the page stays as
  * it is, one to anywhere else on this site opens in place of the host page,
  * and one to another site opens a new tab. Where the host opens the links, a
- * script takes the click before the first of those happens.
+ * script takes the click before the first of those happens. `workspaceLogo` is
+ * the address of the logo that a host page showing it itself is spared.
  */
-export function renderFrameView(html: string, pageUrl: string, view: FrameView): string {
-  const page = html
+export function renderFrameView(
+  html: string,
+  pageUrl: string,
+  view: FrameView,
+  workspaceLogo = '',
+): string {
+  const page = (view.hostShowsLogo ? withoutWorkspaceLogo(html, pageUrl, workspaceLogo) : html)
     .replace(BACK_LINE, '')
     .replace(LINK, (tag, block?: string) => (block ? tag : leaveFrame(tag, pageUrl)));
   return injectBeforeBodyEnd(

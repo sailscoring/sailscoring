@@ -32,7 +32,8 @@ category, or the whole workspace. The frame view
 - **leaves out the season and event menus**, and the link back to the event,
   since your page has its own navigation;
 - **keeps** the event title and logos, the results, the link to the data
-  behind them, and the footer;
+  behind them, and the footer. Your page may already show the club's logo, so
+  you can [leave that one out](#if-your-page-shows-the-clubs-logo);
 - **opens links outside the frame**: another Sail Scoring page replaces your
   page, and any other website opens in a new tab. Your page can [open links to
   the club's other results itself](#staying-on-your-site) instead;
@@ -40,6 +41,21 @@ category, or the whole workspace. The frame view
 
 If a published page moves, its old address redirects to the new one, and the
 frame view comes with it.
+
+### If your page shows the club's logo
+
+Add `&logo=host` to the frame's address to leave the club's logo out of the
+results, so that it isn't shown twice:
+
+```
+https://app.sailscoring.ie/p/{workspace}/2026/autumn-league/class-1?embed=1&logo=host
+```
+
+Only the workspace's own logo goes: the one `index.json` gives as
+`workspace.logo`. The logos of an event, a class, a sponsor or another club
+stay. If the club's logo still shows on some results, that series uses a copy
+of it from another address; ask the scorer to choose the workspace's logo in
+the series' settings and publish again.
 
 ## The snippet
 
@@ -236,5 +252,6 @@ second one would make the reader press Back twice.
 
 ## What stays the same
 
-The `embed=1` and `links=host` parameters and the messages change only by adding to them. The
-look of the pages, and their HTML, may change at any time.
+The `embed=1`, `links=host` and `logo=host` parameters and the messages change
+only by adding to them. The look of the pages, and their HTML, may change at
+any time.

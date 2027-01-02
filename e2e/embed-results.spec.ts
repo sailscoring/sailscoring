@@ -8,6 +8,7 @@ import { type Page } from '@playwright/test';
 import {
   addCompetitor,
   createSeriesQuick,
+  enableFeatures,
   publicationLink,
   publishFirstTime,
   settleFinish,
@@ -205,6 +206,36 @@ test.describe('published results in a club website', () => {
     // The rest of Sail Scoring still takes over the window.
     await results.getByRole('link', { name: 'Open in Sail Scoring' }).click();
     await expect(page).toHaveURL(/\/(?:open|series\/spectator-)/);
+  });
+
+  test('a site that shows the club logo can have the frame leave it out', async ({ page, signedInEmail }) => {
+    await enableFeatures(page, signedInEmail, ['logo-library']);
+    const clubLogo = '/canonical-logos/hyc.png';
+    const eventLogo = '/canonical-logos/iodai.png';
+    const logo = await page.request.patch('/api/v1/workspace', { data: { logo: clubLogo } });
+    expect(logo.ok()).toBe(true);
+    const defaults = await page.request.put('/api/v1/logos/defaults', {
+      data: { venueLogoUrl: clubLogo, eventLogoUrl: eventLogo },
+    });
+    expect(defaults.ok()).toBe(true);
+
+    const url = await publishLeague(page);
+    const event = url.replace(/\/[^/]+$/, '');
+    const results = page.frameLocator('iframe.sailscoring');
+    const show = (address: string) => page.goto(`${club.origin}/?show=${encodeURIComponent(address)}`);
+
+    await show(`${url}?embed=1`);
+    await expect(results.locator('img.headerlogo')).toHaveCount(2);
+    await show(`${url}?embed=1&logo=host`);
+    await expect(results.getByRole('heading', { name: 'Framed League' })).toBeVisible();
+    await expect(results.locator('img.headerlogo')).toHaveCount(1);
+    await expect(results.locator('img.headerlogo')).toHaveAttribute('src', /iodai\.png$/);
+
+    await show(`${event}?embed=1`);
+    await expect(results.locator('.wslogo')).toBeVisible();
+    await show(`${event}?embed=1&logo=host`);
+    await expect(results.getByRole('link', { name: 'Standings' })).toBeVisible();
+    await expect(results.locator('.wslogo')).toHaveCount(0);
   });
 
   test('the rating calculations can be shown where the frame has no storage', async ({ page }) => {

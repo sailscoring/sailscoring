@@ -157,7 +157,8 @@ function notModified(req: NextRequest, contentEtag: string): Response | null {
  * stored: the stored results page stays exactly what was published, and the
  * download and FTP copies of it, which live elsewhere, carry none. The page's
  * structured data is completed here for the same reason; `workspace` is the
- * publisher a results page is credited to.
+ * publisher a results page is credited to, and whose logo a frame view may
+ * leave out of it.
  *
  * With `?embed=1` the page is served as its frame view, for a club's own
  * website to show (`lib/published-frame.ts`). The CDN keys its copies by the
@@ -169,7 +170,7 @@ function htmlResponse(
   contentEtag: string,
   cacheTag: string,
   cdnCacheControl: string = CDN_CACHE_CONTROL,
-  workspace?: { slug: string; name: string },
+  workspace?: { slug: string; name: string; logo: string },
 ): Response {
   const pageUrl = publicOrigin(req) + req.nextUrl.pathname;
   const canonical = `<link rel="canonical" href="${escapeHtml(pageUrl)}">\n`;
@@ -179,7 +180,7 @@ function htmlResponse(
     renderSponsorFooterHtml(),
   );
   const frameView = frameViewOf(req.nextUrl.searchParams);
-  return new Response(frameView ? renderFrameView(page, pageUrl, frameView) : page, {
+  return new Response(frameView ? renderFrameView(page, pageUrl, frameView, workspace?.logo) : page, {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8',

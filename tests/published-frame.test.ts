@@ -6,7 +6,7 @@ import { renderSponsorFooterHtml } from '@/lib/sponsors';
 import { injectBeforeBodyEnd } from '@/lib/published-tree';
 
 const PAGE = 'https://app.example/p/hyc/2026/autumn-league/class-1';
-const PLAIN = { hostOpensLinks: false };
+const PLAIN = { hostOpensLinks: false, hostShowsLogo: false };
 
 function frame(body: string): string {
   return renderFrameView(`<html><head><title>t</title></head><body>${body}</body></html>`, PAGE, PLAIN);
@@ -24,14 +24,27 @@ describe('asking for the frame view', () => {
 
   it('leaves links to the page unless the host asks to open them', () => {
     const view = (query: string) => frameViewOf(new URLSearchParams(query));
-    expect(view('embed=1')).toEqual({ hostOpensLinks: false });
-    expect(view('embed=1&links=frame')).toEqual({ hostOpensLinks: false });
-    expect(view('links=host&embed=1')).toEqual({ hostOpensLinks: true });
+    expect(view('embed=1')).toEqual(PLAIN);
+    expect(view('embed=1&links=frame')).toEqual(PLAIN);
+    expect(view('links=host&embed=1')).toEqual({ ...PLAIN, hostOpensLinks: true });
   });
 
-  it('tells the page and its two frame views apart, and asks for each again', () => {
-    const views = [null, { hostOpensLinks: false }, { hostOpensLinks: true }];
-    expect(new Set(views.map(frameEtag)).size).toBe(3);
+  it('keeps the logo unless the host shows it', () => {
+    const view = (query: string) => frameViewOf(new URLSearchParams(query));
+    expect(view('embed=1&logo=none')).toEqual(PLAIN);
+    expect(view('embed=1&logo=host')).toEqual({ ...PLAIN, hostShowsLogo: true });
+    expect(view('logo=host')).toBeNull();
+  });
+
+  it('tells the page and each of its frame views apart, and asks for each again', () => {
+    const views = [
+      null,
+      PLAIN,
+      { hostOpensLinks: true, hostShowsLogo: false },
+      { hostOpensLinks: false, hostShowsLogo: true },
+      { hostOpensLinks: true, hostShowsLogo: true },
+    ];
+    expect(new Set(views.map(frameEtag)).size).toBe(views.length);
     for (const view of views) {
       expect(frameViewOf(new URLSearchParams(frameQuery(view)))).toEqual(view);
     }
@@ -104,5 +117,44 @@ describe('a whole page as a frame view', () => {
     const links = html.match(/<a\s[^>]*>/g) ?? [];
     expect(links.length).toBeGreaterThan(3);
     for (const link of links) expect(link).toMatch(/ target="_(?:top|blank)"/);
+  });
+});
+
+describe('a host page that shows the workspace logo itself', () => {
+  const OWN = 'https://logos.example/hyc.png?v=1&s=2';
+  const own = '<img class="headerlogo" src="https://logos.example/hyc.png?v=1&amp;s=2" alt="venue logo" />';
+  const ownRight = own.replace('headerlogo"', 'headerlogo headerlogo-right"');
+  const event = '<img class="headerlogo headerlogo-right" src="https://logos.example/class.png" alt="event logo" />';
+  const shown = (body: string, logo = OWN) =>
+    renderFrameView(`<html><head></head><body>${body}</body></html>`, PAGE, { ...PLAIN, hostShowsLogo: true }, logo);
+
+  it('leaves it out from either side of the title, with the link around it', () => {
+    const html = shown(`<td>${own}</td><td><a href="https://hyc.example">${ownRight}</a></td>`);
+    expect(html).toContain('<td></td><td></td>');
+  });
+
+  it('keeps the logo of an event, a class or another club', () => {
+    const html = shown(`<td>${own}</td><td>${event}</td>`);
+    expect(html).toContain(`<td></td><td>${event}</td>`);
+  });
+
+  it('knows a library logo by its path or its full address', () => {
+    const library = '<td><img class="headerlogo" src="https://app.example/logos/1" alt="venue logo" /></td>';
+    expect(shown(library, '/logos/1')).toContain('<td></td>');
+    expect(shown(library, '/logos/2')).toContain(library);
+  });
+
+  it('leaves everything in when the workspace has no logo', () => {
+    expect(shown(`<td>${own}</td>`, '')).toContain(own);
+  });
+
+  it('leaves it out of the banner of a listing, and keeps the title', () => {
+    const html = shown(renderPublicHero('Autumn League', OWN));
+    expect(html).not.toContain('wslogo');
+    expect(html).toContain('<h1>Autumn League</h1>');
+  });
+
+  it('shows it unless asked not to', () => {
+    expect(renderFrameView(`<body>${own}</body>`, PAGE, PLAIN, OWN)).toContain(own);
   });
 });

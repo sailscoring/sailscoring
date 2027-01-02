@@ -184,6 +184,8 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
     expect(moved.headers.get('location')).toBe(`${base}/frostbites?embed=1`);
     const hostLinks = await get(`${base}/old-frostbites?embed=1&links=host`);
     expect(hostLinks.headers.get('location')).toBe(`${base}/frostbites?embed=1&links=host`);
+    const hostLogo = await get(`${base}/old-frostbites?logo=host&embed=1`);
+    expect(hostLogo.headers.get('location')).toBe(`${base}/frostbites?embed=1&logo=host`);
   });
 
   test('a snapshot that does not exist yet is built on first read', async () => {
