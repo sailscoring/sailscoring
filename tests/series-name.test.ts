@@ -92,7 +92,22 @@ describe('suggestFollowOnName', () => {
   it('absorbs whitespace between the root and the counter', () => {
     expect(suggestFollowOnName('Spring Series 1  ', [])).toBe('Spring Series 2');
   });
-  it('only treats a trailing integer as the counter, not middle digits', () => {
-    expect(suggestFollowOnName('2026 Frostbites', [])).toBe('2026 Frostbites 2');
+  it('moves on a year that is not at the end', () => {
+    expect(suggestFollowOnName('2026 Frostbites', [])).toBe('2027 Frostbites');
+    expect(suggestFollowOnName('Autumn 2026 League', [])).toBe('Autumn 2027 League');
+    expect(suggestFollowOnName('2026 Frostbites', ['2027 frostbites'])).toBe('2028 Frostbites');
+  });
+  it('prefers a trailing counter to a year earlier in the name', () => {
+    expect(suggestFollowOnName('2026 Spring Series 1', [])).toBe('2026 Spring Series 2');
+    expect(suggestFollowOnName('League 2026-2', [])).toBe('League 2026-3');
+  });
+  it('moves on both years of a season that spans two', () => {
+    expect(suggestFollowOnName('Winter 2025/26', [])).toBe('Winter 2026/27');
+    expect(suggestFollowOnName('2025-2026 Frostbites', [])).toBe('2026-2027 Frostbites');
+    expect(suggestFollowOnName('Winter 1999/00', [])).toBe('Winter 2000/01');
+  });
+  it('leaves a number that is not a year alone', () => {
+    expect(suggestFollowOnName('420 Nationals', [])).toBe('420 Nationals 2');
+    expect(suggestFollowOnName('J109 Cup', [])).toBe('J109 Cup 2');
   });
 });
