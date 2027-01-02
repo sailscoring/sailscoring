@@ -44,6 +44,7 @@ import type { UnscorableRace } from '@/lib/results-export';
 import type { ExportRepos } from '@/lib/public-export';
 import { publicationFacts } from '@/lib/public-api/facts';
 import { withPublicationLock } from '@/lib/publication-lock';
+import { deleteReplacedFiles } from '@/lib/replaced-files';
 import { publishedPageKey } from '@/lib/public-api/published-view';
 import { deletePublishedView, writePublishedView } from '@/lib/public-api/store';
 import type {
@@ -981,16 +982,13 @@ async function updatePublication(
   // exactly as it was, minutes after a sibling came down, has the same blob.
   // Best-effort: a failed delete leaks a blob but never serves stale results.
   const inUse = new Set(pages.map((p) => p.blobUrl));
-  await mapWithConcurrency(
-    supersededPages.filter((page) => !inUse.has(page.blobUrl)),
-    PUBLISH_BLOB_CONCURRENCY,
-    (page) => deletePublishedHtml(page.blobUrl),
-  );
+  const replaced = supersededPages.map((p) => p.blobUrl).filter((url) => !inUse.has(url));
   // Same for the previous data file — replaced by this publish's own, or
   // withdrawn entirely when the series stopped producing an export.
   if (existing?.dataBlobUrl && existing.dataBlobUrl !== dataBlobUrl) {
-    await deletePublishedHtml(existing.dataBlobUrl);
+    replaced.push(existing.dataBlobUrl);
   }
+  await deleteReplacedFiles(replaced);
 
   // Split-fleet series (#328): the publish carried the rolling assignments
   // page, so stamp each not-yet-published round — the Split Fleets page can
@@ -1371,7 +1369,7 @@ async function removePage(
   }, placings);
   // Unreferenced now. Best-effort, as on publish: a failed delete leaks a blob
   // but never serves a page the publication no longer lists.
-  await deletePublishedHtml(page.blobUrl);
+  await deleteReplacedFiles([page.blobUrl]);
   // What only this page showed leaves the published results API with it.
   // The row already says the page is gone, so a failure here is logged
   // rather than reported as a failed retraction; the next publish of the

@@ -50,6 +50,7 @@ import { publicationFacts } from '@/lib/public-api/facts';
 import { publishedPageKey, type PageView } from '@/lib/public-api/published-view';
 import { deletePublishedView, writePublishedView } from '@/lib/public-api/store';
 import { withPublicationLock } from '@/lib/publication-lock';
+import { deleteReplacedFiles } from '@/lib/replaced-files';
 import { summariseArchiveDoc } from '@/lib/publication-summary';
 import { sharedFolderSegment } from '@/lib/published-tree';
 import type { PageNote, PublishedSeries, PublishedSeriesPage, SeriesSponsor } from '@/lib/types';
@@ -638,9 +639,7 @@ async function publishArchiveSeries(
 
   // Best-effort sweep of the previous publication's blobs.
   if (existing) {
-    await mapWithConcurrency(existing.pages, PUBLISH_BLOB_CONCURRENCY, (p) =>
-      deletePublishedHtml(p.blobUrl),
-    );
+    await deleteReplacedFiles(existing.pages.map((p) => p.blobUrl));
   }
 
   return {
