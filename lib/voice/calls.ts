@@ -348,6 +348,130 @@ export function whoIs<E extends CallEntry>(
   return { how: 'none' };
 }
 
+/** A stretch of a run of number words, and who it names. */
+export interface RunPiece<E extends CallEntry> {
+  from: number;
+  to: number;
+  match: CallMatch<E>;
+}
+
+/** Longer runs than this aren't read: it isn't how finishes are called. */
+const SPLIT_WITHIN = 40;
+/** No sail number takes more words than this to say. */
+const PIECE_WORDS = 9;
+/** Trailing digits need to be this many to be split out of a run. */
+const SPLIT_ENDING = 4;
+/** Ways to split a run looked for before giving up on it. */
+const SPLITS_LIMIT = 40;
+
+/**
+ * The ways a run of number words is several sail numbers on the entry list,
+ * one after another, with every word accounted for: "two one five five six
+ * six two zero four zero four five" is 215566 and then 204045. A number said
+ * twice running is one piece, and so is a false start with the number it
+ * became. Nothing shorter than two digits is split out, nor trailing digits
+ * shorter than four. Empty when there is
+ * no way; more than one when the words alone can't settle it.
+ */
+export function splitRun<E extends CallEntry>(
+  words: readonly string[],
+  list: PreparedList<E>,
+  { finished = () => false }: { finished?: (entryId: string) => boolean } = {},
+): RunPiece<E>[][] {
+  const ws = words.map(cleanWord);
+  if (ws.length === 0 || ws.length > SPLIT_WITHIN || !allNumber(ws)) return [];
+
+  const named = new Map<string, { match: CallMatch<E> | null; whole: boolean }>();
+  const nameOf = (from: number, to: number) => {
+    const key = `${from}-${to}`;
+    let got = named.get(key);
+    if (!got) {
+      const span = ws.slice(from, to);
+      const match = span.some(isNumberWord) ? exactly(span, list, finished).match : null;
+      const d = match && 'digits' in match ? match.digits : '';
+      const whole = match?.how === 'whole' || (match?.how === 'ambiguous' && match.entries.some((e) => digitsOf(e.sailNumber) === d));
+      // Three trailing digits turn up by chance in a longer run.
+      got = { match: d.length >= (whole ? 2 : SPLIT_ENDING) ? match : null, whole };
+      named.set(key, got);
+    }
+    return got;
+  };
+
+  type Tile = { from: number; to: number; match: CallMatch<E> | null };
+  const tilings = (allow: 'whole' | 'ending' | 'part'): RunPiece<E>[][] => {
+    const found: RunPiece<E>[][] = [];
+    const keys = new Set<string>();
+    // Places nothing could be made of the rest from.
+    const dead = new Set<number>();
+    const walk = (at: number, tiles: Tile[]): boolean => {
+      if (found.length >= SPLITS_LIMIT) return true;
+      if (at === ws.length) {
+        const pieces = joined(tiles, ws);
+        if (!pieces) return true;
+        const key = pieces.map(pieceKey).join(' ');
+        if (!keys.has(key)) found.push(pieces);
+        keys.add(key);
+        return true;
+      }
+      if (dead.has(at)) return false;
+      let any = false;
+      for (let to = at + 1; to <= Math.min(ws.length, at + PIECE_WORDS); to++) {
+        const { match, whole } = nameOf(at, to);
+        if (match && (whole || allow !== 'whole')) any = walk(to, [...tiles, { from: at, to, match }]) || any;
+        else if (allow === 'part' && tiles[tiles.length - 1]?.match !== null) any = walk(to, [...tiles, { from: at, to, match: null }]) || any;
+      }
+      if (!any) dead.add(at);
+      return any;
+    };
+    walk(0, []);
+    return found;
+  };
+  // Whole sail numbers, before trailing digits, before false starts.
+  for (const allow of ['whole', 'ending', 'part'] as const) {
+    const found = tilings(allow);
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
+const pieceKey = <E extends CallEntry>(p: RunPiece<E>): string =>
+  p.match.how === 'whole' || p.match.how === 'ending' ? p.match.entry.id : p.match.how === 'ambiguous' ? `=${p.match.digits}` : '?';
+
+/** Tiles with repeats and false starts joined to the number they belong to;
+ *  null when one belongs to neither number beside it. */
+function joined<E extends CallEntry>(
+  tiles: readonly { from: number; to: number; match: CallMatch<E> | null }[],
+  ws: readonly string[],
+): RunPiece<E>[] | null {
+  const out: RunPiece<E>[] = [];
+  const numberOf = (m: CallMatch<E> | null | undefined) =>
+    !m ? '' : m.how === 'whole' || m.how === 'ending' ? digitsOf(m.entry.sailNumber) : m.how === 'ambiguous' ? m.digits : '';
+  let start: number | null = null;
+  for (const [i, t] of tiles.entries()) {
+    const last = out[out.length - 1];
+    if (!t.match) {
+      const said = digitCandidates(ws.slice(t.from, t.to));
+      if (said.some((d) => isPartOf(d, numberOf(tiles[i + 1]?.match)))) start = t.from;
+      else if (last && said.some((d) => isPartOf(d, numberOf(last.match)))) last.to = t.to;
+      else return null;
+      continue;
+    }
+    const piece: RunPiece<E> = { from: start ?? t.from, to: t.to, match: t.match };
+    start = null;
+    if (last && pieceKey(last) === pieceKey(piece)) {
+      last.to = piece.to;
+      if (piece.match.how === 'whole') last.match = piece.match;
+    } else out.push(piece);
+  }
+  return out;
+}
+
+/** A start at a number, or part of it again: "19" or "1948" of 194945. */
+function isPartOf(said: string, number: string): boolean {
+  if (said.length < 2 || said.length >= number.length) return false;
+  return number.startsWith(said) || number.endsWith(said) || (said.length >= 4 && number.startsWith(said.slice(0, -1)));
+}
+
 /** Words that came out together: a new utterance starts after a pause. */
 export function utterances(words: readonly HeardWord[], { maxGap = 1.0 } = {}): Utterance[] {
   const out: Utterance[] = [];

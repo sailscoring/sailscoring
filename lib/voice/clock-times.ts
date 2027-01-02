@@ -148,11 +148,17 @@ export function findTimes(
       // The seconds are often said first: "forty, eleven thirty seven forty".
       const ahead = run[k - 1];
       const echoed = full !== null && ahead?.two && ahead.value === second.value && ahead.from >= edge;
-      const start = echoed ? ahead.from : hour.from;
+      let start = echoed ? ahead.from : hour.from;
       if (full === null) {
         // An hour and minute alone are two short numbers, as plenty of sail
         // numbers are: only where the words around them are accounted for.
-        const before = edge < hour.from ? sail(said(edge, hour.from)) : 'whole';
+        // "Forty, eleven thirty seven ... forty": what is before may be the
+        // seconds, said ahead and about to be said again.
+        let before = edge < hour.from ? sail(said(edge, hour.from)) : 'whole';
+        if (!before && ahead?.two && ahead.value < 60 && ahead.from === edge) {
+          before = 'whole';
+          start = edge;
+        }
         const after = last.to < to ? sail(said(last.to, to)) : 'whole';
         if (!before || !after) {
           k++;

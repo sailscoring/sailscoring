@@ -135,8 +135,9 @@ function Chip({ call, name }: { call: TimelineCall; name: NameOf }) {
       <span className="font-mono font-bold">{who ? digitsOf(who.sailNumber) || who.sailNumber : call.digits || '?'}</span>
       {who && <span>{who.name}</span>}
       {call.how === 'sounds' && <span className="text-[11px]">close match</span>}
-      {call.how === 'unknown' && <span className="text-[11px]">not on the entry list</span>}
-      {call.how === 'ambiguous' && <span className="text-[11px]">could be {call.couldBe.length}</span>}
+      {call.together && <span className="text-[11px]">several run together</span>}
+      {!call.together && call.how === 'unknown' && <span className="text-[11px]">not on the entry list</span>}
+      {!call.together && call.how === 'ambiguous' && <span className="text-[11px]">could be {call.couldBe.length}</span>}
     </span>
   );
 }

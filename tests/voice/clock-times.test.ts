@@ -83,6 +83,11 @@ describe('times of day called out', () => {
     expect(read([['11:36:03', 'eleven thirty six oh one']]).times).toEqual(['11:36:01']);
   });
 
+  it('takes seconds said ahead of an hour and minute, and again after a pause', () => {
+    const { brief } = read([['11:37:20', 'sixteen thirteen'], ['11:37:41', '40, 1137,'], ['11:37:44', '40.']]);
+    expect(brief).toEqual([['kestrel', '11:37:40', 'clock', null]]);
+  });
+
   it('marks a time that was corrected to check, and keeps the second', () => {
     const { brief, suggested } = read([
       ['11:31:38', 'four five two three eleven thirty one thirty six'],
@@ -124,6 +129,12 @@ describe('a time called out and the rest of the evidence', () => {
     const apart = read([['11:31:46', 'four five two three'], ['11:31:48', 'NOW'], ['11:31:50', 'eleven thirty one thirty seven']]);
     expect(apart.brief).toEqual([['osprey', '11:31:37', 'clock', 'now-differs']]);
     expect(checkText(apart.suggested.suggestions[0], String)).toBe('NOW was at 11:31:48, but 11:31:37 was called out');
+  });
+
+  it('marks a time called out long after its sail number to check', () => {
+    expect(read([['11:36:15', 'four five two three'], ['11:37:41', 'eleven thirty seven forty']]).brief).toEqual([
+      ['osprey', '11:37:40', 'clock', 'whose-time'],
+    ]);
   });
 
   it('suggests a time with no sail number on its own', () => {

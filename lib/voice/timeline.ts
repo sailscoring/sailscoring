@@ -17,6 +17,7 @@ import {
   digitsOf,
   isNumberWord,
   prepare,
+  splitRun,
   soundsLikeDigit,
   utterances,
   whoExactly,
@@ -53,8 +54,9 @@ export const SAME_CALL = 400;
 /** A decision's time and a spoken NOW's agree to within this. */
 const SAME_SPOKEN = 300;
 /** A time of day called out this soon after a sail number, or this soon
- *  before one, can be for it. */
-const TIME_AFTER_NUMBER = 60_000;
+ *  before one, can be for it; after longer than the first it is to check. */
+const TIME_SOON_AFTER = 60_000;
+const TIME_AFTER_NUMBER = 180_000;
 const TIME_THEN_NUMBER = 6000;
 /** A time of day called out again within this is the same one. */
 const TIME_AGAIN_WITHIN = 60_000;
@@ -90,6 +92,9 @@ export interface TimelineCall {
   again: boolean;
   /** The words could as well be the time of day. */
   maybeTime: boolean;
+  /** More than one sail number run together, that the words alone don't
+   *  settle: the competitors of each way to read them, if there are any. */
+  together: string[][] | null;
   /** Its snippet, and its words' place in it: [from, to). */
   snippet: string;
   from: number;
@@ -165,7 +170,48 @@ function numberRuns(ws: readonly string[]): [number, number][] {
   return runs.filter(([a, b]) => ws.slice(a, b).some(isNumberWord));
 }
 
-export type Found = { from: number; to: number; match: Exclude<CallMatch, { how: 'none' }> };
+export type Found = {
+  from: number;
+  to: number;
+  match: Exclude<CallMatch, { how: 'none' }>;
+  /** See `TimelineCall`. */
+  together?: string[][];
+};
+
+/** More digits than any sail number has. */
+const TOO_MANY_DIGITS = 8;
+
+/** The calls in one unbroken run of number words: one sail number, or
+ *  several run together, or a number said twice. */
+function callsInRun(ws: readonly string[], from: number, to: number, list: PreparedList, finished: (id: string) => boolean): Found[] {
+  const run = ws.slice(from, to);
+  const match = whoIs(run, list, { finished });
+  const exact = whoExactly(run, list).how !== 'none';
+  if (!exact) {
+    const ways = splitRun(run, list, { finished });
+    const sounds = match.how === 'sounds' || match.how === 'ambiguous';
+    // One competitor misheard can look like two short numbers.
+    const short = ways.some((way) => way.some((p) => 'digits' in p.match && p.match.digits.length < 3));
+    if (ways.length === 1 && !(sounds && short)) return ways[0].flatMap((p) => (p.match.how === 'none' ? [] : [{ from: from + p.from, to: from + p.to, match: p.match }]));
+    if (ways.length > 1 && !sounds) {
+      const entriesOf = (m: CallMatch<CallEntry>) => (m.how === 'ambiguous' ? m.entries : m.how === 'whole' || m.how === 'ending' ? [m.entry] : []);
+      const entries = new Map(ways.flatMap((way) => way.flatMap((p) => entriesOf(p.match))).map((e) => [e.id, e]));
+      return [
+        {
+          from,
+          to,
+          match: { how: 'ambiguous', entries: [...entries.values()], digits: '' },
+          together: ways.map((way) => way.flatMap((p) => entriesOf(p.match).map((e) => e.id))),
+        },
+      ];
+    }
+    const long = Math.min(...digitCandidates(run).map((d) => d.length));
+    if ((match.how === 'none' || match.how === 'unknown') && run.every(isNumberish) && Number.isFinite(long) && long >= TOO_MANY_DIGITS) {
+      return [{ from, to, match: { how: 'unknown', digits: '' }, together: [] }];
+    }
+  }
+  return match.how === 'none' ? [] : [{ from, to, match }];
+}
 
 /**
  * The sail numbers in a snippet. The runs of number words in it first, so a
@@ -177,10 +223,9 @@ export function callsIn(ws: readonly string[], list: PreparedList, finished: (id
   if (!ws.some(isNumberWord)) return [];
   const runs: Found[] = [];
   for (const [from, to] of numberRuns(ws)) {
-    const match = whoIs(ws.slice(from, to), list, { finished });
-    if (match.how !== 'none') runs.push({ from, to, match });
+    runs.push(...callsInRun(ws, from, to, list, finished));
   }
-  if (runs.some((r) => r.match.how === 'whole' || r.match.how === 'ending')) return runs;
+  if (runs.some((r) => r.together || r.match.how === 'whole' || r.match.how === 'ending')) return runs;
   if (ws.length <= 9) {
     // The whole of it, and without a last word that isn't a number, and
     // whichever sounds closer: "thirty nine thirty nein" is all one call,
@@ -228,7 +273,7 @@ export function readSnippet(
   for (const [from, to] of [...parts, [ws.length, ws.length]]) {
     for (const f of callsIn(ws.slice(start, from), list, finished)) {
       const at: [number, number] = [f.from + start, f.to + start];
-      calls.push({ from: at[0], to: at[1], match: f.match, maybeTime: maybe.some(([a, b]) => a >= at[0] && b <= at[1]) });
+      calls.push({ from: at[0], to: at[1], match: f.match, together: f.together, maybeTime: maybe.some(([a, b]) => a >= at[0] && b <= at[1]) });
     }
     start = to;
   }
@@ -296,6 +341,7 @@ export function readTimeline(
         digits: m.how === 'ambiguous' ? (digitCandidates(ws.slice(f.from, f.to)).sort((a, b) => a.length - b.length)[0] ?? m.digits) : m.digits,
         again: competitorId !== null && called.has(competitorId),
         maybeTime: f.maybeTime,
+        together: f.together ?? null,
         snippet: snippet.key,
         from: f.from,
         to: f.to,
@@ -344,6 +390,8 @@ export type CheckWhy =
   /** The sail numbers and the NOWs around them don't agree in number. */
   | { why: 'counts'; numbers: number; nows: number }
   | { why: 'called-time' }
+  /** More than one sail number run together. */
+  | { why: 'run-together'; ways: string[][] }
   /** The words of the sail number could as well be the time. */
   | { why: 'maybe-time' }
   /** A time of day was called out, and it may be for someone else. */
@@ -470,7 +518,7 @@ function whoseTimes(
       }
       if (!takesTime(gBefore)) {
         const timed = calls
-          .filter((c) => c.until <= t.at && t.at - c.until <= TIME_AFTER_NUMBER / 2)
+          .filter((c) => c.until <= t.at && t.at - c.until <= TIME_SOON_AFTER / 2)
           .map((c) => groupOf.get(c)!)
           .filter((g) => takesTime(g) && !of.has(g))
           .pop();
@@ -478,8 +526,12 @@ function whoseTimes(
           give(timed, t, true);
           continue;
         }
+        if (after && gAfter && takesTime(gAfter) && !of.has(gAfter) && !hasOwn(after)) {
+          give(gAfter, t, true);
+          continue;
+        }
       }
-      give(gBefore, t, false);
+      give(gBefore, t, t.at - before.until > TIME_SOON_AFTER);
       continue;
     }
     if (gBefore && had) {
@@ -562,7 +614,8 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
   }
   const groupOf = new Map<TimelineCall, Group>();
   for (const g of groups) for (const m of g.mentions) groupOf.set(m, g);
-  const timedOf = (g: Group) => takesTime(g.first.competitorId);
+  // One that could be several competitors needs a time if any of them does.
+  const timedOf = (g: Group) => (g.first.couldBe.length > 0 ? g.first.couldBe.some((id) => takesTime(id)) : takesTime(g.first.competitorId));
   const isFree = (g: Group) => g.mentions.every(callFree);
 
   // Rule 0: times of day, and the NOWs that went with them.
@@ -658,6 +711,7 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
   /** Why the sail number itself needs checking. */
   const checkNumber = (g: Group): CheckWhy | null => {
     const c = g.first;
+    if (c.together) return { why: 'run-together', ways: c.together };
     if (c.how === 'sounds') return { why: 'close-match' };
     if (c.how === 'ambiguous') return { why: 'could-be' };
     if (c.how === 'unknown') return { why: 'not-on-list' };
@@ -791,6 +845,10 @@ export function checkText(s: Pick<Suggestion, 'check' | 'heard' | 'couldBe'>, na
       return capital(`${counted(c.nows, 'NOW', 'NOWs')} for ${counted(c.numbers, 'sail number', 'sail numbers')}`);
     case 'called-time':
       return 'Time taken from when the sail number was called out';
+    case 'run-together':
+      return c.ways.length > 0
+        ? `More than one sail number run together: ${c.ways.map((w) => w.map(name).join(' and ')).join(', or ')}`
+        : `Heard “${s.heard ?? ''}”: more than one sail number run together`;
     case 'maybe-time':
       return `Heard “${s.heard ?? ''}”: a sail number, or the time`;
     case 'whose-time':
