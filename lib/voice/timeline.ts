@@ -14,16 +14,19 @@
 import {
   cleanWord,
   digitCandidates,
+  digitsOf,
   isNumberWord,
   prepare,
   soundsLikeDigit,
   utterances,
+  whoExactly,
   whoIs,
   type CallEntry,
   type CallMatch,
   type HeardWord,
   type PreparedList,
 } from './calls';
+import { clockTime, findTimes, unglue, type TimeState } from './clock-times';
 import {
   DEFAULT_LAG_SECONDS,
   type VoiceDismissal,
@@ -49,6 +52,14 @@ const MENTIONS_WITHIN = 60_000;
 export const SAME_CALL = 400;
 /** A decision's time and a spoken NOW's agree to within this. */
 const SAME_SPOKEN = 300;
+/** A time of day called out this soon after a sail number, or this soon
+ *  before one, can be for it. */
+const TIME_AFTER_NUMBER = 60_000;
+const TIME_THEN_NUMBER = 6000;
+/** A time of day called out again within this is the same one. */
+const TIME_AGAIN_WITHIN = 60_000;
+/** A NOW and a time called out for the same finish agree to within this. */
+const NOW_AGREES = 5000;
 /** Words that are taken as a NOW however long after the sail number they
  *  come: "now" as recognisers hear it, and what callers say instead. */
 const NOW_WORDS = new Set(['now', 'no', 'know', 'mow', 'nau', 'gone', 'mark', 'new', 'nah', 'noun']);
@@ -77,6 +88,22 @@ export interface TimelineCall {
   digits: string;
   /** Their competitor was called out earlier in the recording. */
   again: boolean;
+  /** The words could as well be the time of day. */
+  maybeTime: boolean;
+  /** Its snippet, and its words' place in it: [from, to). */
+  snippet: string;
+  from: number;
+  to: number;
+}
+
+/** A time of day called out, to the second. */
+export interface TimelineTime {
+  key: string;
+  /** When its first and last words were said. */
+  at: number;
+  until: number;
+  /** The time called out, on the phone's clock. */
+  time: number;
   /** Its snippet, and its words' place in it: [from, to). */
   snippet: string;
   from: number;
@@ -90,6 +117,8 @@ export interface Snippet {
   until: number;
   words: string[];
   calls: TimelineCall[];
+  /** The words that are a time of day, or part of one: [from, to) of each. */
+  times: [number, number][];
   /** A word said straight after a sail number, in the same breath, taken as
    *  its NOW: its place in `words`. */
   nowWord: number | null;
@@ -110,6 +139,8 @@ export interface Timeline {
   snippets: Snippet[];
   /** Every sail number called out, in time order. */
   calls: TimelineCall[];
+  /** Every time of day called out, in time order. */
+  times: TimelineTime[];
   nows: TimelineNow[];
   gaps: VoiceGap[];
 }
@@ -171,6 +202,47 @@ export function callsIn(ws: readonly string[], list: PreparedList, finished: (id
   return runs;
 }
 
+/** What a snippet's words say: its sail numbers and its times of day. */
+export interface SnippetReading {
+  calls: (Found & { maybeTime: boolean })[];
+  times: { time: number; from: number; to: number }[];
+  /** Every stretch of words that is a time or part of one. */
+  timeWords: [number, number][];
+}
+
+/**
+ * Read one snippet. Times of day come out first, and sail numbers are looked
+ * for in what is left either side of them: the two are made of the same
+ * words. `state` carries an hour and minute from one snippet to the next,
+ * whose seconds may follow.
+ */
+export function readSnippet(
+  words: readonly string[],
+  list: PreparedList,
+  { finished, clockAt, state }: { finished: (id: string) => boolean; clockAt: (word: number) => number; state: TimeState },
+): SnippetReading {
+  const ws = words.map(cleanWord);
+  const { times, parts, maybe } = findTimes(words, clockAt, (w) => sailIn(w, list), state);
+  const calls: SnippetReading['calls'] = [];
+  let start = 0;
+  for (const [from, to] of [...parts, [ws.length, ws.length]]) {
+    for (const f of callsIn(ws.slice(start, from), list, finished)) {
+      const at: [number, number] = [f.from + start, f.to + start];
+      calls.push({ from: at[0], to: at[1], match: f.match, maybeTime: maybe.some(([a, b]) => a >= at[0] && b <= at[1]) });
+    }
+    start = to;
+  }
+  return { calls, times, timeWords: parts };
+}
+
+/** How surely some words are a sail number on the entry list. */
+function sailIn(words: readonly string[], list: PreparedList): 'whole' | 'ending' | null {
+  const m = whoExactly(words, list);
+  // One that several competitors share is a sail number all the same.
+  if (m.how === 'ambiguous') return m.entries.some((e) => digitsOf(e.sailNumber) === m.digits) ? 'whole' : 'ending';
+  return m.how === 'whole' || m.how === 'ending' ? m.how : null;
+}
+
 /**
  * Read a recording into its timeline. `lagSeconds` is how long after a
  * word is said the recogniser placed it; it is taken off every word.
@@ -185,10 +257,13 @@ export function readTimeline(
   const heard: HeardWord[] = input.words
     .filter((w) => cleanWord(w.w))
     .map((w) => ({ w: w.w, t: (w.at - lag) / 1000 }))
-    .sort((a, b) => a.t - b.t);
+    .sort((a, b) => a.t - b.t)
+    .flatMap((h) => unglue(h.w, h.t * 1000, (w) => sailIn(w, list)).map((w) => ({ w, t: h.t })));
   const called = new Set<string>();
   const snippets: Snippet[] = [];
   const calls: TimelineCall[] = [];
+  const times: TimelineTime[] = [];
+  const state: TimeState = { pending: null };
   const spoken: { at: number; word: string }[] = [];
   let lastCall: TimelineCall | null = null;
   let markedSince = false;
@@ -198,8 +273,14 @@ export function readTimeline(
     // Recognisers write in capitals as often as not; it reads better without.
     const words = u.words.map((x) => x.w.toLowerCase());
     const ws = words.map(cleanWord);
-    const snippet: Snippet = { key: `s${ms(u.t)}`, at: ms(u.t), until: ms(u.tEnd), words, calls: [], nowWord: null, isNow: false };
-    for (const f of callsIn(ws, list, (id) => called.has(id))) {
+    const snippet: Snippet = { key: `s${ms(u.t)}`, at: ms(u.t), until: ms(u.tEnd), words, calls: [], times: [], nowWord: null, isNow: false };
+    const reading = readSnippet(words, list, { finished: (id) => called.has(id), clockAt: (i) => u.words[i].t * 1000, state });
+    snippet.times = reading.timeWords;
+    for (const t of reading.times) {
+      const at = ms(u.words[t.from].t);
+      times.push({ key: `t${at}`, at, until: ms(u.words[t.to - 1].t), time: t.time, snippet: snippet.key, from: t.from, to: t.to });
+    }
+    for (const f of reading.calls) {
       const m = f.match;
       const competitorId = 'entry' in m ? m.entry.id : null;
       const at = ms(u.words[f.from].t);
@@ -214,6 +295,7 @@ export function readTimeline(
         // What fits several competitors is shown as plainly as it can be read.
         digits: m.how === 'ambiguous' ? (digitCandidates(ws.slice(f.from, f.to)).sort((a, b) => a.length - b.length)[0] ?? m.digits) : m.digits,
         again: competitorId !== null && called.has(competitorId),
+        maybeTime: f.maybeTime,
         snippet: snippet.key,
         from: f.from,
         to: f.to,
@@ -250,7 +332,7 @@ export function readTimeline(
     else nows.push({ key: `w${s.at}`, at: s.at, pressId: null, word: s.word });
   }
   nows.sort((a, b) => a.at - b.at);
-  return { snippets, calls, nows, gaps: [...input.gaps].sort((a, b) => a.from - b.from) };
+  return { snippets, calls, times, nows, gaps: [...input.gaps].sort((a, b) => a.from - b.from) };
 }
 
 /** Why a suggested finish needs a person to check it. */
@@ -261,7 +343,15 @@ export type CheckWhy =
   | { why: 'no-sail-number' }
   /** The sail numbers and the NOWs around them don't agree in number. */
   | { why: 'counts'; numbers: number; nows: number }
-  | { why: 'called-time' };
+  | { why: 'called-time' }
+  /** The words of the sail number could as well be the time. */
+  | { why: 'maybe-time' }
+  /** A time of day was called out, and it may be for someone else. */
+  | { why: 'whose-time' }
+  /** Two different times were called out for the one sail number. */
+  | { why: 'two-times'; first: number; second: number }
+  /** NOW and the time called out don't agree. */
+  | { why: 'now-differs'; now: number; time: number };
 
 /** A finish the timeline suggests. Nothing is a finish until a person
  *  accepts it. */
@@ -277,6 +367,8 @@ export interface Suggestion {
   at: number;
   timeFrom: VoiceTimeFrom;
   pressId: string | null;
+  /** When the word or the time of day it took its time from was called out. */
+  spokenAt: number | null;
   calledAt: number | null;
   callKey: string | null;
   nowKey: string | null;
@@ -290,6 +382,8 @@ export interface Suggested {
   /** NOWs the sail numbers around them disagree about, by key, with the
    *  calls each could be. */
   offers: Record<string, string[]>;
+  /** NOWs that belong to a competitor whose time was called out, by key. */
+  nowOf: Record<string, string>;
 }
 
 export interface SuggestOptions {
@@ -312,9 +406,108 @@ interface Group {
   mentions: TimelineCall[];
 }
 
+/** The time of day called out for a sail number. */
+interface GroupTime {
+  t: TimelineTime;
+  /** It may be for another one. */
+  unsure: boolean;
+  /** A different time called out for it before. */
+  before: TimelineTime | null;
+  /** The NOW that went with it. */
+  now: TimelineNow | null;
+}
+
+const FOR_WORDS = new Set(['for', 'four', 'that', 'was']);
+const SORRY_WORDS = new Set(['sorry', 'correction']);
+
+/**
+ * Whose each time of day is. A time called out "for" a sail number is for
+ * that one; otherwise it is for the one called out before it, as "sixteen
+ * thirteen ... eleven thirty seven forty" is how it's said. Worked out over
+ * every sail number, decided or not, so a decision takes its time with it.
+ */
+function whoseTimes(
+  tl: Timeline,
+  times: readonly TimelineTime[],
+  groupOf: ReadonlyMap<TimelineCall, Group>,
+  takesTime: (g: Group) => boolean,
+): { of: Map<Group, GroupTime>; lone: TimelineTime[] } {
+  const of = new Map<Group, GroupTime>();
+  const lone: TimelineTime[] = [];
+  const snippets = new Map(tl.snippets.map((s) => [s.key, s]));
+  // A word or two that made a number on no entry is as likely talk.
+  const calls = tl.calls.filter((c) => c.how !== 'unknown' || c.digits.length >= 3);
+  const give = (g: Group, t: TimelineTime, unsure: boolean) => {
+    const had = of.get(g);
+    if (!had) of.set(g, { t, unsure, before: null, now: null });
+    else if (had.t.time !== t.time) of.set(g, { t, unsure, before: had.t, now: null });
+  };
+  for (const [i, t] of times.entries()) {
+    const wordsBetween = (from: number, to: number) => (snippets.get(t.snippet)?.words ?? []).slice(from, to).map(cleanWord);
+    const nextTime = times[i + 1];
+    const before = calls.filter((c) => c.until <= t.at && t.at - c.until <= TIME_AFTER_NUMBER).pop();
+    const after = calls.find((c) => c.at > t.until && c.at - t.until <= TIME_THEN_NUMBER);
+    const gBefore = before && groupOf.get(before);
+    const gAfter = after && groupOf.get(after);
+
+    // "... forty, for 3291"; the recogniser may have "for" in the number.
+    if (after && gAfter && after.snippet === t.snippet) {
+      const link = wordsBetween(t.to, after.from + 1);
+      if (link.length <= 5 && link.some((w) => FOR_WORDS.has(w))) {
+        give(gAfter, t, false);
+        continue;
+      }
+    }
+    // The next sail number's own time follows it: this one isn't for it.
+    const hasOwn = (c: TimelineCall) => nextTime !== undefined && nextTime.at > c.at && calls.filter((x) => x.at > c.at && x.at < nextTime.at && groupOf.get(x) !== groupOf.get(c)).length === 0;
+    const had = gBefore && of.get(gBefore);
+    if (gBefore && !had) {
+      // "The Finn was 11:32:36. So, Finn 200": one called out earlier, and
+      // named again straight after the time.
+      if (after && gAfter && gAfter !== gBefore && !of.has(gAfter) && gAfter.first.at < t.at && !hasOwn(after)) {
+        give(gAfter, t, false);
+        continue;
+      }
+      if (!takesTime(gBefore)) {
+        const timed = calls
+          .filter((c) => c.until <= t.at && t.at - c.until <= TIME_AFTER_NUMBER / 2)
+          .map((c) => groupOf.get(c)!)
+          .filter((g) => takesTime(g) && !of.has(g))
+          .pop();
+        if (timed) {
+          give(timed, t, true);
+          continue;
+        }
+      }
+      give(gBefore, t, false);
+      continue;
+    }
+    if (gBefore && had) {
+      if (had.t.time === t.time && t.at - had.t.at <= TIME_AGAIN_WITHIN) continue;
+      const again = before.at > had.t.at;
+      const said = tl.snippets.filter((s) => s.until >= had.t.until && s.at <= t.at).flatMap((s) => s.words.map(cleanWord));
+      if (again || said.some((w) => SORRY_WORDS.has(w))) {
+        give(gBefore, t, false);
+        continue;
+      }
+    }
+    if (after && gAfter && !of.has(gAfter) && !hasOwn(after)) {
+      give(gAfter, t, true);
+      continue;
+    }
+    const last = lone[lone.length - 1];
+    if (last && last.time === t.time && t.at - last.at <= TIME_AGAIN_WITHIN) continue;
+    lone.push(t);
+  }
+  return { of, lone };
+}
+
 /**
  * The finishes a timeline suggests, given what people have decided.
  *
+ *   0. A time of day called out with a sail number is when they finished,
+ *      whatever the NOWs say, where their fleet needs times. The NOW that
+ *      went with it is theirs too.
  *   1. A sail number called out again before its NOW is the same call.
  *   2. A word called out after a sail number, before the next one, is its
  *      NOW. (A press at the same moment is the same NOW, and the press
@@ -336,11 +529,13 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
   // The evidence decisions have taken.
   const pressUsed = new Set<string>();
   const spokenUsed: number[] = [];
+  const clockUsed: number[] = [];
   const callUsed: number[] = [];
   const competitorUsed = new Set<string>();
   for (const f of finishes) {
     if (f.pressId) pressUsed.add(f.pressId);
     if (f.timeFrom === 'spoken') spokenUsed.push(f.at);
+    if (f.timeFrom === 'clock') clockUsed.push(f.at);
     if (f.calledAt != null) callUsed.push(f.calledAt);
     if (!f.removed && f.competitorId) competitorUsed.add(f.competitorId);
   }
@@ -365,16 +560,35 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
     if (g) { g.mentions.push(c); g.last = c; }
     else groups.push({ id, key: c.key, first: c, last: c, mentions: [c] });
   }
-  const free = groups.filter((g) => g.mentions.every(callFree));
-  const nows = tl.nows.filter(nowFree);
+  const groupOf = new Map<TimelineCall, Group>();
+  for (const g of groups) for (const m of g.mentions) groupOf.set(m, g);
+  const timedOf = (g: Group) => takesTime(g.first.competitorId);
+  const isFree = (g: Group) => g.mentions.every(callFree);
+
+  // Rule 0: times of day, and the NOWs that went with them.
+  const nowsOfTimes: Record<string, string> = {};
+  const nowsTaken = new Set<string>();
+  const { of: timeOf, lone: loneTimes } = whoseTimes(tl, tl.times, groupOf, timedOf);
+  for (const [g, x] of timeOf) {
+    if (!timedOf(g)) continue;
+    const since = tl.calls.filter((c) => c.until <= x.t.at).pop();
+    const n = tl.nows
+      .filter((n) => nowFree(n) && !nowsTaken.has(n.key) && n.at >= Math.min(since?.at ?? x.t.at, x.t.at) && n.at <= x.t.until + NOW_AGREES)
+      .sort((a, b) => Math.abs(a.at - x.t.at) - Math.abs(b.at - x.t.at))[0];
+    if (!n) continue;
+    x.now = n;
+    nowsTaken.add(n.key);
+    if (g.first.competitorId) nowsOfTimes[n.key] = g.first.competitorId;
+  }
+  const withTime = groups.filter((g) => isFree(g) && timedOf(g) && timeOf.has(g));
+  const free = groups.filter((g) => isFree(g) && !withTime.includes(g));
+  const nows = tl.nows.filter((n) => nowFree(n) && !nowsTaken.has(n.key));
 
   // Rule 2: a word called out after a sail number, before the next one,
   // belongs to it: the caller's "now" for the competitor just called.
   const pairs = new Map<Group, TimelineNow | null>();
   const counts = new Map<Group, { numbers: number; nows: number }>();
   const taken = new Set<string>();
-  const groupOf = new Map<TimelineCall, Group>();
-  for (const g of groups) for (const m of g.mentions) groupOf.set(m, g);
   for (const n of nows) {
     if (n.word === null) continue;
     let before: TimelineCall | undefined;
@@ -417,7 +631,6 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
 
   const offers: Record<string, string[]> = {};
   const lone: TimelineNow[] = [];
-  const timedOf = (g: Group) => takesTime(g.first.competitorId);
   for (const r of runs) {
     if (r.calls.length === r.nows.length) {
       r.calls.forEach((g, j) => pairs.set(g, r.nows[j]));
@@ -442,6 +655,37 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
   }
 
   const out: Suggestion[] = [];
+  /** Why the sail number itself needs checking. */
+  const checkNumber = (g: Group): CheckWhy | null => {
+    const c = g.first;
+    if (c.how === 'sounds') return { why: 'close-match' };
+    if (c.how === 'ambiguous') return { why: 'could-be' };
+    if (c.how === 'unknown') return { why: 'not-on-list' };
+    return c.maybeTime ? { why: 'maybe-time' } : null;
+  };
+  for (const g of withTime) {
+    const c = g.first;
+    const { t, unsure, before, now } = timeOf.get(g)!;
+    let check = checkNumber(g);
+    if (!check && unsure) check = { why: 'whose-time' };
+    if (!check && before) check = { why: 'two-times', first: before.time, second: t.time };
+    if (!check && now && (now.pressId || NOW_WORDS.has(now.word ?? '')) && Math.abs(now.at - t.time) > NOW_AGREES) check = { why: 'now-differs', now: now.at, time: t.time };
+    out.push({
+      key: g.key,
+      competitorId: c.competitorId,
+      sailNumber: c.competitorId ? null : c.digits || null,
+      couldBe: c.couldBe,
+      heard: c.heard,
+      at: t.time,
+      timeFrom: 'clock',
+      pressId: null,
+      spokenAt: t.at,
+      calledAt: c.at,
+      callKey: c.key,
+      nowKey: now?.key ?? null,
+      check,
+    });
+  }
   for (const [g, n] of pairs) {
     const c = g.first;
     const timed = timedOf(g);
@@ -450,10 +694,7 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
     // A sail number on no entry, or fitting several, with no NOW to go on,
     // is as likely talk as a finish where finishes are timed.
     if (!n && !named && timed && !counts.has(g)) continue;
-    let check: CheckWhy | null = null;
-    if (c.how === 'sounds') check = { why: 'close-match' };
-    else if (c.how === 'ambiguous') check = { why: 'could-be' };
-    else if (c.how === 'unknown') check = { why: 'not-on-list' };
+    let check = checkNumber(g);
     if (!n && timed) {
       const disagree = counts.get(g);
       if (disagree) check = { why: 'counts', ...disagree };
@@ -468,6 +709,7 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
       at: n ? n.at : g.last.at,
       timeFrom: n ? (n.pressId ? 'press' : 'spoken') : 'called',
       pressId: n?.pressId ?? null,
+      spokenAt: n && !n.pressId ? n.at : null,
       calledAt: c.at,
       callKey: c.key,
       nowKey: n?.key ?? null,
@@ -484,25 +726,48 @@ export function suggestFinishes(tl: Timeline, options: SuggestOptions = {}): Sug
       at: n.at,
       timeFrom: n.pressId ? 'press' : 'spoken',
       pressId: n.pressId,
+      spokenAt: n.pressId ? null : n.at,
       calledAt: null,
       callKey: null,
       nowKey: n.key,
       check: { why: 'no-sail-number' },
     });
   }
+  for (const t of takesTime(null) ? loneTimes : []) {
+    const i = clockUsed.indexOf(t.time);
+    if (i >= 0) clockUsed.splice(i, 1);
+    if (i >= 0 || spokenUsed.some((at) => Math.abs(at - t.at) <= SAME_SPOKEN)) continue;
+    out.push({
+      key: t.key,
+      competitorId: null,
+      sailNumber: null,
+      couldBe: [],
+      heard: null,
+      at: t.time,
+      timeFrom: 'clock',
+      pressId: null,
+      spokenAt: t.at,
+      calledAt: null,
+      callKey: null,
+      nowKey: null,
+      check: { why: 'no-sail-number' },
+    });
+  }
 
-  // One suggestion for a competitor: the one with a NOW, or else the latest.
+  // One suggestion for a competitor: the one with the best time, or else the
+  // latest.
+  const worth = (s: Suggestion) => (s.timeFrom === 'clock' ? 2 : s.timeFrom === 'called' ? 0 : 1);
   const best = new Map<string, Suggestion>();
   for (const s of out) {
     if (!s.competitorId) continue;
     const had = best.get(s.competitorId);
-    const better = !had || (had.timeFrom === 'called' && s.timeFrom !== 'called') || (had.timeFrom === s.timeFrom && s.at > had.at);
+    const better = !had || worth(s) > worth(had) || (had.timeFrom === s.timeFrom && s.at > had.at);
     if (better) best.set(s.competitorId, s);
   }
   const suggestions = out
     .filter((s) => !s.competitorId || best.get(s.competitorId) === s)
     .sort((a, b) => a.at - b.at);
-  return { suggestions, offers };
+  return { suggestions, offers, nowOf: nowsOfTimes };
 }
 
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -526,6 +791,14 @@ export function checkText(s: Pick<Suggestion, 'check' | 'heard' | 'couldBe'>, na
       return capital(`${counted(c.nows, 'NOW', 'NOWs')} for ${counted(c.numbers, 'sail number', 'sail numbers')}`);
     case 'called-time':
       return 'Time taken from when the sail number was called out';
+    case 'maybe-time':
+      return `Heard “${s.heard ?? ''}”: a sail number, or the time`;
+    case 'whose-time':
+      return 'The time called out may be for another competitor';
+    case 'two-times':
+      return `Two times called out: ${clockTime(c.first)}, then ${clockTime(c.second)}`;
+    case 'now-differs':
+      return `NOW was at ${clockTime(c.now)}, but ${clockTime(c.time)} was called out`;
   }
 }
 
@@ -536,6 +809,8 @@ export function timeFromText(timeFrom: VoiceTimeFrom, word?: string | null): str
       return 'NOW button';
     case 'spoken':
       return word ? `Heard “${word}”` : 'A word called out';
+    case 'clock':
+      return 'Time called out';
     case 'called':
       return 'When called out';
     case 'hand':

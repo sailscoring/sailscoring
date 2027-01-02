@@ -8,7 +8,7 @@
  */
 
 import { digitsOf } from './calls';
-import { nowOf, SAME_CALL, type Snippet, type Suggested, type Suggestion, type Timeline, type TimelineCall, type TimelineNow } from './timeline';
+import { nowOf, SAME_CALL, type Snippet, type Suggested, type Suggestion, type Timeline, type TimelineCall, type TimelineNow, type TimelineTime } from './timeline';
 import type { VoiceDismissal, VoiceFinish, VoiceGap, VoiceTimeFrom, VoiceWord } from './types';
 
 /** A quiet stretch this long, in milliseconds, is folded to one line. */
@@ -72,6 +72,9 @@ function nowState(
   if (finish) return { kind: 'finish', finish };
   const suggestion = suggested.suggestions.find((s) => s.nowKey === now.key);
   if (suggestion) return { kind: 'suggestion', suggestion };
+  // The time called out with this NOW is what their finish took.
+  const theirs = live.find((f) => f.competitorId !== null && f.competitorId === suggested.nowOf[now.key]);
+  if (theirs) return { kind: 'finish', finish: theirs };
   const offered = suggested.offers[now.key];
   if (offered) return { kind: 'offers', calls: offered.map((k) => calls.find((c) => c.key === k)).filter((c): c is TimelineCall => c !== undefined) };
   return { kind: 'not-a-finish' };
@@ -92,7 +95,7 @@ export function timelineRows(input: {
   for (const s of tl.snippets) if (!s.isNow) rows.push({ kind: 'snippet', key: s.key, at: s.at, snippet: s });
   for (const n of tl.nows) rows.push({ kind: 'now', key: n.key, at: n.at, now: n, state: nowState(n, finishes, suggested, tl.calls) });
   for (const f of finishes) {
-    if (f.removed || nowOf(f, tl.nows)) continue;
+    if (f.removed || nowOf(f, tl.nows) || (f.competitorId !== null && Object.values(suggested.nowOf).includes(f.competitorId))) continue;
     rows.push({ kind: 'pin', key: `f${f.id}`, at: f.at, finish: f, suggestion: null });
   }
   for (const s of suggested.suggestions) {
@@ -205,6 +208,16 @@ export function nowsNear(tl: Timeline, at: number, within = 30_000, limit = 3): 
     .sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))
     .slice(0, limit)
     .sort((a, b) => a.at - b.at);
+}
+
+/** The times of day called out nearest `at`, one of each, in time order. */
+export function timesNear(tl: Timeline, at: number, within = 60_000, limit = 3): TimelineTime[] {
+  const apart = (t: TimelineTime) => Math.min(Math.abs(t.at - at), Math.abs(t.time - at));
+  return tl.times
+    .filter((t, i) => apart(t) <= within && tl.times.findIndex((x) => x.time === t.time) === i)
+    .sort((a, b) => apart(a) - apart(b))
+    .slice(0, limit)
+    .sort((a, b) => a.time - b.time);
 }
 
 /** How long ago or after, in words: "5 s before", "12 s after". */

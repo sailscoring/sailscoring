@@ -23,6 +23,7 @@ import {
   competitorMatches,
   finishUsing,
   nowsNear,
+  timesNear,
   relative,
   rowKeyOf,
   timelineRows,
@@ -143,6 +144,7 @@ function Chip({ call, name }: { call: TimelineCall; name: NameOf }) {
 function Words({ row }: { row: Extract<TimelineRow, { kind: 'snippet' }> }) {
   const { snippet } = row;
   const inCall = (i: number) => snippet.calls.some((c) => i >= c.from && i < c.to);
+  const inTime = (i: number) => snippet.times.some(([from, to]) => i >= from && i < to);
   return (
     <span>
       {snippet.words.map((w, i) => (
@@ -151,7 +153,7 @@ function Words({ row }: { row: Extract<TimelineRow, { kind: 'snippet' }> }) {
           <span
             className={cn(
               inCall(i) && 'font-semibold underline decoration-border decoration-2 underline-offset-[3px]',
-              i === snippet.nowWord && 'font-semibold text-blue-700 dark:text-blue-400',
+              (i === snippet.nowWord || inTime(i)) && 'font-semibold text-blue-700 dark:text-blue-400',
             )}
           >
             {w}
@@ -689,6 +691,7 @@ export function FinishEditor({
   const matches = state.competitorId ? [] : competitorMatches(state.query, competitors);
   const near = callsNear(tl, ref);
   const nows = nowsNear(tl, ref);
+  const times = timesNear(tl, ref);
   const conflict = state.competitorId && editing ? editing.conflict(state.competitorId, finishId) : null;
   const canSave = editing !== null && state.at !== null && (state.competitorId !== null || state.query.trim() !== '') && !conflict;
   const why =
@@ -732,7 +735,7 @@ export function FinishEditor({
       const t = target;
       const dismissal: VoiceDismissal =
         t.kind === 'suggestion'
-          ? { pressId: t.suggestion.pressId, spokenAt: t.suggestion.timeFrom === 'spoken' ? t.suggestion.at : null, calledAt: t.suggestion.calledAt }
+          ? { pressId: t.suggestion.pressId, spokenAt: t.suggestion.spokenAt, calledAt: t.suggestion.calledAt }
           : t.kind === 'now'
             ? { pressId: t.now.pressId, spokenAt: t.now.pressId ? null : t.now.at, calledAt: null }
             : t.kind === 'call'
@@ -847,6 +850,17 @@ export function FinishEditor({
                 {n.pressId ? '' : ` · heard “${n.word}”`}
                 {usedBy(n) ? ` · used by ${usedBy(n)}` : ''}
               </span>
+            </button>
+          ))}
+          {times.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              className={option}
+              aria-pressed={state.timeFrom === 'clock' && state.at === t.time}
+              onClick={() => setState((s) => ({ ...s, at: t.time, timeFrom: 'clock', pressId: null }))}
+            >
+              Called out {clockTime(t.time)}
             </button>
           ))}
           {state.calledAt !== null && (

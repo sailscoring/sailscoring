@@ -89,7 +89,7 @@ function finishOf(s: Suggestion): VoiceFinish {
 
 /** What saying a suggestion isn't a finish says about its evidence. */
 function dismissalOf(s: Suggestion): VoiceDismissal {
-  return { pressId: s.pressId, spokenAt: s.timeFrom === 'spoken' ? s.at : null, calledAt: s.calledAt };
+  return { pressId: s.pressId, spokenAt: s.spokenAt, calledAt: s.calledAt };
 }
 
 /**
@@ -123,7 +123,7 @@ export function useVoiceRecording(args: VoiceRecordingArgs) {
     () =>
       timeline && recording
         ? suggestFinishes(timeline, { finishes: recording.finishes, dismissals: recording.dismissals, takesTime })
-        : { suggestions: [], offers: {} },
+        : { suggestions: [], offers: {}, nowOf: {} },
     [timeline, recording, takesTime],
   );
 

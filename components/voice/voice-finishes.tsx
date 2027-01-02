@@ -43,6 +43,14 @@ function shortWhy(s: Suggestion): string {
       return `${c.numbers} sail number${c.numbers === 1 ? '' : 's'}, ${c.nows} NOW${c.nows === 1 ? '' : 's'}`;
     case 'called-time':
       return 'time from the call';
+    case 'maybe-time':
+      return 'may be the time';
+    case 'whose-time':
+      return 'time may be another’s';
+    case 'two-times':
+      return 'two times called out';
+    case 'now-differs':
+      return 'NOW doesn’t agree';
   }
 }
 

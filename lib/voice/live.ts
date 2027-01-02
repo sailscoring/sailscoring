@@ -7,7 +7,8 @@
  */
 
 import { cleanWord, prepare, utterances, type CallEntry, type HeardWord, type Utterance } from './calls';
-import { ANY_WORD_WITHIN, callsIn, isNowWord, isNumberish, SNIPPET_GAP_SECONDS } from './timeline';
+import type { TimeState } from './clock-times';
+import { ANY_WORD_WITHIN, isNowWord, isNumberish, readSnippet, SNIPPET_GAP_SECONDS } from './timeline';
 import { DEFAULT_LAG_SECONDS, type VoiceWord } from './types';
 
 /** How long after a snippet ends it is read, beyond the pause that ends it,
@@ -60,6 +61,7 @@ export function createLiveReader(options: {
   const list = prepare(options.entries);
   const kept: VoiceWord[] = [...(options.words ?? [])];
   const called = new Set<string>();
+  const times: TimeState = { pending: null };
 
   let takeStartedAt = 0;
   let closed: HeardWord[] = [];
@@ -78,13 +80,22 @@ export function createLiveReader(options: {
 
   function answer(u: Utterance) {
     const ws = u.words.map((w) => cleanWord(w.w));
-    const found = callsIn(ws, list, (id) => called.has(id));
+    const { calls: found, times: told } = readSnippet(u.words.map((w) => w.w), list, {
+      finished: (id) => called.has(id),
+      clockAt: (i) => clock(u.words[i].t - lagSeconds),
+      state: times,
+    });
     if (found.length > 0) {
       const hows = found.map((f) => f.match.how);
       onCue(hows.some((h) => h === 'whole' || h === 'ending') ? 'ok' : hows.includes('sounds') ? 'check' : 'doubt');
       for (const f of found) if ('entry' in f.match) called.add(f.match.entry.id);
       lastCallEnd = u.tEnd - lagSeconds;
       marked = false;
+      return;
+    }
+    if (told.length > 0) {
+      onCue('mark');
+      marked = true;
       return;
     }
     const w = ws[0];

@@ -19,7 +19,7 @@ const finishSchema = z
     competitorId: z.uuid().nullable(),
     sailNumber: z.string().max(20).nullable(),
     at: epochMs,
-    timeFrom: z.enum(['press', 'spoken', 'called', 'hand']),
+    timeFrom: z.enum(['press', 'spoken', 'clock', 'called', 'hand']),
     pressId: z.string().min(1).max(64).nullable(),
     calledAt: epochMs.nullable(),
     removed: z.boolean(),

@@ -110,7 +110,7 @@ function useRecordingSource(
   );
   const dismissals = useMemo(() => [...(doc?.dismissals ?? []), ...(extra?.dismissals ?? [])], [doc, extra]);
   const suggested = useMemo(
-    () => (timeline ? suggestFinishes(timeline, { finishes, dismissals, takesTime }) : { suggestions: [], offers: {} }),
+    () => (timeline ? suggestFinishes(timeline, { finishes, dismissals, takesTime }) : { suggestions: [], offers: {}, nowOf: {} }),
     [timeline, finishes, dismissals, takesTime],
   );
   const play = useCallback((from: number, to: number) => (doc ? playSpan(doc, from, to, read) : Promise.resolve(null)), [doc, read]);

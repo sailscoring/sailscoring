@@ -14,8 +14,11 @@
 import { makeFinish } from '@/lib/finish-entry';
 import type { Finish } from '@/lib/types';
 
+import { clockTime } from './clock-times';
 import type { Suggestion } from './timeline';
 import type { VoiceFinish } from './types';
+
+export { clockTime };
 
 export interface SheetContext {
   raceId: string;
@@ -26,13 +29,6 @@ export interface SheetContext {
   /** When each row from the recording finished, by row id: the order of
    *  rows on a sheet without times comes from this. */
   crossedAt: (rowId: string) => number | undefined;
-}
-
-/** A time on the phone's clock as the sheet writes it: local `HH:MM:SS`,
- *  to the nearest second. */
-export function clockTime(at: number): string {
-  const d = new Date(Math.round(at / 1000) * 1000);
-  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
 /** A time on the phone's clock to a tenth of a second, as the timeline shows it. */

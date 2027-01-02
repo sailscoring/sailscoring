@@ -59,7 +59,7 @@ export type Call<E extends CallEntry = CallEntry> = Exclude<CallMatch<E>, { how:
   again: boolean;
 };
 
-const UNIT: Record<string, string> = {
+export const UNIT: Record<string, string> = {
   zero: '0', oh: '0', o: '0', nought: '0', naught: '0',
   one: '1', two: '2', three: '3', four: '4', five: '5',
   six: '6', seven: '7', eight: '8', nine: '9', niner: '9',
@@ -69,11 +69,11 @@ const UNIT: Record<string, string> = {
 const SOUNDS_LIKE: Record<string, string> = {
   to: '2', too: '2', for: '4', fore: '4', ate: '8', won: '1', or: '0', owe: '0',
 };
-const TEEN: Record<string, string> = {
+export const TEEN: Record<string, string> = {
   ten: '10', eleven: '11', twelve: '12', thirteen: '13', fourteen: '14',
   fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18', nineteen: '19',
 };
-const TENS: Record<string, string> = {
+export const TENS: Record<string, string> = {
   twenty: '2', thirty: '3', forty: '4', fourty: '4', fifty: '5',
   sixty: '6', seventy: '7', eighty: '8', ninety: '9',
 };
@@ -266,6 +266,45 @@ const SOUNDS_WITHIN = 0.34;
 const SOUNDS_CLEAR_BY = 0.12;
 
 /**
+ * The boat some words name exactly: by its whole number, or by trailing
+ * digits. Null when the words are a number on no entry; `digits` is the
+ * longest number they make.
+ */
+function exactly<E extends CallEntry>(
+  ws: readonly string[],
+  list: PreparedList<E>,
+  finished: (entryId: string) => boolean,
+): { digits: string; match: CallMatch<E> | null } {
+  const prefer = <B extends { entry: E }>(hits: B[]): B[] => {
+    const open = hits.filter((b) => !finished(b.entry.id));
+    return open.length ? open : hits;
+  };
+  const candidates = digitCandidates(ws).sort((a, b) => b.length - a.length);
+  const digits = candidates[0] ?? '';
+  for (const d of candidates) {
+    const hits = prefer(list.boats.filter((b) => b.digits === d));
+    if (hits.length === 1) return { digits, match: { how: 'whole', entry: hits[0].entry, digits: d } };
+    if (hits.length > 1) return { digits, match: { how: 'ambiguous', entries: hits.map((b) => b.entry), digits: d } };
+  }
+  for (const d of candidates) {
+    if (d.length < list.minEnding) continue;
+    const hits = prefer(list.boats.filter((b) => b.digits.length > d.length && b.digits.endsWith(d)));
+    if (hits.length === 1) return { digits, match: { how: 'ending', entry: hits[0].entry, digits: d } };
+    if (hits.length > 1) return { digits, match: { how: 'ambiguous', entries: hits.map((b) => b.entry), digits: d } };
+  }
+  return { digits, match: null };
+}
+
+/** Only number words, and at least one that can be nothing else. */
+const allNumber = (ws: readonly string[]) => ws.some(isNumberWord) && ws.every((w) => isNumberWord(w) || soundsLikeDigit(w));
+
+/** Who some words name exactly, with no guess at what they sound like. */
+export function whoExactly<E extends CallEntry>(words: readonly string[], list: PreparedList<E>): CallMatch<E> {
+  const ws = words.map(cleanWord).filter(Boolean);
+  return (allNumber(ws) && exactly(ws, list, () => false).match) || { how: 'none' };
+}
+
+/**
  * Who a run of words names. `finished` lets a boat already across the line
  * give way to one that isn't.
  */
@@ -275,27 +314,13 @@ export function whoIs<E extends CallEntry>(
   { finished = () => false }: { finished?: (entryId: string) => boolean } = {},
 ): CallMatch<E> {
   const ws = words.map(cleanWord).filter(Boolean);
-  const prefer = <B extends { entry: E }>(hits: B[]): B[] => {
-    const open = hits.filter((b) => !finished(b.entry.id));
-    return open.length ? open : hits;
-  };
   const numeric = ws.filter((w) => isNumberWord(w) || soundsLikeDigit(w));
   const strong = ws.filter(isNumberWord);
   let digits = '';
-  if (strong.length && numeric.length === ws.length) {
-    const candidates = digitCandidates(ws).sort((a, b) => b.length - a.length);
-    digits = candidates[0] ?? '';
-    for (const d of candidates) {
-      const hits = prefer(list.boats.filter((b) => b.digits === d));
-      if (hits.length === 1) return { how: 'whole', entry: hits[0].entry, digits: d };
-      if (hits.length > 1) return { how: 'ambiguous', entries: hits.map((b) => b.entry), digits: d };
-    }
-    for (const d of candidates) {
-      if (d.length < list.minEnding) continue;
-      const hits = prefer(list.boats.filter((b) => b.digits.length > d.length && b.digits.endsWith(d)));
-      if (hits.length === 1) return { how: 'ending', entry: hits[0].entry, digits: d };
-      if (hits.length > 1) return { how: 'ambiguous', entries: hits.map((b) => b.entry), digits: d };
-    }
+  if (allNumber(ws)) {
+    const exact = exactly(ws, list, finished);
+    if (exact.match) return exact.match;
+    digits = exact.digits;
   }
   // Not a number on the list as heard. Which boat does it sound like?
   if (strong.length === 0 || ws.length > 9) return { how: 'none' };

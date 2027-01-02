@@ -31,6 +31,7 @@ function suggestion(key: string, competitorId: string | null, when: number, over
     at: when,
     timeFrom: 'press',
     pressId: null,
+    spokenAt: null,
     calledAt: null,
     callKey: null,
     nowKey: null,

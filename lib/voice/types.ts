@@ -75,9 +75,9 @@ export interface VoiceWord {
 }
 
 /** Where a finish's time came from: a press of NOW, a word called out after
- *  the sail number, the moment the sail number was called out, or a person
- *  setting it (the playhead, or a nudge). */
-export type VoiceTimeFrom = 'press' | 'spoken' | 'called' | 'hand';
+ *  the sail number, the time of day called out with it, the moment the sail
+ *  number was called out, or a person setting it (the playhead, or a nudge). */
+export type VoiceTimeFrom = 'press' | 'spoken' | 'clock' | 'called' | 'hand';
 
 /**
  * A finish a person has accepted or made. Its `id` is the id of its row on
@@ -103,7 +103,8 @@ export interface VoiceFinish {
 }
 
 /** Evidence a person has said is not a finish: a NOW (pressed, or called out
- *  at `spokenAt`), or a sail number called out at `calledAt`. */
+ *  at `spokenAt`), a time of day called out at `spokenAt`, or a sail number
+ *  called out at `calledAt`. */
 export interface VoiceDismissal {
   pressId: string | null;
   spokenAt: number | null;
