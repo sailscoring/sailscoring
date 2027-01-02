@@ -23,6 +23,7 @@ import * as races from '@/lib/api-handlers/races';
 import * as finishes from '@/lib/api-handlers/finishes';
 import { publishSeries } from '@/lib/api-handlers/publish';
 import { setDirectorySettings } from '@/lib/api-handlers/workspace';
+import { REPEATED_LOGO_CSS } from '@/lib/header-logos';
 import { refreshPublicSite } from '@/lib/public-site/refresh';
 import { forgetHeldObjects } from '@/lib/public-site/store';
 import { GET } from '@/app/p/[[...slug]]/route';
@@ -176,6 +177,21 @@ describe.skipIf(!DATABASE_URL)('/p reads the public site snapshot', () => {
       { params: Promise.resolve({ slug: path.split('/').slice(2) }) },
     );
     expect(again.status).toBe(304);
+  });
+
+  test('a page published with the same logo twice is served with the style that hides one', async () => {
+    const path = `${base}/frostbites/standings`;
+    expect(await (await get(path)).text()).not.toContain(REPEATED_LOGO_CSS);
+    const logo = '<img class="headerlogo" src="/logos/1" alt="" />';
+    const stored = like(schema.publishedBlobs.html, `%${base}/%<table class="headertable"%`);
+    const [page] = await db.select().from(schema.publishedBlobs).where(stored);
+    await db.update(schema.publishedBlobs)
+      .set({ html: page.html.replace('<h1>', `${logo}<h1>${logo}`) })
+      .where(eq(schema.publishedBlobs.key, page.key));
+    for (const query of ['', '?embed=1']) {
+      expect(await (await get(path + query)).text(), query).toContain(`<style>${REPEATED_LOGO_CSS}</style>`);
+    }
+    await db.update(schema.publishedBlobs).set({ html: page.html }).where(eq(schema.publishedBlobs.key, page.key));
   });
 
   test('a moved page asked for as a frame view redirects to the frame view', async () => {

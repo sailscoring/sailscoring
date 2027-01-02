@@ -9,11 +9,11 @@
 
 import { escapeHtml as esc } from './html';
 
-/** Part of every served page's ETag: bump it when the shell, or what the index
- *  pages put in it, changes. Their ETags otherwise follow only the data they
+/** Part of every served page's ETag: bump it when the shell, what the index
+ *  pages put in it, or the styles a stored page is served with changes. Their ETags otherwise follow only the data they
  *  show, so a browser or a crawler holding an earlier copy would be told that
  *  nothing had changed. */
-export const PUBLIC_SHELL_REVISION = 1;
+export const PUBLIC_SHELL_REVISION = 2;
 
 /** The sail-mark path, on the tightened `205 205 840 840` viewBox. */
 const MARK_PATH =

@@ -4,6 +4,7 @@ import {
   addCompetitor,
   createFleets,
   createSeriesQuick,
+  enableFeatures,
   openPublishingTab,
   publishFirstTime,
   publishButton,
@@ -441,6 +442,40 @@ test('the workspace logo appears in the published index hero', async ({ page }) 
   const heroLogo = page.locator('.hero .wslogo img');
   await expect(heroLogo).toBeVisible();
   await expect(heroLogo).toHaveAttribute('src', /\/canonical-logos\/hyc\.png$/);
+});
+
+test('a logo on both sides of a results page shows once on a phone', async ({ page, signedInEmail }) => {
+  await enableFeatures(page, signedInEmail, ['logo-library']);
+  const setLogos = async (venueLogoUrl: string, eventLogoUrl: string) => {
+    const res = await page.request.put('/api/v1/logos/defaults', { data: { venueLogoUrl, eventLogoUrl } });
+    expect(res.ok()).toBe(true);
+  };
+  const publishedPath = async (name: string) => {
+    await createSeriesWithData(page, { name });
+    await publishFirstTime(page);
+    const link = publicationLink(page.getByTestId('publishing-tab'));
+    return new URL((await link.getAttribute('href')) ?? '').pathname;
+  };
+  const hyc = '/canonical-logos/hyc.png';
+  await setLogos(hyc, hyc);
+  const same = await publishedPath('Same Logos');
+  await setLogos(hyc, '/canonical-logos/iodai.png');
+  const different = await publishedPath('Different Logos');
+
+  const original = page.viewportSize()!;
+  const logos = page.locator('img.headerlogo');
+  for (const [path, width, shown] of [
+    [same, 390, 1],
+    [same, 1280, 2],
+    [different, 390, 2],
+    [different, 1280, 2],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(path);
+    await expect(logos).toHaveCount(2);
+    await expect(logos.filter({ visible: true }), `${path} at ${width}px`).toHaveCount(shown);
+  }
+  await page.setViewportSize(original);
 });
 
 test('back-links chain a fleet page up to its series index and on to the workspace index', async ({ page }) => {

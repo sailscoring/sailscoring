@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { readPublishedHtml } from '@/lib/blob-storage';
+import { repeatedLogoStyle } from '@/lib/header-logos';
 import { escapeHtml } from '@/lib/html';
 import { renderCareerArcHtml } from '@/lib/career-arc-render';
 import { instanceTimeZone } from '@/lib/instance-time-zone';
@@ -158,7 +159,8 @@ function notModified(req: NextRequest, contentEtag: string): Response | null {
  * download and FTP copies of it, which live elsewhere, carry none. The page's
  * structured data is completed here for the same reason; `workspace` is the
  * publisher a results page is credited to, and whose logo a frame view may
- * leave out of it.
+ * leave out of it. A page published before the renderer hid a repeated logo
+ * on phones is given the style that does.
  *
  * With `?embed=1` the page is served as its frame view, for a club's own
  * website to show (`lib/published-frame.ts`). The CDN keys its copies by the
@@ -176,7 +178,7 @@ function htmlResponse(
   const canonical = `<link rel="canonical" href="${escapeHtml(pageUrl)}">\n`;
   const served = { origin: publicOrigin(req), pathname: req.nextUrl.pathname, workspace };
   const page = injectBeforeBodyEnd(
-    injectBeforeHeadEnd(completeJsonLd(html, served), canonical),
+    injectBeforeHeadEnd(completeJsonLd(html, served), canonical + repeatedLogoStyle(html)),
     renderSponsorFooterHtml(),
   );
   const frameView = frameViewOf(req.nextUrl.searchParams);

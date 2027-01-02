@@ -1,3 +1,4 @@
+import { REPEATED_LOGO_CSS, repeatedLogoStyle } from '@/lib/header-logos';
 import { describe, it, expect } from 'vitest';
 import {
   renderSeriesHtml,
@@ -529,6 +530,25 @@ describe('renderSeriesHtml', () => {
     // The img tags are present but not inside an anchor.
     expect(html).not.toContain('<a href="https://venue.example.com"');
     expect(html).toContain('src="https://example.com/venue.png"');
+  });
+
+  it('hides the second of two identical logos on a phone, and only then', () => {
+    const logos = (left: string, right?: string) =>
+      renderSeriesHtml({ ...MINIMAL, leftLogoUrl: left, rightLogoUrl: right });
+    const a = 'https://example.com/a.png?v=1&s=2';
+    const same = logos(a, a);
+    expect(same).toContain(REPEATED_LOGO_CSS);
+    expect(same.match(/<img class="headerlogo/g)).toHaveLength(2);
+    expect(logos(a, 'https://example.com/b.png')).not.toContain(REPEATED_LOGO_CSS);
+    expect(logos(a)).not.toContain(REPEATED_LOGO_CSS);
+
+    // A page published before the renderer did this is given the same style
+    // when it is served; one that has it already is left alone.
+    expect(repeatedLogoStyle(same)).toBe('');
+    expect(repeatedLogoStyle(same.replace(REPEATED_LOGO_CSS, ''))).toContain(REPEATED_LOGO_CSS);
+    expect(repeatedLogoStyle(logos(a, 'https://example.com/b.png'))).toBe('');
+    expect(repeatedLogoStyle(logos(a))).toBe('');
+    expect(repeatedLogoStyle(logos(''))).toBe('');
   });
 
   it('wraps the venue logo in a link when leftUrl is set', () => {
