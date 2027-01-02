@@ -203,6 +203,13 @@ check page and in a native shell if there is one. Its rules:
   competitor's are that competitor **as a close match**, to check.
 - Words that fit several competitors, or a number on no entry, are marked
   for a person to resolve, as a typed number is today.
+- A time of day called out is found first, by being close to when it was
+  said, so it is not taken for a sail number.
+- Sail numbers run together are split only when every word is accounted
+  for, and two ways to split them are a doubt like any other.
+- A class or a name called out with a sail number chooses between the
+  competitors the number already fits, is marked, and never names a
+  competitor by itself.
 - A sail number inside talk ("first is four oh seven eight") is found; the
   rest of the talk is kept, and is only talk.
 
@@ -215,7 +222,9 @@ the competitor approaches, often longer before they finish than any window
 a live reading could allow, so sail numbers are paired with NOWs over the
 whole recording: in order when their counts agree, however far apart; never
 when they don't. A NOW is a press of the button, or a single word called
-out after a sail number, whatever the recogniser took it for. A sail number
+out after a sail number, whatever the recogniser took it for. A time of day
+called out with a sail number is used before a NOW, as it is what the caller
+read off the clock, and is marked when the two disagree. A sail number
 with no NOW takes the time it was called out, to check where the fleet
 needs times. Every suggestion needs accepting before it is a finish, and a
 finish's competitor and time are set separately: the number never moves the

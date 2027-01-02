@@ -153,6 +153,27 @@ given a second.
 
 ### What is suggested
 
+Before sail numbers are looked for, times of day are: "eleven thirty seven
+forty" is a time when that is within five minutes of when it was said, by
+the phone's clock. A competitor's whole sail number stays one, to check,
+if it could also be the time.
+
+A run of numbers is split into sail numbers from the entry list when every
+word of it can be accounted for. More than one way to split it is a choice
+to make; a long run that can't be read stays on the timeline, to check.
+
+Where a sail number fits several competitors, a class or a name called out
+beside it, or in the next breath, chooses between them. It is still to
+check, and says what chose it. A class or a name alone suggests nothing.
+
+Then, for each finish:
+
+0. A time of day goes to the sail number it was called out for ("eleven
+   thirty seven forty for 1613"), or else the one before it, and is its
+   finish time whatever the NOWs say. To check: a NOW more than five seconds
+   from it, two different times for one competitor, or a time that may be
+   for someone else. A fleet scored on finishing order doesn't use it; the
+   timeline still shows it.
 1. A sail number called out again before its NOW is the same call.
 2. A word said straight after a sail number is its NOW.
 3. Of what is left, sail numbers and NOWs pair in order, run by run, when
@@ -170,8 +191,8 @@ given a second.
 
 The ordinary sheet (ADR-007). Accepted finishes are rows like any other.
 Suggestions are rows too, marked **suggested** with **Accept**, or with the
-reason to check ("close match", "not on the entry list", "no sail number"),
-and each has the way into the timeline. Changing a suggested row by hand
+reason to check ("close match", "not on the entry list", "no sail number",
+"chosen by class"), and each has the way into the timeline. Changing a suggested row by hand
 accepts it as changed; deleting it says it is not a finish. Nothing moves
 or disappears when a row is dealt with, except the mark.
 

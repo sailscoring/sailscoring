@@ -29,10 +29,13 @@ rough](#what-the-proof-of-concept-leaves-rough).
    the sound into words with times. Nothing is sent anywhere to be
    recognised. A recording made without it can be recognised afterwards.
 3. The words are read into a timeline (`timeline.ts`): snippets of speech,
-   the sail numbers in them read against the entry list, and the single
-   words called out after a sail number, taken as NOWs.
-4. Finishes are suggested with hindsight: sail numbers and NOWs pair in
-   order when their counts agree, and never when they don't. A person
+   the times of day called out (`clock-times.ts`), the sail numbers read
+   against the entry list, and the single words called out after a sail
+   number, taken as NOWs. A class or a name called out beside a sail number
+   (`descriptions.ts`) only chooses between competitors it already fits.
+4. Finishes are suggested with hindsight: a time of day goes to the sail
+   number it was called out with; then sail numbers and NOWs pair in order
+   when their counts agree, and never when they don't. A person
    accepts each one, on the timeline or on the sheet.
 5. Accepted finishes are rows of the sheet on the Record finishes page;
    suggestions sit there marked, and stay behind when it is submitted. The
@@ -46,7 +49,7 @@ places listed.
 
 | Where | What |
 |-------|------|
-| `lib/voice/` | Pure logic, no browser: `calls.ts` (words to sail numbers), `timeline.ts` (the timeline read from a recording, and the finishes it suggests), `timeline-rows.ts` (the timeline as a list, and what the editor offers), `live.ts` (words on the phone's clock, and the tones, while recording), `sheet.ts` (finishes and suggestions onto finish rows), `audio.ts`, `types.ts` (the recording, a versioned document), `validation.ts` |
+| `lib/voice/` | Pure logic, no browser: `calls.ts` (words to sail numbers), `clock-times.ts` (times of day among the words), `descriptions.ts` (the class or name called out with a sail number), `timeline.ts` (the timeline read from a recording, and the finishes it suggests), `timeline-rows.ts` (the timeline as a list, and what the editor offers), `live.ts` (words on the phone's clock, and the tones, while recording), `sheet.ts` (finishes and suggestions onto finish rows), `audio.ts`, `types.ts` (the recording, a versioned document), `validation.ts` |
 | `lib/voice/client/` | The phone: the engine's download and worker, the microphone, the recorder, its own IndexedDB database, playback, the upload |
 | `lib/voice/server/` | The recording store and the API's rules |
 | `components/voice/` | The setup dialog, the recording screen, the timeline (strip, list, editor), the panel on Record finishes, the scorer's review |
@@ -128,6 +131,8 @@ and the saved recording with the paper sheet, for the bench.
   is what ADR-017 §8 is waiting to hear about.
 - **Sail numbers only.** A competitor's alternative sail numbers and bow
   number aren't on the list a call is read against.
+- **How a class is said is a short built-in list**, for the ILCA, RS Aero,
+  IDRA, Finn and a few more. Any other class is matched by its own name.
 - **Fleets timed off a stopwatch** get the order and no times.
 - **Kept copies outlive a sign-out.** The page and data the service worker
   keeps for opening with no signal stay on the phone after signing out.
@@ -200,8 +205,10 @@ committee something to listen to.
 ### M4. More of what callers say
 
 Checking competitors in at the start, "retired" and the other codes, a
-spoken correction, names for the fleets that are called by name, and
-numbers run together in a busy finish. Ordered by what the trials ask for.
+spoken correction, and names for the fleets that are called by name.
+Ordered by what the trials ask for. Times of day, numbers run together, and
+a class or a name called out with a number came from the first real
+recordings, and are built.
 Later layers on the timeline: the finishing horn picked out of the sound as
 a NOW nobody pressed, a second phone, and video.
 
